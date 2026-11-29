@@ -5,6 +5,7 @@ extends RefCounted
 ## 地图 80 x 60 格（2560 x 1920 像素），友方在左下，敌方在右上，两点对称。
 
 const FactionAIScript := preload("res://scripts/ai/faction_ai.gd")
+const ArmyBrainScript := preload("res://scripts/ai/army_brain.gd")
 const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
 
 const MAP_CELLS := Vector2i(80, 60)
@@ -43,7 +44,7 @@ const MIDDLE_TREES: Array[Vector2i] = [
 
 
 ## 摆出整个开发地图，返回 {"ally": {...}, "enemy": {...}}，
-## 每项是 {"player": 势力, "hall": 主基地, "ai": 势力 AI}
+## 每项是 {"player": 势力, "hall": 主基地, "ai": 势力 AI, "army": 军队大脑}
 static func build_dev_level(start_gold: int = 500, start_lumber: int = 150) -> Dictionary:
 	var rect := Rect2(Vector2.ZERO, Vector2(MAP_CELLS.x, MAP_CELLS.y) * 32.0)
 	World.reset()
@@ -72,7 +73,7 @@ static func build_dev_level(start_gold: int = 500, start_lumber: int = 150) -> D
 	return {"ally": ally, "enemy": enemy}
 
 
-## 摆一个基地：势力、主基地、金矿、树、开局的农民、势力 AI
+## 摆一个基地：势力、主基地、金矿、树、开局的农民、势力 AI、军队大脑
 static func place_base(faction: String, team: int, hall_cells: Rect2i, mine_cells: Rect2i, trees: Array,
 		rally: Vector2, start_gold: int, start_lumber: int) -> Dictionary:
 	var player := World.add_player(team, faction, start_gold, start_lumber)
@@ -95,7 +96,11 @@ static func place_base(faction: String, team: int, hall_cells: Rect2i, mine_cell
 	ai.hall = hall
 	ai.rally_point = rally
 	World.add_level_node(ai)
-	return {"player": player, "hall": hall, "ai": ai}
+	# 军队大脑：管已经造出来的部队（PR4）
+	var brain: ArmyBrainScript = ArmyBrainScript.new()
+	brain.configure(player, hall, rally)
+	World.add_level_node(brain)
+	return {"player": player, "hall": hall, "ai": ai, "army": brain}
 
 
 ## 格子坐标绕地图中心旋转 180 度（敌方布局 = 友方布局转半圈）

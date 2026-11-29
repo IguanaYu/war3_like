@@ -6,6 +6,7 @@ var tree: SceneTree
 var ran: int = 0
 var total_checks: int = 0
 var total_failures: int = 0
+var logger = null    # tests/support/error_logger.gd 的实例（可以不设）。设了之后，测试期间引擎报的错也算这个测试失败
 
 
 func _init(t: SceneTree) -> void:
@@ -43,9 +44,14 @@ func _run_file(path: String) -> void:
 		case.tree = tree
 		case.case_name = method_name
 		case.setup()
+		var errors_before: int = logger.errors.size() if logger != null else 0
 		await case.call(method_name)
 		case.teardown()
 		ran += 1
+		# 引擎报错不会让断言失败，这里手动把它算成失败，否则"带病"的代码也能全绿通过
+		if logger != null and logger.errors.size() > errors_before:
+			var new_errors: int = logger.errors.size() - errors_before
+			case.failures.append("测试期间引擎报了 %d 个错，第一个：%s" % [new_errors, logger.errors[errors_before]])
 		total_checks += case.checks
 		total_failures += case.failures.size()
 		if not case.failures.is_empty():

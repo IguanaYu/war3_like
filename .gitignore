@@ -5,3 +5,6 @@
 Thumbs.db
 Desktop.ini
 *.tmp
+
+# ZCode 的会话状态（计划文件等），不属于工程
+.zcode/

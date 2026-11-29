@@ -49,6 +49,19 @@
   "tier2_minute": 3.0,
   "food_margin": 6,
   "army_cap_t1": 12,
-  "army_cap_t2": 24
+  "army_cap_t2": 24,
+  "army": {
+   "think_interval": 1.0,
+   "attack_size": 6,
+   "attack_size_t2": 10,
+   "min_signal_force": 4,
+   "hero_assist_bonus": 2,
+   "defend_radius": 700,
+   "retreat_ratio": 0.35,
+   "retreat_ratio_with_hero": 0.22,
+   "regroup_seconds": 12,
+   "signal_hold_seconds": 20,
+   "signal_cooldown": 4
+  }
  }
 }

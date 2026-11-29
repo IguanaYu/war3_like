@@ -3,7 +3,11 @@ extends SceneTree
 ##   godot --headless --fixed-fps 60 --path . --script res://tests/run_tests.gd
 ## 只跑某一步的测试（路径里含 pr2 的文件）：
 ##   godot --headless --fixed-fps 60 --path . --script res://tests/run_tests.gd -- pr2
-## 退出码：0 = 全部通过，1 = 有失败。CI 和执行 AI 都以退出码为准。
+## 退出码：0 = 全部通过，1 = 有失败。
+## "失败"包括两种：断言没过，或者测试期间引擎报了错（SCRIPT ERROR / ERROR）。
+## 引擎报错本身不会改变退出码，所以这里装了一个日志记录器把它抓出来。
+
+const ErrorLogger := preload("res://tests/support/error_logger.gd")
 
 
 func _initialize() -> void:
@@ -17,6 +21,10 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--"):
 			filter = arg
+	var logger := ErrorLogger.new()
+	OS.add_logger(logger)
 	var runner := preload("res://tests/support/test_runner.gd").new(self)
+	runner.logger = logger
 	var passed: bool = await runner.run_dir("res://tests/cases", filter)
+	OS.remove_logger(logger)
 	quit(0 if passed else 1)

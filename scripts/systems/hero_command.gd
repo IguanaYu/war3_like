@@ -5,8 +5,11 @@ extends Node
 ##   A 再左键    = 攻击移动（再按一次 A 取消）
 ##   S / H       = 停止 / 驻守
 ##   空格 / F1   = 镜头回到英雄
+##   Alt + 左键  = 让 AI 队友进攻此处（PR4）
+##   Alt + 右键  = 让 AI 队友防守此处（PR4）
 
 const UnitScript := preload("res://scripts/units/unit.gd")
+const SignalMarkerScript := preload("res://scripts/systems/signal_marker.gd")
 
 var hero: UnitScript
 var _pending_attack_move := false
@@ -19,6 +22,13 @@ func bind_hero(unit: UnitScript) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# 给队友发信号不依赖英雄（英雄死了也能发）
+	if event.is_action_pressed("signal_attack"):
+		_send_signal("attack")
+		return
+	if event.is_action_pressed("signal_defend"):
+		_send_signal("defend")
+		return
 	if hero == null or not is_instance_valid(hero) or hero.dead:
 		return
 	if event.is_action_pressed("cmd_move"):
@@ -42,6 +52,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		var cam := get_viewport().get_camera_2d()
 		if cam != null and cam.has_method("jump_to"):
 			cam.jump_to(hero.global_position)
+
+
+## 给 AI 队友发信号，并在地上画个标记
+func _send_signal(kind: String) -> void:
+	var pos: Vector2 = get_viewport().get_camera_2d().get_global_mouse_position() if get_viewport().get_camera_2d() != null else Vector2.ZERO
+	EventBus.ally_signal.emit(kind, pos)
+	var marker: SignalMarkerScript = SignalMarkerScript.new()
+	marker.setup(pos, kind)
+	World.add_effect(marker)
 
 
 ## 是否正等着玩家点一个攻击移动的目标点（镜头 / 鼠标样式会用到）

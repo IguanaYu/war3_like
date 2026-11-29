@@ -240,11 +240,20 @@ func test_units_attack_building() -> void:
 		g.issue_attack(farm)
 	await wait_until(func() -> bool: return farm_gone[0], 120 * 60)
 	ok(farm_gone[0], "三个兽人步兵把农场拆了")
-	# 农场 500 血、城甲 5：普通攻击只打 70% x 77% = 54%，三人大约 35 秒
+	# 农场 500 血、城甲 5：普通攻击只打 70% x 77% = 54%，三人合计每秒约 20 点，25 秒左右
 	var elapsed := GameClock.now - start
-	ok(elapsed > 20.0 and elapsed < 80.0, "拆建筑用时合理，实际 %.1f 秒" % elapsed)
+	ok(elapsed > 15.0 and elapsed < 60.0, "拆建筑用时合理，实际 %.1f 秒" % elapsed)
 	for g in grunts:
 		ok(g.global_position.distance_to(Vector2(672, 672)) > 40.0, "站在墙外打，没有钻进建筑里")
+	# 建筑节点在帧末被释放。再跑几帧：攻击者手里还攥着它的引用，
+	# _target_valid 必须先判断"对象还在不在"。写错的话引擎会报
+	# "Invalid type in function '_target_valid' ... (previously freed)"，
+	# 测试运行器会把引擎报错算成这个测试失败
+	await frames(5)
+	ok(not is_instance_valid(farm), "测试前提：农场的节点已经被释放")
+	for g in grunts:
+		ok(g.attack_target == null, "目标建筑没了之后，攻击者清空目标")
+		ok(not g.is_attacking(), "不再攻击")
 
 
 func test_small_battle_ends() -> void:

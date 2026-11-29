@@ -532,8 +532,10 @@ func _beyond_leash() -> bool:
 	return _target_valid(attack_target) and attack_target.hit_point(guard_pos).distance_to(guard_pos) > guard_leash
 
 
-## 目标是否还能打：活着、存在、和自己是敌对关系
-func _target_valid(target: Node) -> bool:
+## 目标是否还能打：活着、存在、和自己是敌对关系。
+## 参数故意不标类型：建筑被拆后节点就释放了，攻击者手里的引用还在。
+## 标成 Node 的话，把一个已释放的对象传进来引擎会直接报错，连函数体都进不去
+func _target_valid(target) -> bool:
 	return target != null and is_instance_valid(target) and not target.dead \
 		and (target.player == null or World.is_hostile(player, target.player))
 
