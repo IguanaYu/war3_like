@@ -33,6 +33,7 @@
   "guard_leash_px": 320,
   "acquire_interval": 0.3,
   "repath_interval": 0.8,
+  "chase_repath_interval": 0.4,
   "stuck_seconds": 0.8,
   "give_up_seconds": 3.0,
   "separation_radius": 44.0,

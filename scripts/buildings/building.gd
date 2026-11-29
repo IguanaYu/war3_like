@@ -1,7 +1,7 @@
 extends StaticBody2D
 ## 建筑：建造进度、血量、人口、生产队列、研究升级、主基地升级。
 ## 原点在占地矩形的左上角。生成用 World.spawn_building()，不要直接 instantiate。
-## 防御塔攻击、受伤和摧毁在 PR3 加。
+## 防御塔会自动攻击射程内的敌人。
 ##
 ## 生产和研究的钱都是下单时扣、取消时退。
 
@@ -35,6 +35,12 @@ var _train_left: float = 0.0
 var _train_total: float = 0.0
 var _research_left: float = 0.0
 var _research_total: float = 0.0
+var _tower_target: Node = null       # 防御塔当前的目标
+var _tower_cooldown: float = 0.0
+var _acquire_timer: float = 0.0
+var _projectile_speed: float = 600.0
+
+const ProjectileScript := preload("res://scripts/units/projectile.gd")
 
 
 # ---------------------------------------------------------------------------
@@ -51,6 +57,7 @@ func setup(stats_key: String, owner_player: PlayerState, cell_rect: Rect2i, star
 	position = PathGrid.cells_to_rect(cell_rect).position
 	var r := PathGrid.cells_to_rect(cell_rect)
 	rally_point = r.get_center() + Vector2(0.0, r.size.y * 0.5 + 96.0)
+	_projectile_speed = float(DataRegistry.const_value("unit.projectile_speed_px", 600.0))
 
 
 func _ready() -> void:
@@ -69,12 +76,76 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if dead or not is_constructed:
+	if dead:
+		return
+	if not is_constructed:
 		return
 	_tick_production(delta)
 	_tick_research(delta)
+	_tick_tower(delta)
 	if Engine.get_physics_frames() % 10 == 0:
 		overlay.queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 受伤与摧毁
+# ---------------------------------------------------------------------------
+
+## 受到伤害。amount 是对方掷出来的基础伤害，这里再乘克制倍率和护甲减免
+func take_damage(amount: float, source: Node, attack_type: String = "normal") -> void:
+	if dead:
+		return
+	var dealt := DamageTable.compute(amount, attack_type, stats.armor, stats.armor_type)
+	hp -= dealt
+	World.building_damaged.emit(self, dealt, source)
+	overlay.queue_redraw()
+	if hp <= 0.0:
+		destroy(source)
+
+
+## 别人打这栋建筑时瞄准的点：离攻击者最近的墙边位置
+func hit_point(from: Vector2) -> Vector2:
+	return from.clamp(rect().position, rect().end)
+
+
+## 被摧毁：让出格子、扣回人口、从世界注销
+func destroy(killer: Node) -> void:
+	if dead:
+		return
+	dead = true
+	PathGrid.set_rect_solid(cells, false)
+	World.unregister_building(self)
+	destroyed.emit(self)
+	World.building_died.emit(self, killer)
+	queue_free()
+
+
+# ---------------------------------------------------------------------------
+# 防御塔
+# ---------------------------------------------------------------------------
+
+## 防御塔自动打射程内最近的敌人，每 0.3 秒重新找一次目标
+func _tick_tower(delta: float) -> void:
+	if not stats.is_tower:
+		return
+	if _tower_cooldown > 0.0:
+		_tower_cooldown -= delta
+	if _tower_target != null and (not is_instance_valid(_tower_target) or _tower_target.dead):
+		_tower_target = null
+	_acquire_timer -= delta
+	if _tower_target == null and _acquire_timer <= 0.0:
+		_acquire_timer = 0.3
+		_tower_target = World.nearest_hostile_unit(center(), stats.tower_range_px, player)
+	if _tower_target == null or _tower_cooldown > 0.0:
+		return
+	if center().distance_to(_tower_target.global_position) > stats.tower_range_px + _tower_target.stats.radius:
+		_tower_target = null
+		return
+	_tower_cooldown = stats.tower_cooldown
+	var p: ProjectileScript = ProjectileScript.new()
+	var dmg := World.rng.randf_range(stats.tower_damage_min, stats.tower_damage_max)
+	p.setup(global_position + Vector2(rect().size.x * 0.5, -8.0), _tower_target, dmg, stats.tower_attack_type, self, _projectile_speed)
+	World.add_effect(p)
 
 
 # ---------------------------------------------------------------------------

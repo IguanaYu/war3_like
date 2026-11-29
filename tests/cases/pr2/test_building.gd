@@ -18,7 +18,7 @@ func setup() -> void:
 	player = World.add_player(World.TEAM_ALLY, "human", 500, 150)
 	hall = World.spawn_building("hu_town_hall", player, Rect2i(8, 8, 4, 4), 1.0)
 	trained = []
-	World.unit_trained.connect(func(b, u) -> void: trained.append([b, u]))
+	listen(World.unit_trained, func(b, u) -> void: trained.append([b, u]))
 
 
 ## 直接把一栋建筑建好，省得测试里等

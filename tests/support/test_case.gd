@@ -7,6 +7,7 @@ var tree: SceneTree
 var case_name: String = ""
 var failures: Array[String] = []
 var checks: int = 0
+var _connections: Array = []       # 本测试用 listen() 连上的信号，测试结束时自动断开
 
 
 ## 每个测试开始前调用，可覆盖
@@ -14,9 +15,23 @@ func setup() -> void:
 	pass
 
 
-## 每个测试结束后调用（无论成功失败），可覆盖
+## 每个测试结束后调用（无论成功失败）。子类覆盖时必须先调用 super.teardown()
 func teardown() -> void:
-	pass
+	for connection in _connections:
+		var sig: Signal = connection[0]
+		var callback: Callable = connection[1]
+		if sig.is_connected(callback):
+			sig.disconnect(callback)
+	_connections = []
+
+
+## 在测试里监听信号一律用这个，不要直接 sig.connect(...)：
+## autoload 上的信号在整个进程里都活着，直接连上的匿名函数在测试结束后不会断开，
+## 下一个测试再触发它时，回调里引用的节点可能已经被释放了，会报
+## "Lambda capture at index 0 was freed"。
+func listen(sig: Signal, callback: Callable) -> void:
+	sig.connect(callback)
+	_connections.append([sig, callback])
 
 
 ## 断言条件成立

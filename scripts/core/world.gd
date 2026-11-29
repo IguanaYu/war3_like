@@ -320,3 +320,66 @@ func nearest_depot(player: PlayerState, pos: Vector2) -> BuildingScript:
 				best_dist = d
 				best = b
 	return best
+
+
+# ---------------------------------------------------------------------------
+# 战斗查询
+# ---------------------------------------------------------------------------
+
+## 离 pos 不超过 radius 的、与 player 敌对的最近单位。找不到返回 null
+func nearest_hostile_unit(pos: Vector2, radius: float, player: PlayerState) -> Node:
+	var best: Node = null
+	var best_dist := radius
+	for u in UnitGrid.query(pos, radius + 16.0):
+		if u.dead or u.player == null or not is_hostile(player, u.player):
+			continue
+		var d: float = u.global_position.distance_to(pos)
+		if d < best_dist:
+			best_dist = d
+			best = u
+	return best
+
+
+## 离 pos 不超过 radius 的、与 player 敌对的最近建筑（按墙边距离算）。找不到返回 null
+func nearest_hostile_building(pos: Vector2, radius: float, player: PlayerState) -> Node:
+	var best: Node = null
+	var best_dist := radius
+	for b in buildings:
+		if not is_instance_valid(b) or b.dead or b.player == null or not is_hostile(player, b.player):
+			continue
+		var d: float = b.hit_point(pos).distance_to(pos)
+		if d < best_dist:
+			best_dist = d
+			best = b
+	return best
+
+
+## 自动索敌用：单位优先，没有单位再找建筑
+func nearest_hostile(pos: Vector2, radius: float, player: PlayerState) -> Node:
+	var unit := nearest_hostile_unit(pos, radius, player)
+	return unit if unit != null else nearest_hostile_building(pos, radius, player)
+
+
+## 鼠标点选用：pos 附近 radius 像素内离得最近的敌方单位；没有的话看点在不在某栋敌方建筑里
+func pick_hostile_at(pos: Vector2, radius: float, player: PlayerState) -> Node:
+	var best: Node = null
+	var best_dist := INF
+	for u in UnitGrid.query(pos, radius + 24.0):
+		if u.dead or u.player == null or not is_hostile(player, u.player):
+			continue
+		var d: float = u.global_position.distance_to(pos)
+		if d <= radius + u.stats.radius and d < best_dist:
+			best_dist = d
+			best = u
+	if best != null:
+		return best
+	for b in buildings:
+		if is_instance_valid(b) and not b.dead and b.player != null and is_hostile(player, b.player) and b.rect().has_point(pos):
+			return b
+	return null
+
+
+## 把弹道这类一次性节点加进世界
+func add_effect(node: Node) -> Node:
+	unit_root.add_child(node)
+	return node

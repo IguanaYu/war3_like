@@ -12,7 +12,7 @@ func _init(t: SceneTree) -> void:
 	tree = t
 
 
-## 返回 true = 全部通过
+## 返回 true = 全部通过。一个测试都没运行也算失败（说明测试文件没加载上）
 func run_dir(dir_path: String, filter: String = "") -> bool:
 	var files: Array[String] = []
 	_collect(dir_path, files)
@@ -24,14 +24,15 @@ func run_dir(dir_path: String, filter: String = "") -> bool:
 		await _run_file(path)
 	var elapsed := Time.get_ticks_msec() - started_ms
 	print("== 测试结束：运行 %d 个，检查 %d 次，失败 %d 次，耗时 %.1f 秒 ==" % [ran, total_checks, total_failures, elapsed / 1000.0])
-	return total_failures == 0
+	return total_failures == 0 and ran > 0
 
 
 func _run_file(path: String) -> void:
 	var script: GDScript = load(path)
-	if script == null:
+	# 有语法错误的脚本 load() 也能拿到对象，但一个测试方法都列不出来。所以两者都查
+	if script == null or not script.can_instantiate():
 		total_failures += 1
-		print("加载失败: %s" % path)
+		print("加载失败（先用 tests/check_scripts.gd 看是哪一行）: %s" % path)
 		return
 	print(path.get_file())
 	for method in script.get_script_method_list():

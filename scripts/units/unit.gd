@@ -1,5 +1,5 @@
 extends CharacterBody2D
-## 单位基类：移动、寻路跟随、局部避让、指令状态机。
+## 单位基类：移动、寻路跟随、局部避让、指令状态机、战斗。
 ## 工人（worker.gd）和英雄（hero.gd，PR5）继承本类。
 ## 场景是 scenes/units/unit.tscn。生成单位用 World.spawn_unit()，不要直接 instantiate。
 ##
@@ -7,23 +7,36 @@ extends CharacterBody2D
 ##   1. PathGrid 用 A* 算出绕开静态障碍的路径（只看建筑、树、岩石，不看别的单位）
 ##   2. _steer() 做单位之间的分离和"迎面错车靠右"
 ##   3. 物理碰撞兜底，单位之间不会重叠
-##   4. 卡住处理：半秒内几乎没动算卡住 -> 重算路径 + 随机侧移 + 短暂穿过别的单位；
-##      离目的地很近只是被人挡着，算作到达；太久没进展就放弃这次移动
+##   4. 卡住处理：1 秒内几乎没动算卡住 -> 重算路径 + 随机侧移 + 短暂穿过别的单位；
+##      离目的地很近只是被人挡着，算作到达；拖太久先等一会儿再重试，实在不行才放弃
+##
+## 战斗规则（照 War3）：
+##   待命      自动攻击索敌范围（acquire_range）内的敌人，追出去超过 leash 就放弃并回到站岗点
+##   移动      不主动攻击，途中不理敌人
+##   攻击移动  沿途看到敌人就打，打完继续走向目的地
+##   攻击目标  一直追到目标死或自己死，没有距离限制
+##   驻守      原地不动，只打射程内的敌人
+##   工人      不自动索敌
 
 signal died(unit: Node)
 
 enum State { IDLE, MOVE, ATTACK_MOVE, ATTACK, RETURN, HOLD, DEAD }
 
+## 攻击距离不超过这个值的算近战，直接结算伤害；超过的发射弹道
+const MELEE_RANGE_MAX := 100.0
 ## 卡住判定：1 秒内位移不到 STUCK_MOVE_PX 就算没进展。
 ## 每 PROBE_WINDOW 秒采样一次，保留最近 PROBE_SAMPLES 个采样点
 const PROBE_WINDOW := 0.5
 const PROBE_SAMPLES := 3
 const STUCK_MOVE_PX := 12.0
-## 离目的地这么近、又被挡住时，算作到达（工人采集不走这条规则，它们必须走到点）
+## 离目的地这么近、又被挡住时，算作到达（工人采集不走这条规则，它们必须走到点）。
+## 不要调大：调大了群体移动时会有一半人停在离目标很远的地方
 const RELAXED_ARRIVE_PX := 28.0
 ## 被人群挡住时不会立刻放弃：先等 RETRY_DELAY 秒再试，最多重试 MAX_RETRIES 次
 const MAX_RETRIES := 4
 const RETRY_DELAY := 1.0
+
+const ProjectileScript := preload("res://scripts/units/projectile.gd")
 
 @onready var body_sprite: Sprite2D = $Body
 @onready var collision: CollisionShape2D = $CollisionShape2D
@@ -39,18 +52,22 @@ var dead: bool = false
 var is_selected: bool = false      # 只有玩家英雄会选中
 
 var move_path := PackedVector2Array()
-var move_dest := Vector2.ZERO      # 当前移动命令的最终目的地
+var move_dest := Vector2.ZERO      # 当前移动命令的最终目的地（攻击移动途中打完人要回到这里）
+var path_goal := Vector2.ZERO      # 当前这条路径的终点：赶路时 = move_dest，追击时 = 目标的位置
 var guard_pos := Vector2.ZERO      # 站岗点：自动索敌追出去超过 leash 就回到这里
+var attack_target: Node = null     # 正在攻击的单位或建筑
 
 # 规则常量，setup() 时从 data/constants.json 读一次，避免热路径里查字典
 var acquire_range: float = 240.0
 var guard_leash: float = 320.0
 var acquire_interval: float = 0.3
 var repath_interval: float = 0.8
-var stuck_seconds: float = 0.8
+var chase_repath_interval: float = 0.4
 var give_up_seconds: float = 3.0
 var separation_radius: float = 44.0
 var separation_weight: float = 1.2
+var projectile_speed: float = 600.0
+var corpse_seconds: float = 0.6
 
 var _repath_timer: float = 0.0
 var _stuck_time: float = 0.0        # 连续"没进展"的秒数
@@ -63,9 +80,18 @@ var _passing_through: bool = false
 var _relax_arrive: bool = true      # 这次的移动是否允许"接近就算到"
 var _retries: int = 0               # 这次移动已经重试了几次
 var _wait_timer: float = 0.0        # > 0 表示正在"等一会儿再重试"
-var _speed_mult: float = 1.0        # 减速等效果用（PR3 / PR5）
 var _tick_count: int = 0            # 单位自己的物理帧计数
 var _overlay_phase: int = 0         # 低频检查的错峰相位（0~5）
+
+# 战斗
+var _cooldown_left: float = 0.0     # 距离下一次能攻击还有几秒
+var _acquire_timer: float = 0.0     # 距离下一次自动索敌还有几秒
+var _auto_acquired: bool = false    # 当前目标是不是自动索敌得来的（是的话受追击距离限制）
+var _stun_until: float = -1.0       # 眩晕到什么时候（游戏时间）
+var _slow_until: float = -1.0       # 减速到什么时候
+var _slow_value: float = 1.0        # 当前减速的倍率
+var _slow_mult: float = 1.0
+var _attack_flash_time: float = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -90,9 +116,12 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 	guard_leash = float(unit_cfg.get("guard_leash_px", 320.0))
 	acquire_interval = float(unit_cfg.get("acquire_interval", 0.3))
 	repath_interval = float(unit_cfg.get("repath_interval", 0.8))
+	chase_repath_interval = float(unit_cfg.get("chase_repath_interval", 0.4))
 	give_up_seconds = float(unit_cfg.get("give_up_seconds", 3.0))
 	separation_radius = float(unit_cfg.get("separation_radius", 44.0))
 	separation_weight = float(unit_cfg.get("separation_weight", 1.2))
+	projectile_speed = float(unit_cfg.get("projectile_speed_px", 600.0))
+	corpse_seconds = float(unit_cfg.get("corpse_seconds", 0.6))
 	_overlay_phase = World.rng.randi_range(0, 5)
 
 
@@ -100,6 +129,7 @@ func _ready() -> void:
 	guard_pos = global_position
 	move_dest = global_position
 	_probe_history = [global_position]
+	_acquire_timer = World.rng.randf_range(0.0, acquire_interval)
 	# 碰撞形状每个单位一份（场景里的形状资源是共享的，不能直接改半径）
 	var shape := CircleShape2D.new()
 	shape.radius = stats.radius
@@ -109,30 +139,14 @@ func _ready() -> void:
 	World.register_unit(self)
 
 
-## 读取本势力的攻击 / 护甲升级等级，刷新自己的加成。
-## 生成时和研究完成时（World.apply_upgrades）各调用一次
-func apply_upgrades() -> void:
-	if player == null:
-		return
-	var attack_level := player.upgrade_level("attack")
-	if attack_level > 0:
-		var info := DataRegistry.upgrade_level_info("attack", attack_level)
-		modifiers.add_modifier("upgrade", "attack_damage", float(info.get("damage_bonus", 0.0)))
-	else:
-		modifiers.remove_modifier("upgrade", "attack_damage")
-	var armor_level := player.upgrade_level("armor")
-	if armor_level > 0:
-		var info := DataRegistry.upgrade_level_info("armor", armor_level)
-		modifiers.add_modifier("upgrade", "armor", float(info.get("armor_bonus", 0.0)))
-	else:
-		modifiers.remove_modifier("upgrade", "armor")
-
-
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
 	_tick_count += 1
 	_tick_common(delta)
+	if GameClock.now < _stun_until:
+		velocity = Vector2.ZERO
+		return
 	_tick_state(delta)
 	# 血条不用每帧重画，按单位错开，每 6 个物理帧轮到一次。
 	# 用单位自己的帧计数而不是全局帧号：这样测试结果不随"之前跑过多少帧"变化，可以复现
@@ -145,23 +159,91 @@ func _tick_common(delta: float) -> void:
 	_repath_timer -= delta
 	if _jitter_time > 0.0:
 		_jitter_time -= delta
+	if _cooldown_left > 0.0:
+		_cooldown_left -= delta
+	if _acquire_timer > 0.0:
+		_acquire_timer -= delta
+	if _attack_flash_time > 0.0:
+		_attack_flash_time -= delta
+		if _attack_flash_time <= 0.0:
+			body_sprite.modulate = Color.WHITE
+	_slow_mult = _slow_value if GameClock.now < _slow_until else 1.0
+	if stats.mana > 0 and mana < stats.mana:
+		mana = minf(stats.mana, mana + stats.mana_regen * delta)
 
 
-## 按状态推进。子类可以覆盖它来接管行为（工人就是这样做的）
+## 按状态推进。工人覆盖了它来接管行为；英雄（PR5）在 super 之前处理技能
 func _tick_state(delta: float) -> void:
 	match state:
 		State.MOVE, State.RETURN:
 			if _follow_path(delta):
 				_finish_move()
 		State.ATTACK_MOVE:
-			# PR3 会在这里先打路上遇到的敌人；现在只负责走到目标点
-			if _follow_path(delta):
-				_finish_move()
-		State.IDLE, State.HOLD:
-			velocity = Vector2.ZERO
-			# 和别的单位叠在一起时自己让开（每 6 帧查一次）
-			if _tick_count % 6 == _overlay_phase:
-				_separate_if_overlapping()
+			_tick_attack_move(delta)
+		State.ATTACK:
+			_tick_attack(delta)
+		State.HOLD:
+			_tick_hold(delta)
+		State.IDLE:
+			_tick_idle(delta)
+
+
+func _tick_attack_move(delta: float) -> void:
+	if _target_valid(attack_target):
+		_engage(delta, true)
+		return
+	if attack_target != null:
+		attack_target = null
+		# 目标死了：重新寻路，回到攻击移动的原目的地上
+		_after_target_lost()
+		return
+	if _acquire_timer <= 0.0 and stats.can_fight:
+		_acquire_timer = acquire_interval
+		if _try_acquire(acquire_range):
+			return
+	if _follow_path(delta):
+		_finish_move()
+
+
+func _tick_attack(delta: float) -> void:
+	if not _target_valid(attack_target):
+		attack_target = null
+		_after_target_lost()
+		return
+	# 自动索敌来的目标：追出站岗点太远就放弃，回去
+	if _auto_acquired and _beyond_leash():
+		attack_target = null
+		_after_target_lost()
+		return
+	_engage(delta, true)
+
+
+func _tick_hold(delta: float) -> void:
+	velocity = Vector2.ZERO
+	if _target_valid(attack_target):
+		# 驻守不追：目标走出射程就放弃
+		_engage(delta, false)
+	elif stats.can_fight and _acquire_timer <= 0.0:
+		_acquire_timer = acquire_interval
+		_try_acquire(_attack_range() + 12.0)
+
+
+func _tick_idle(delta: float) -> void:
+	velocity = Vector2.ZERO
+	if _target_valid(attack_target):
+		if not _beyond_leash():
+			_engage(delta, true)
+			return
+		attack_target = null
+		_after_target_lost()
+		return
+	if stats.can_fight and _acquire_timer <= 0.0:
+		_acquire_timer = acquire_interval
+		if _try_acquire(acquire_range):
+			return
+	# 和别的单位叠在一起时自己让开（每 6 帧查一次）
+	if _tick_count % 6 == _overlay_phase:
+		_separate_if_overlapping()
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +254,7 @@ func _tick_state(delta: float) -> void:
 func issue_move(dest: Vector2) -> void:
 	state = State.MOVE
 	_retries = 0
+	_drop_target()
 	_path_to(dest)
 
 
@@ -179,20 +262,50 @@ func issue_move(dest: Vector2) -> void:
 func issue_attack_move(dest: Vector2) -> void:
 	state = State.ATTACK_MOVE
 	_retries = 0
+	_drop_target()
 	_path_to(dest)
+
+
+## 攻击某个单位或建筑，一直追到它死（没有距离限制）
+func issue_attack(target: Node) -> void:
+	if not _target_valid(target):
+		return
+	_clear_path()
+	_drop_target()
+	state = State.ATTACK
+	_begin_attack(target, false)
 
 
 ## 停下：原地待命，这里成为新的站岗点
 func stop() -> void:
+	_drop_target()
 	_clear_path()
 	_set_idle()
 
 
-## 驻守：原地不动，只打射程内的敌人（PR3 实现攻击部分）
+## 驻守：原地不动，只打射程内的敌人
 func hold_position() -> void:
+	_drop_target()
 	_clear_path()
 	state = State.HOLD
 	guard_pos = global_position
+
+
+func _begin_attack(target: Node, auto_acquired: bool) -> void:
+	attack_target = target
+	_auto_acquired = auto_acquired
+	# 驻守、攻击移动保持原来的状态（否则驻守的单位会变成追击）；
+	# 待命时自动索敌到的目标进入攻击状态，受追击距离限制
+	if state != State.HOLD and state != State.ATTACK_MOVE:
+		state = State.ATTACK
+	move_path = PackedVector2Array()
+	_repath_timer = 0.0
+	_stuck_time = 0.0
+
+
+func _drop_target() -> void:
+	attack_target = null
+	_auto_acquired = false
 
 
 ## 这次移动结束了（到达或放弃）：清掉路径，原地待命
@@ -210,13 +323,13 @@ func _set_idle() -> void:
 
 func _clear_path() -> void:
 	move_path = PackedVector2Array()
-	move_dest = global_position
 	_stuck_time = 0.0
 
 
 ## relax_arrive = false 时必须走到点（工人采矿、送资源用）
 func _path_to(dest: Vector2, relax_arrive: bool = true) -> void:
 	move_dest = dest
+	path_goal = dest
 	move_path = PathGrid.find_path(global_position, dest)
 	_repath_timer = repath_interval
 	_stuck_time = 0.0
@@ -229,6 +342,15 @@ func _path_to(dest: Vector2, relax_arrive: bool = true) -> void:
 # 移动
 # ---------------------------------------------------------------------------
 
+## 按当前的 path_goal 重新算一条路（卡住重试、定期重算都用它）
+func _repath() -> void:
+	move_path = PathGrid.find_path(global_position, path_goal)
+	_repath_timer = repath_interval
+	_stuck_time = 0.0
+	_probe_history = [global_position]
+	_probe_timer = PROBE_WINDOW
+
+
 ## 沿路径走一帧。返回 true = 已到达（或放弃），调用方据此切回待命
 func _follow_path(delta: float) -> bool:
 	# 站在障碍格里（比如建筑刚好建在身上）：先直走到最近的空闲格
@@ -239,14 +361,14 @@ func _follow_path(delta: float) -> bool:
 		_wait_timer -= delta
 		velocity = Vector2.ZERO
 		if _wait_timer <= 0.0:
-			_path_to(move_dest, _relax_arrive)
+			_repath()
 		return false
 	if move_path.is_empty():
 		velocity = Vector2.ZERO
 		return true
 	# 路上定期重算，适应新出现的建筑
 	if _repath_timer <= 0.0 and move_path.size() > 1:
-		var fresh := PathGrid.find_path(global_position, move_dest)
+		var fresh := PathGrid.find_path(global_position, path_goal)
 		if not fresh.is_empty():
 			move_path = fresh
 		_repath_timer = repath_interval
@@ -260,7 +382,7 @@ func _follow_path(delta: float) -> bool:
 		return true
 	var dir := (wp - global_position).normalized()
 	dir = _steer(dir)
-	velocity = dir * modifiers.get_value("move_speed") * _speed_mult
+	velocity = dir * modifiers.get_value("move_speed") * _speed_mult()
 	if _pass_through_time > 0.0:
 		_pass_through_time -= delta
 	_set_passing_through(_pass_through_time > 0.0)
@@ -287,7 +409,7 @@ func _check_stuck(delta: float, dir: Vector2) -> bool:
 		return false
 	_stuck_time += PROBE_WINDOW
 	# 已经到目的地附近，只是挤不进去：算到了
-	if _relax_arrive and global_position.distance_to(move_dest) < RELAXED_ARRIVE_PX:
+	if _relax_arrive and global_position.distance_to(path_goal) < RELAXED_ARRIVE_PX:
 		return true
 	_repath_timer = 0.0
 	if _jitter_time <= 0.0:
@@ -392,6 +514,199 @@ func _update_facing() -> void:
 		body_sprite.flip_h = velocity.x < 0.0
 
 
+func _face_point(target: Vector2) -> void:
+	if absf(target.x - global_position.x) > 4.0:
+		body_sprite.flip_h = target.x < global_position.x
+
+
+# ---------------------------------------------------------------------------
+# 战斗
+# ---------------------------------------------------------------------------
+
+## 自动索敌的目标是否已经超出追击范围：自己跑得太远，或者目标离站岗点太远
+func _beyond_leash() -> bool:
+	if not _auto_acquired:
+		return false
+	if global_position.distance_to(guard_pos) > guard_leash:
+		return true
+	return _target_valid(attack_target) and attack_target.hit_point(guard_pos).distance_to(guard_pos) > guard_leash
+
+
+## 目标是否还能打：活着、存在、和自己是敌对关系
+func _target_valid(target: Node) -> bool:
+	return target != null and is_instance_valid(target) and not target.dead \
+		and (target.player == null or World.is_hostile(player, target.player))
+
+
+## 找 radius 内最近的敌人（单位优先，其次建筑）并开始攻击。返回是否找到了
+func _try_acquire(radius: float) -> bool:
+	var target = World.nearest_hostile(global_position, radius, player)
+	if target == null:
+		return false
+	_begin_attack(target, state != State.ATTACK_MOVE)
+	return true
+
+
+## 朝目标打一帧。allow_chase = false 时原地打（驻守），够不着就放弃目标
+func _engage(delta: float, allow_chase: bool) -> void:
+	var reach := _attack_range()
+	if global_position.distance_to(attack_target.hit_point(global_position)) <= reach:
+		velocity = Vector2.ZERO
+		move_path = PackedVector2Array()
+		_face_point(attack_target.hit_point(global_position))
+		if _cooldown_left <= 0.0:
+			_perform_attack()
+		return
+	if not allow_chase:
+		attack_target = null
+		return
+	# 追击：目标会动，所以比赶路时更频繁地重算路径
+	if _repath_timer <= 0.0 or move_path.is_empty():
+		path_goal = attack_target.hit_point(global_position)
+		move_path = PathGrid.find_path(global_position, path_goal)
+		_repath_timer = chase_repath_interval
+		_relax_arrive = false
+	if _follow_path(delta):
+		# 追丢了（走完路径还够不着，或者放弃）：下一帧重新算
+		move_path = PackedVector2Array()
+		_repath_timer = 0.0
+
+
+## 目标没了（死了 / 太远）：按之前的状态决定下一步
+func _after_target_lost() -> void:
+	var was_auto := _auto_acquired
+	_drop_target()
+	if state == State.ATTACK_MOVE:
+		# 接着走向原目的地
+		_path_to(move_dest)
+	elif state == State.HOLD:
+		# 驻守的留在原地
+		velocity = Vector2.ZERO
+	elif was_auto and global_position.distance_to(guard_pos) > 24.0:
+		# 自动索敌时追出去过：回站岗点
+		state = State.RETURN
+		_path_to(guard_pos)
+	else:
+		_set_idle()
+
+
+func _attack_range() -> float:
+	return stats.attack_range_px
+
+
+## 这一击的伤害：在最小值和最大值之间随机，再加上升级等加成
+func attack_damage_roll() -> float:
+	var base_avg := (stats.damage_min + stats.damage_max) * 0.5
+	var bonus := modifiers.get_value("attack_damage") - base_avg
+	return World.rng.randf_range(stats.damage_min, stats.damage_max) + bonus
+
+
+func _perform_attack() -> void:
+	_cooldown_left = modifiers.get_value("attack_cooldown")
+	var dmg := attack_damage_roll()
+	var target := attack_target
+	# 出手时闪一下白，表示在攻击（PR9 换成攻击动画）
+	body_sprite.modulate = Color(1.6, 1.6, 1.6)
+	_attack_flash_time = 0.12
+	if stats.attack_range_px > MELEE_RANGE_MAX:
+		var p: ProjectileScript = ProjectileScript.new()
+		p.setup(global_position + Vector2(0, -14), target, dmg, stats.attack_type, self, projectile_speed)
+		World.add_effect(p)
+	elif target != null and is_instance_valid(target):
+		target.take_damage(dmg, self, stats.attack_type)
+
+
+## 受到伤害。amount 是对方掷出来的基础伤害，这里再乘克制倍率和护甲减免
+func take_damage(amount: float, source: Node, attack_type: String = "normal") -> void:
+	if dead:
+		return
+	var dealt := DamageTable.compute(amount, attack_type, get_armor(), stats.armor_type)
+	hp -= dealt
+	World.unit_damaged.emit(self, dealt, source)
+	overlay.queue_redraw()
+	if hp <= 0.0:
+		die(source)
+
+
+func heal(amount: float) -> void:
+	if dead:
+		return
+	hp = minf(max_hp(), hp + amount)
+
+
+func die(killer: Node) -> void:
+	if dead:
+		return
+	dead = true
+	state = State.DEAD
+	_drop_target()
+	move_path = PackedVector2Array()
+	velocity = Vector2.ZERO
+	_set_passing_through(false)
+	collision.set_deferred("disabled", true)
+	_on_death()
+	World.unregister_unit(self)
+	died.emit(self)
+	World.unit_died.emit(self, killer)
+	# 尸体留一小会儿再淡出（PR9 换成死亡动画）
+	set_physics_process(false)
+	overlay.visible = false
+	body_sprite.modulate = Color(0.7, 0.45, 0.45, 0.85)
+	var tween := create_tween()
+	tween.tween_interval(corpse_seconds)
+	tween.tween_property(body_sprite, "modulate:a", 0.0, 0.4)
+	tween.tween_callback(queue_free)
+
+
+## 死亡时的钩子，子类覆盖（工人用它把自己从工地名单里去掉）
+func _on_death() -> void:
+	pass
+
+
+## 眩晕 duration 秒：不能移动、不能攻击。命令和路径都保留，醒过来接着执行
+func apply_stun(duration: float) -> void:
+	_stun_until = maxf(_stun_until, GameClock.now + duration)
+	velocity = Vector2.ZERO
+
+
+## 减速：持续期间移速乘 mult（0.5 = 减半）。多次施加取最慢的，时间取最长的
+func apply_slow(mult: float, duration: float) -> void:
+	_slow_value = minf(_slow_value, mult) if GameClock.now < _slow_until else mult
+	_slow_until = maxf(_slow_until, GameClock.now + duration)
+
+
+func _speed_mult() -> float:
+	return _slow_mult
+
+
+func get_armor() -> float:
+	return modifiers.get_value("armor")
+
+
+## 别人打我时瞄准的点。建筑会覆盖成"离攻击者最近的墙边点"
+func hit_point(from: Vector2) -> Vector2:
+	return global_position
+
+
+## 读取本势力的攻击 / 护甲升级等级，刷新自己的加成。
+## 生成时和研究完成时（World.apply_upgrades）各调用一次
+func apply_upgrades() -> void:
+	if player == null:
+		return
+	var attack_level := player.upgrade_level("attack")
+	if attack_level > 0:
+		var info := DataRegistry.upgrade_level_info("attack", attack_level)
+		modifiers.add_modifier("upgrade", "attack_damage", float(info.get("damage_bonus", 0.0)))
+	else:
+		modifiers.remove_modifier("upgrade", "attack_damage")
+	var armor_level := player.upgrade_level("armor")
+	if armor_level > 0:
+		var info := DataRegistry.upgrade_level_info("armor", armor_level)
+		modifiers.add_modifier("upgrade", "armor", float(info.get("armor_bonus", 0.0)))
+	else:
+		modifiers.remove_modifier("upgrade", "armor")
+
+
 # ---------------------------------------------------------------------------
 # 给外部用的查询
 # ---------------------------------------------------------------------------
@@ -412,7 +727,12 @@ func is_idle() -> bool:
 
 
 func is_moving() -> bool:
-	return state == State.MOVE or state == State.ATTACK_MOVE or state == State.RETURN
+	return state == State.MOVE or state == State.ATTACK_MOVE or state == State.RETURN or state == State.ATTACK
+
+
+## 手里有没有正在打的目标（攻击、攻击移动、驻守时都可能有）
+func is_attacking() -> bool:
+	return attack_target != null and is_instance_valid(attack_target) and not attack_target.dead
 
 
 func _apply_sprite() -> void:

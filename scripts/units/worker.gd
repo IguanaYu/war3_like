@@ -274,3 +274,9 @@ func _resume_gather() -> void:
 func _face_point(target: Vector2) -> void:
 	if absf(target.x - global_position.x) > 4.0:
 		body_sprite.flip_h = target.x < global_position.x
+
+
+## 死亡时把自己从工地名单里去掉，势力 AI 会另派人来建
+func _on_death() -> void:
+	_leave_site()
+	job = Job.NONE

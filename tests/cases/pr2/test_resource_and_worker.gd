@@ -19,7 +19,7 @@ func setup() -> void:
 	player = World.add_player(World.TEAM_ALLY, "human", 500, 150)
 	hall = World.spawn_building("hu_town_hall", player, Rect2i(8, 8, 4, 4), 1.0)
 	deliveries = []
-	World.resource_delivered.connect(func(_p, kind: String, amount: int) -> void:
+	listen(World.resource_delivered, func(_p, kind: String, amount: int) -> void:
 		deliveries.append([kind, amount]))
 
 

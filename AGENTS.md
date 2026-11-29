@@ -9,7 +9,7 @@ War3 风格的 2D 单机游戏，Godot 4.6.1。这个文件夹里的游戏代码
 3. 你领到的那份 PR 规格，以及 `docs/plans/PROGRESS.md` 里上一个 PR 的回执。
 4. 只有需要设计背景时才看：`docs/decisions/D1_首版范围.md`（范围是怎么定的）、`docs/research/War3玩法清单与取舍.md`（War3 的规则和数值）。
 
-PR0 到 PR6 的规格都已就绪，请按顺序做（每份规格的"修改的文件"是相对上一个 PR 的整文件替换）。**PR4 开头的 4.0 是对 PR0 一个显示问题的修复（地面盖住了所有单位），做到 PR4 时务必先做。**
+PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的文件"是相对上一个 PR 的整文件替换）。**PR4 开头的 4.0 是对 PR0 一个显示问题的修复（地面盖住了所有单位），做到 PR4 时务必先做。** PR7 起启动画面是标题（`scenes/shell.tscn`），关卡场景是 `scenes/main.tscn`。
 
 ## 项目事实
 
@@ -21,6 +21,8 @@ PR0 到 PR6 的规格都已就绪，请按顺序做（每份规格的"修改的�
 | 数值来源 | War3 官方数值，从 `E:\godot\blender\warcraft3\research` 导入（只读，不要改） |
 | 美术来源 | `E:\godot\blender\warcraft3\renders\singles` 里 512×512 的透明渲染图，首版当占位（只读，不要改） |
 | 旧工程 | `E:\godot\rts\godot_rts_start`：以前做的 RTS，只用来借鉴思路，不复制代码 |
+| 界面校验插件 | `E:\godot\rts\godot-ui-safety`（MIT）：PR7 把它的 5 个文件复制进 `addons\ui_safety\`，原样用，不要改 |
+| 存档 | `user://war3_like_save.json`（功勋、进度、养成）。测试里把它指到别的文件，别写玩家的真存档 |
 
 ## 常用命令
 
@@ -28,24 +30,27 @@ PR0 到 PR6 的规格都已就绪，请按顺序做（每份规格的"修改的�
 
 | 做什么 | PowerShell / cmd | Git Bash |
 |---|---|---|
-| 一键验证：导入、脚本检查、全部测试 | `tools\verify.bat` | `cmd //c "tools\verify.bat"` |
+| 一键验证：导入、脚本检查、全部测试、界面越界检查（PR7 起四步） | `tools\verify.bat` | `cmd //c "tools\verify.bat"` |
 | 只跑某个 PR 的测试 | `tools\verify.bat pr2` | `cmd //c "tools\verify.bat pr2"` |
-| 带窗口运行游戏 | `"GODOT" --path .` | `"/e/godot/tools/godot461/Godot_v4.6.1-stable_win64_console.exe" --path .` |
+| 带窗口运行游戏（PR7 起从标题画面开始） | `"GODOT" --path .` | `"/e/godot/tools/godot461/Godot_v4.6.1-stable_win64_console.exe" --path .` |
 | 12 分钟双 AI 模拟，加速跑（PR2 起） | `"GODOT" --headless --fixed-fps 60 --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12` | 同左，路径换成 Git Bash 写法 |
+| 指定关卡的模拟（PR7 起：`tutorial` / `standard` / `boss`） | 同上加 `--level=boss` | 同左 |
 | 带窗口观看模拟，真实速度 | `"GODOT" --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12` | 同上 |
 | 存一张截图（PR4 起；看画面用，不要加 `--headless`） | `"GODOT" --path . --script res://tools/screenshot.gd -- --out=C:/temp/x.png --seconds=3` | 同左 |
+| 复制贴图（PR0 起，每次新增贴图之后） | `"GODOT" --headless --path . --script res://tools/copy_assets.gd` | 同左 |
+| 生成占位音效（PR9 起） | `python -I tools\make_sfx.py` | `python -I tools/make_sfx.py` |
 | 只做导入 | `"GODOT" --headless --path . --import --quit` | 同上 |
 
-验证以**退出码**为准：0 是通过，非 0 是失败。PR4 起 `verify.bat` 的退出码已经包含"测试期间的引擎报错"；12 分钟模拟不抓报错，跑完要搜一下输出里有没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。模拟命令最好加超时：场景脚本有解析错误时它不会自己退出。
+验证以**退出码**为准：0 是通过，非 0 是失败。PR4 起 `verify.bat` 的退出码已经包含"测试期间的引擎报错"，PR7 起还包含界面越界检查；12 分钟模拟不抓报错，跑完要搜一下输出里有没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。模拟命令最好加超时：场景脚本有解析错误时它不会自己退出（`timeout` 只杀包装进程，引擎进程会留下来，要按命令行认出来手动结束）。
 
 ## 硬规矩
 
-1. **每个 PR 结束时必须同时满足**：`tools\verify.bat` 全过；PR2 起还要跑一次 12 分钟模拟并得到 `SIM RESULT: PASS`；控制台里没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。
+1. **每个 PR 结束时必须同时满足**：`tools\verify.bat` 全过；PR2 起还要跑一次 12 分钟模拟并得到 `SIM RESULT: PASS`（PR7 起三个关卡各跑一次）；控制台里没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。
 2. **代码原样录入**。规格里的代码是验证过的。Tab 缩进、空行、标点都照抄。想改要有理由，并记进 `PROGRESS.md` 的"偏离"栏。
 3. **新增、删除、重命名脚本、贴图、场景之后，先跑一次导入**，再跑别的。否则 `class_name` 的类型找不到、贴图加载不了。
 4. **计时一律用 `GameClock.now`**，不要用 `Time.get_ticks_msec()` 或全局帧号。
 5. **测试要能复现**：`setup()` 里固定 `World.rng.seed`；低频逻辑用节点自己的帧计数，不用 `Engine.get_physics_frames()`。
-6. 不要动两个参考资料文件夹；提交信息不加 Co-Authored-By。工程根目录已按用户要求初始化 git（2026-11-29）：**每个 PR 验收通过、回执写完后，提交一次并打 `prN` 标签**（如已有的 `pr1`）；做大的中间改动也可以先提交 WIP；不要重写历史。
+6. 不要动两个参考资料文件夹；提交信息不加 Co-Authored-By。工程根目录已按用户要求初始化 git（2026-11-29）：**每个 PR 验收通过、回执写完后，提交一次并打 `prN` 标签**（如 `pr1`）；做大的中间改动也可以先提交 WIP；不要重写历史。规格文档（`docs\`、`AGENTS.md`）偶尔会被计划作者更新，提交时一并带上就行。
 7. 做界面之前先读总纲第 13 节的 UI 规则。
 8. 规格没写到的地方，选最简单的做法，并记进 `PROGRESS.md` 的"偏离与待定"，不要停下来等。
 9. **改了显示（贴图、颜色、图层、界面）必须存截图看**。无头测试对"东西被盖住了""跑到屏幕外了"一无所知。
@@ -66,7 +71,10 @@ PR0 到 PR6 的规格都已就绪，请按顺序做（每份规格的"修改的�
 - 测试时过时不过：多半是随机性，检查种子和帧计数（硬规矩 5）。
 - 单位挤成一团不动：看 `scripts/units/unit.gd` 开头关于"卡住处理"的说明。
 - 模拟跑得极慢：几乎都是因为控制台在刷报错，先修报错。
-- 模拟一直不结束：`sim_ai_vs_ai.gd` 多半有解析错误，场景没了脚本就不会退出。先跑脚本检查。
+- 模拟一直不结束：`sim_ai_vs_ai.gd` 多半有解析错误，场景没了脚本就不会退出。先跑脚本检查，再把留下的引擎进程结束掉。
+- 界面检查报越界或重叠：游戏里按 F3 把所有控件的框画出来（红越界、黄重叠、蓝太小），对照输出里的节点路径找。
+- 界面在测试里排得乱七八糟：无头模式的窗口不是 1280×720，要先设 `root.size`（PR7 易错点 1）。
+- 退出时报"resources still in use"：多半是测试里覆盖了 `teardown()` 却没调 `super.teardown()`，或者把场景树暂停了没解除。
 - 想看 AI 在干什么：模拟命令加 `--verbose`，会打印每次建造、研究、升级和军队的状态切换。
-- 看不到单位、或者东西被盖住了：存一张截图，先查 `z_index`（地面 -10、营地圈 -5、单位 0）。
+- 看不到单位、或者东西被盖住了：存一张截图，先查 `z_index`（地面 -10、营地 -5、营地装饰 -4、单位 0、特效 2 到 4）。
 - 想知道更多调试手段：总纲第 12 节。
