@@ -158,7 +158,7 @@ func test_hero_lines_when_dead() -> void:
 
 
 func test_main_scene_shows_hero_panel() -> void:
-	# 主场景里的英雄是英雄脚本，左上角的调试文字里有他的等级、经验、技能
+	# 主场景里的英雄是英雄脚本，HUD 的英雄面板里有他的名字、等级、技能点提示和四个技能按钮（PR7 换成了 HUD）
 	var inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	tree.root.add_child(inst)
 	await frames(6)
@@ -171,9 +171,12 @@ func test_main_scene_shows_hero_panel() -> void:
 		ok(hero is HeroScript, "是英雄脚本")
 		eq(hero.skill_count(), 4, "四个技能")
 		eq(hero.skill_points, 1, "开局 1 个技能点")
-	var label: Label = inst.get_node("Hud/DebugLabel")
-	ok(label.text.contains("大法师") and label.text.contains("Lv1"), "文字里有名字和等级")
-	ok(label.text.contains("经验") and label.text.contains("暴风雪"), "文字里有经验和技能")
-	ok(label.text.contains("Alt+左键"), "文字里有发信号的按键提示")
+	var hud = inst.get_node("Hud")
+	ok(hud.hero_name_label.text.contains("大法师") and hud.hero_name_label.text.contains("Lv1"), "面板里有名字和等级：%s" % hud.hero_name_label.text)
+	ok(hud.hero_status_label.text.contains("技能点"), "有技能点时提示去学技能：%s" % hud.hero_status_label.text)
+	eq(hud.skill_buttons.size(), 4, "四个技能按钮")
+	ok(hud.skill_buttons[0].name_text() == "暴风雪" and hud.skill_buttons[0].level_text() == "未学", "第一个按钮是没学的暴风雪")
+	ok(hud.skill_buttons[3].name_text() == "群体传送", "第四个按钮是大招")
+	ok(hud.help_text().contains("Alt+左键"), "按键提示里有发信号的按键")
 	inst.free()
 	World.reset()

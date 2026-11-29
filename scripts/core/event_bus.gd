@@ -20,3 +20,7 @@ signal hero_leveled_up(hero, new_level: int)
 
 ## 关卡结束。result = "victory" / "defeat"（PR7）
 signal level_ended(result: String)
+
+## 玩家在暂停菜单里选了"重新开始"或"返回关卡选择"（PR7）。由 shell.gd 处理
+signal restart_requested
+signal return_to_menu_requested

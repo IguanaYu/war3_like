@@ -59,6 +59,7 @@ var move_dest := Vector2.ZERO      # 当前移动命令的最终目的地（攻�
 var path_goal := Vector2.ZERO      # 当前这条路径的终点：赶路时 = move_dest，追击时 = 目标的位置
 var guard_pos := Vector2.ZERO      # 站岗点：自动索敌追出去超过 leash 就回到这里
 var attack_target: Node = null     # 正在攻击的单位或建筑
+var provoked: bool = false         # 野怪被玩家"点名"了（进攻信号点在营地上）：此后和谁都打（PR7）
 
 # 规则常量，setup() 时从 data/constants.json 读一次，避免热路径里查字典
 var acquire_range: float = 240.0
@@ -561,11 +562,45 @@ func _target_valid(target) -> bool:
 
 ## 找 radius 内最近的敌人（单位优先，其次建筑）并开始攻击。返回是否找到了
 func _try_acquire(radius: float) -> bool:
-	var target = World.nearest_hostile(global_position, radius, player)
+	var target = _nearest_auto_target(radius)
 	if target == null:
 		return false
 	_begin_attack(target, state != State.ATTACK_MOVE)
 	return true
+
+
+## 自动索敌的目标：radius 里最近的、可以主动打的敌人单位；没有的话找敌人建筑
+func _nearest_auto_target(radius: float):
+	var best = null
+	var best_dist := radius
+	for u in UnitGrid.query(global_position, radius + 16.0):
+		if u.dead or u.player == null or not World.is_hostile(player, u.player):
+			continue
+		if not _may_auto_acquire(u):
+			continue
+		var d: float = u.global_position.distance_to(global_position)
+		if d < best_dist:
+			best_dist = d
+			best = u
+	return best if best != null else World.nearest_hostile_building(global_position, radius, player)
+
+
+## 自动索敌时要不要主动打这个单位。营地是留给英雄清的，所以野怪和 AI 的部队互不主动找对方：
+## 野怪只主动打英雄和召唤物，英雄和召唤物之外的单位不主动打野怪。
+## 两头都限制，路过的部队才不会和营地守卫缠在一起把营地清掉。被打会还手（见 take_damage），
+## 玩家把进攻信号点在营地上时守卫会被"点名"（provoked），之后谁都可以打
+func _may_auto_acquire(target) -> bool:
+	# 不是单位（比如防御塔）的，不归这条规则管
+	if target == null or target.get("stats") == null or not (target.stats is UnitStats):
+		return true
+	if provoked or target.get("provoked") == true:
+		return true
+	var mine_is_creep: bool = player != null and player.team == World.TEAM_NEUTRAL
+	var theirs_is_creep: bool = target.player != null and target.player.team == World.TEAM_NEUTRAL
+	if not mine_is_creep and not theirs_is_creep:
+		return true
+	var kind: String = target.stats.kind if mine_is_creep else stats.kind
+	return kind == "hero" or kind == "summon"
 
 
 ## 朝目标打一帧。allow_chase = false 时原地打（驻守），够不着就放弃目标
@@ -648,6 +683,12 @@ func take_damage(amount: float, source: Node, attack_type: String = "normal", ig
 	overlay.queue_redraw()
 	if hp <= 0.0:
 		die(source)
+		return
+	# 平时不主动打对方的两方（野怪对 AI 的部队），被打了也要还手。
+	# 正在赶路的单位例外：和原来一样，走路时不理会攻击
+	if stats.can_fight and state != State.MOVE and is_instance_valid(source) \
+			and source.get("stats") != null and _target_valid(source) and not _may_auto_acquire(source):
+		_begin_attack(source, stats.kind == "creep")
 
 
 func heal(amount: float) -> void:

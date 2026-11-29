@@ -1,0 +1,85 @@
+extends Control
+## 小地图（PR7）：整张地图缩成一块，画资源、建筑、单位、营地和镜头位置。左键点一下，镜头跳过去。
+## 每 0.2 秒重画一次（放在 _process 里数时间，不依赖全局帧号）。
+
+signal clicked(world_pos: Vector2)
+
+const REDRAW_SECONDS := 0.2
+const SIZE := Vector2(200.0, 150.0)
+const TEAM_COLORS := {0: Color(0.3, 0.6, 1.0), 1: Color(1.0, 0.3, 0.25), 2: Color(0.85, 0.75, 0.3)}
+
+var camera: Camera2D = null
+var _timer: float = 0.0
+
+
+func _init() -> void:
+	custom_minimum_size = SIZE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+## 关卡场景生成镜头之后调用
+func setup(cam: Camera2D) -> void:
+	camera = cam
+	queue_redraw()
+
+
+## 世界坐标 -> 小地图上的点
+func _to_map(world_pos: Vector2) -> Vector2:
+	var r: Rect2 = World.map_rect
+	return (world_pos - r.position) / r.size * size
+
+
+func _process(delta: float) -> void:
+	_timer -= delta
+	if _timer <= 0.0:
+		_timer = REDRAW_SECONDS
+		queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var r: Rect2 = World.map_rect
+		clicked.emit(event.position / size * r.size + r.position)
+		accept_event()
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.07, 0.11, 0.06))
+	var r: Rect2 = World.map_rect
+	var scale := size / r.size
+	for node in World.resource_nodes:
+		if not is_instance_valid(node):
+			continue
+		var kind: String = node.resource_kind()
+		var color := Color(0.12, 0.34, 0.12) if kind == "lumber" else (Color(0.95, 0.85, 0.3) if kind == "gold" else Color(0.42, 0.42, 0.42))
+		var cells: Rect2 = PathGrid.cells_to_rect(node.cells)
+		draw_rect(Rect2(_to_map(cells.position), cells.size * scale), color)
+	for b in World.buildings:
+		if not is_instance_valid(b) or b.dead:
+			continue
+		var rect: Rect2 = b.rect()
+		var box := Rect2(_to_map(rect.position), rect.size * scale)
+		var color: Color = TEAM_COLORS.get(b.player.team if b.player != null else 2, Color.GRAY)
+		draw_rect(box, color)
+		if b.stats.is_main_hall:
+			draw_rect(box.grow(1.5), Color.WHITE, false, 1.0)
+	for u in World.units:
+		if not is_instance_valid(u) or u.dead:
+			continue
+		var p := _to_map(u.global_position)
+		if u.stats.kind == "hero":
+			draw_circle(p, 2.8, Color.WHITE)
+			draw_circle(p, 1.6, Color(0.2, 0.4, 1.0))
+		else:
+			var color: Color = TEAM_COLORS.get(u.player.team if u.player != null else 2, Color.GRAY)
+			draw_circle(p, 1.2, color)
+	for camp in World.camps:
+		if not is_instance_valid(camp):
+			continue
+		var color: Color = Color(0.35, 1.0, 0.5) if camp.is_captured else camp.KIND_COLORS.get(camp.kind, Color.WHITE)
+		draw_circle(_to_map(camp.global_position), 4.0, Color(color.r, color.g, color.b, 0.9))
+	if camera != null and is_instance_valid(camera):
+		var half: Vector2 = camera.get_viewport().get_visible_rect().size * 0.5 / camera.zoom.x
+		var center := _to_map(camera.global_position)
+		draw_rect(Rect2(_to_map(camera.global_position - half), half * 2.0 * scale), Color(1, 1, 1, 0.7), false, 1.0)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.5, 0.4, 0.22), false, 1.0)

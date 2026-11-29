@@ -38,7 +38,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_send_signal("defend")
 		return
 	if event.is_action_pressed("pause"):
-		_cancel_aim()
+		# 正在选技能目标或攻击移动：Esc 只取消这个，并且吞掉这一下，不让 HUD 的暂停菜单弹出来。
+		# 本节点在场景树里排在 HUD 后面，会先收到未处理的输入
+		if _aiming >= 0 or _pending_attack_move:
+			_cancel_aim()
+			get_viewport().set_input_as_handled()
 		return
 	if hero == null or not is_instance_valid(hero):
 		return

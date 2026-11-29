@@ -1,102 +1,119 @@
 extends Node2D
-## 游戏场景根节点。
-## PR2：用开发地图摆出两个 AI 势力的基地，玩家有一个英雄；左上角的文字是调试状态。
-## PR4：文字里多了军队状态和 AI 队友对信号的回应。
-## PR5：文字里多了英雄的等级、经验、技能和学技能的提示。
-## PR6：地图上有了中立营地，文字里列出还没清的。
-## PR7 换成读关卡配置 + 正式 HUD。
+## 关卡场景。PR7 起由游戏流程壳（shell.gd）在选关之后打开；直接运行本场景、测试、截图时加载 standard 关。
+## 这里做四件事：按关卡配置摆出世界、生成英雄、监视胜负、给 HUD 提供状态。
+## 镜头、英雄指令、HUD 各是自己的脚本。PR2–PR6 这里是开发地图 + 左上角的调试文字。
 
 const HeroScript := preload("res://scripts/units/hero.gd")
 const HeroCommandScript := preload("res://scripts/systems/hero_command.gd")
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 
-## 英雄出生点：友方主基地右上方
-const HERO_SPAWN := Vector2(560, 1330)
-const HELP_TEXT := "右键移动 / A 再左键攻击移动 / S 停 / H 驻守 / 空格回英雄 / Alt+左键 友军进攻 / Alt+右键 友军防守 / 方向键或屏幕边缘移镜头 / 滚轮缩放 / G 网格"
-const SKILL_HINT := "Q W E R 放技能（没学的按一下就学，Ctrl+键 升一级）/ 选目标时左键确认、右键或 Esc 取消"
-const ALERT_SECONDS := 5.0
-const SKILL_KEYS := ["Q", "W", "E", "R"]
+## 多久看一次双方的主基地还在不在
+const END_CHECK_SECONDS := 0.5
 
+## 要加载哪一关（data/levels.json 的 key）。空 = standard
+@export var level_key := ""
+
+var level: Dictionary
+var ended := false                 # 这一关已经分出胜负，不再重复发信号
 var hero: HeroScript
 var _bases: Dictionary = {}
-var _alert_text := ""
-var _alert_until: float = -1.0
+var _kills_by_hero := 0
+var _end_timer: float = END_CHECK_SECONDS
 
 @onready var ground: Node2D = $Ground
 @onready var camera: Camera2D = $Camera2D
+@onready var hud: CanvasLayer = $Hud
 @onready var hero_command: HeroCommandScript = $HeroCommand
-@onready var debug_label: Label = $Hud/DebugLabel
 
 
 func _ready() -> void:
-	_bases = LevelBuilder.build_dev_level()
-	var ally: PlayerState = _bases["ally"]["player"]
-	hero = World.spawn_unit("hu_archmage", ally, HERO_SPAWN)
+	var key := level_key if level_key != "" else LevelBuilder.DEFAULT_LEVEL
+	_bases = LevelBuilder.build_level(key)
+	level = _bases["level"]
+	hero = World.spawn_unit("hu_archmage", ally_player(), _bases["hero_spawn"])
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
 	ground.map_rect = World.map_rect
 	ground.queue_redraw()
-	EventBus.alert.connect(_on_alert)
-	EventBus.hero_leveled_up.connect(_on_hero_leveled_up)
+	hud.setup(self)
+	World.unit_died.connect(_on_unit_died)
 
 
 func _process(_delta: float) -> void:
-	var lines: Array[String] = [HELP_TEXT, SKILL_HINT]
-	for line in _hero_lines():
-		lines.append(line)
-	if GameClock.now < _alert_until:
-		lines.append(">> " + _alert_text)
-	for side in ["ally", "enemy"]:
-		lines.append("%s   %s" % [_bases[side]["ai"].status_line(), _bases[side]["army"].status_line()])
-	lines.append(_camp_line())
-	debug_label.text = "\n".join(lines)
+	if is_queued_for_deletion():
+		return
+	hud.refresh()
 
 
-## 还没清的营地，按名字合并计数（PR7 换成小地图上的标记）
-func _camp_line() -> String:
-	var left := {}
+func _physics_process(delta: float) -> void:
+	if ended:
+		return
+	_end_timer -= delta
+	if _end_timer <= 0.0:
+		_end_timer = END_CHECK_SECONDS
+		_check_end()
+
+
+func ally_player() -> PlayerState:
+	return _bases["ally"]["player"]
+
+
+## 某一方的 {"player", "hall", "ai", "army"}，side 是 "ally" 或 "enemy"
+func side(side_name: String) -> Dictionary:
+	return _bases[side_name]
+
+
+## 某一方清掉了几个营地
+func camps_cleared_by(team: PlayerState) -> int:
+	var n := 0
 	for camp in World.camps:
-		if is_instance_valid(camp) and not camp.is_captured:
-			left[camp.name_cn] = int(left.get(camp.name_cn, 0)) + 1
-	if left.is_empty():
-		return "营地：全部清掉了"
-	var names: Array = left.keys()
-	names.sort()
-	var parts: Array[String] = []
-	for n in names:
-		parts.append("%s ×%d" % [n, left[n]])
-	return "营地（未清）：" + "  ".join(parts)
+		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == team:
+			n += 1
+	return n
 
 
-## 左上角关于英雄的几行文字（PR7 换成正式的英雄面板）
-func _hero_lines() -> Array[String]:
-	var lines: Array[String] = []
-	if hero == null or not is_instance_valid(hero):
-		return lines
-	if hero.dead:
-		lines.append("%s 倒下了，%.0f 秒后复活" % [hero.stats.name_cn, hero.respawn_time_left()])
-		return lines
-	lines.append("%s  Lv%d   血 %.0f/%.0f   法力 %.0f/%.0f   经验 %.0f（再 %s 升级）   技能点 %d" % [
-		hero.stats.name_cn, hero.level, hero.hp, hero.max_hp(), hero.mana, hero.max_mana(), hero.xp,
-		("%.0f" % hero.xp_to_next_level()) if hero.level < hero.max_level() else "—", hero.skill_points])
-	var parts: Array[String] = []
-	for i in hero.skill_count():
-		parts.append("%s %s" % [SKILL_KEYS[i], hero.skill_text(i)])
-	lines.append("  ".join(parts))
-	var hint: String = hero_command.aiming_text()
-	if hint != "":
-		lines.append(hint)
-	return lines
+# ---------------------------------------------------------------------------
+# 胜负
+# ---------------------------------------------------------------------------
+
+## 敌方主基地没了算赢，友方主基地没了算输。两边同一帧都没了算输（守好自己的基地优先）
+func _check_end() -> void:
+	if _hall_gone("enemy"):
+		_end("victory")
+	elif _hall_gone("ally"):
+		_end("defeat")
 
 
-## AI 队友对信号的回应、学技能的提示等，在屏幕上停几秒
-func _on_alert(message: String, _world_pos: Vector2) -> void:
-	_alert_text = message
-	_alert_until = GameClock.now + ALERT_SECONDS
+func _hall_gone(side_name: String) -> bool:
+	var hall = _bases[side_name]["hall"]
+	return not is_instance_valid(hall) or hall.dead
 
 
-func _on_hero_leveled_up(_hero, new_level: int) -> void:
-	_on_alert("英雄升到 %d 级，得到 1 个技能点" % new_level, hero.global_position)
+func _end(result: String) -> void:
+	ended = true
+	EventBus.level_ended.emit(result)
+
+
+## 结算画面要的数字
+func get_result_stats() -> Dictionary:
+	var hero_level := 0
+	var hero_name := ""
+	if hero != null and is_instance_valid(hero):
+		hero_level = hero.level
+		hero_name = hero.stats.name_cn
+	return {
+		"time": GameClock.now,
+		"hero_name": hero_name,
+		"hero_level": hero_level,
+		"kills": _kills_by_hero,
+		"camps_cleared": camps_cleared_by(ally_player()),
+		"camps_total": World.camps.size(),
+	}
+
+
+func _on_unit_died(_unit, killer) -> void:
+	if killer == hero:
+		_kills_by_hero += 1
 
 
 func _unhandled_input(event: InputEvent) -> void:

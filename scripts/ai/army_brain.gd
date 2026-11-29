@@ -82,6 +82,27 @@ func _ready() -> void:
 	EventBus.tier_changed.connect(_on_tier_changed)
 
 
+## 关卡配置（data/levels.json 的 sides.X.army）可以覆盖的参数，按类型分开，覆盖时好转换
+const INT_FIELDS := ["attack_size", "attack_size_t2", "min_signal_force", "hero_assist_bonus"]
+const FLOAT_FIELDS := ["think_interval", "defend_radius", "retreat_ratio", "retreat_ratio_with_hero",
+	"regroup_seconds", "signal_hold_seconds", "signal_cooldown"]
+
+
+## 用关卡配置覆盖参数。加进场景树之后调用（_ready 已经把默认值填好了）
+func apply_overrides(values: Dictionary) -> void:
+	for key in INT_FIELDS:
+		if values.has(key):
+			set(key, int(values[key]))
+	for key in FLOAT_FIELDS:
+		if values.has(key):
+			set(key, float(values[key]))
+	for key in values:
+		if not (INT_FIELDS.has(key) or FLOAT_FIELDS.has(key)):
+			push_warning("army_brain: 不认识的参数 %s，忽略了" % key)
+	if player.tier >= 2:
+		attack_size = attack_size_t2
+
+
 func _physics_process(delta: float) -> void:
 	_timer -= delta
 	if _timer <= 0.0:
@@ -214,8 +235,20 @@ func _enter_attack(point: Vector2, is_signal: bool) -> void:
 	_signal_reached_at = -1.0
 	attack_count += 1
 	_set_state(State.ATTACK, "响应进攻信号" if is_signal else "%d 个兵" % _attack_origin)
+	if is_signal:
+		_provoke_camp_at(point)
 	for u in _army():
 		u.issue_attack_move(point)
+
+
+## 进攻信号点在营地附近（320 像素内）：点名那个营地，让部队和守卫可以互相打。
+## 不点名的话，AI 的部队不主动打野怪、野怪也不主动打 AI 的部队，帮不上英雄清营
+func _provoke_camp_at(point: Vector2) -> void:
+	for camp in World.camps:
+		if is_instance_valid(camp) and not camp.is_captured and camp.global_position.distance_to(point) <= 320.0:
+			camp.provoke()
+			_report("点名了 %s" % camp.name_cn)
+			EventBus.alert.emit("友军：一起打%s" % camp.name_cn, camp.global_position)
 
 
 func _enter_defend(point: Vector2, hold_seconds: float, reason: String) -> void:
@@ -317,11 +350,21 @@ func _base_center() -> Vector2:
 	return rally_point
 
 
-## 基地附近（defend_radius 内）有没有敌方单位。有就返回它的位置，没有返回 null
+## 基地附近（defend_radius 内）有没有敌方的单位。有就返回它的位置，没有返回 null。
+## 野怪不算：守卫只会待在营地附近，把它们当威胁会让部队跑去清营，奖励就被 AI 拿走了（PR7 修复）
 func _threat_point():
 	var center := _base_center()
-	var enemy = World.nearest_hostile_unit(center, defend_radius, player)
-	return enemy.global_position if enemy != null else null
+	var best = null
+	var best_dist := defend_radius
+	for u in UnitGrid.query(center, defend_radius + 16.0):
+		if u.dead or u.player == null or u.player.team == World.TEAM_NEUTRAL \
+				or not World.is_hostile(player, u.player):
+			continue
+		var d: float = u.global_position.distance_to(center)
+		if d < best_dist:
+			best_dist = d
+			best = u
+	return best.global_position if best != null else null
 
 
 ## 部队是否离基地很远（回防判断用）

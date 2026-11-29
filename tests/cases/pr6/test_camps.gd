@@ -116,23 +116,31 @@ func test_guards_hold_their_ground_and_chase_only_so_far() -> void:
 	near(passerby.hp, passerby.max_hp(), 0.01, "从 500 像素外路过不会被打")
 	for g in camp.guards:
 		ok(g.global_position.distance_to(CAMP_POS) < 120.0, "守卫没有追出去")
-	# 走近到 150 像素：守卫围上来打
+	# AI 的部队走到跟前也不会被打：营地是留给英雄清的，野怪不主动打 AI 的部队（PR7）
 	passerby.teleport_to(CAMP_POS + Vector2(150, 0))
-	await wait_until(func() -> bool: return passerby.hp < passerby.max_hp() - 1.0, 120)
-	ok(passerby.hp < passerby.max_hp() - 1.0, "靠近营地会被守卫攻击")
+	await seconds(2.0)
+	near(passerby.hp, passerby.max_hp(), 0.01, "AI 的部队走到 150 像素内，守卫也不主动打")
+	eq(camp.guards.size(), 4, "步兵也没有主动去打野怪")
+	# 英雄走近到 150 像素：守卫围上来打
+	var hero = World.spawn_unit("hu_archmage", ally, CAMP_POS + Vector2(600, 0))
+	await frames(1)
+	hero.teleport_to(CAMP_POS + Vector2(150, 0))
+	await wait_until(func() -> bool: return hero.hp < hero.max_hp() - 1.0, 120)
+	ok(hero.hp < hero.max_hp() - 1.0, "英雄靠近营地会被守卫攻击")
 	# 目标一下子跑出追击范围：守卫回到营地
-	passerby.teleport_to(CAMP_POS + Vector2(900, 0))
+	hero.teleport_to(CAMP_POS + Vector2(900, 0))
+	passerby.teleport_to(CAMP_POS + Vector2(900, 200))
 	await wait_until(func() -> bool:
 		for g in camp.guards:
-			if g.global_position.distance_to(CAMP_POS) > 110.0:
+			if is_instance_valid(g) and g.global_position.distance_to(CAMP_POS) > 110.0:
 				return false
 		return true, 600)
 	var far := 0
 	for g in camp.guards:
-		if g.global_position.distance_to(CAMP_POS) > 110.0:
+		if is_instance_valid(g) and g.global_position.distance_to(CAMP_POS) > 110.0:
 			far += 1
 	eq(far, 0, "守卫都回到了营地（最多追 320 像素）")
-	eq(camp.guards.size(), 4, "守卫没死也不会再生成")
+	eq(camp.alive_guard_count(), 4, "守卫没死也不会再生成")
 
 
 func test_idle_creeps_regenerate() -> void:
@@ -346,11 +354,12 @@ func test_dev_map_places_camps_off_the_army_route() -> void:
 
 
 func test_main_scene_lists_camps() -> void:
+	# PR7 起调试文字换成了 HUD：营地进度在右上角那一行
 	var inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	tree.root.add_child(inst)
 	await frames(6)
-	var label: Label = inst.get_node("Hud/DebugLabel")
-	ok(label.text.contains("营地（未清）"), "调试文字里列了营地：%s" % label.text.split("\n")[-1])
-	ok(label.text.contains("豺狼人营地 ×2") and label.text.contains("食人魔营地 ×2"), "每种营地各有 2 个")
+	var hud = inst.get_node("Hud")
+	ok(hud.camp_label.text.contains("营地 已清 0 / 8"), "HUD 上的营地进度：%s" % hud.camp_label.text)
+	ok(hud.camp_label.text.contains("还没清"), "还没清任何营地")
 	inst.free()
 	World.reset()

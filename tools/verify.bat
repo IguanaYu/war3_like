@@ -1,5 +1,5 @@
 @echo off
-rem verify.bat - one-shot verification: import -> script check -> all tests.
+rem verify.bat - one-shot verification: import -> script check -> all tests -> UI bounds check.
 rem Stops at the first failure and exits with a non-zero code.
 rem
 rem Usage (from any directory):
@@ -22,16 +22,20 @@ if not exist "%GODOT%" (
     exit /b 2
 )
 
-echo [verify] 1/3 import
+echo [verify] 1/4 import
 "%GODOT%" --headless --path . --import --quit
 if errorlevel 1 goto :fail
 
-echo [verify] 2/3 script check
+echo [verify] 2/4 script check
 "%GODOT%" --headless --path . --script res://tests/check_scripts.gd
 if errorlevel 1 goto :fail
 
-echo [verify] 3/3 tests
+echo [verify] 3/4 tests
 "%GODOT%" --headless --fixed-fps 60 --path . --script res://tests/run_tests.gd -- %1
+if errorlevel 1 goto :fail
+
+echo [verify] 4/4 UI bounds check
+"%GODOT%" --headless --path . --script res://tests/check_ui.gd
 if errorlevel 1 goto :fail
 
 echo [verify] ALL PASSED

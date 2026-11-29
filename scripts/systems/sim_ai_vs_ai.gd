@@ -5,7 +5,8 @@ extends Node2D
 ## 用法（在工程根目录）：
 ##   加速跑（无头，半分钟左右）：godot --headless --fixed-fps 60 --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12
 ##   带窗口观看（真实速度）：    godot --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12
-##   参数：--minutes=N 模拟几分钟（默认 12）；--verbose 把每个势力的决策日志都打出来
+##   参数：--minutes=N 模拟几分钟（默认 12）；--verbose 把每个势力的决策日志都打出来；
+##         --level=KEY 跑哪一关（默认 standard，PR7 起）
 ## 退出码：0 = 断言全过，1 = 有失败。
 ## 注意：引擎报错（SCRIPT ERROR / ERROR）不会改变退出码，跑完要自己搜一下输出里有没有。
 ##      这个脚本自己有解析错误时，场景就没有脚本、不会自己退出，表现为一直不结束：
@@ -28,6 +29,8 @@ const FIGHT_WINDOW := 20.0
 const FIGHT_MIN_DEATHS := 6
 ## 野怪守卫离营地中心超过这么多像素算被带跑了（PR6）
 const CAMP_LEASH := 400.0
+## 工地连续这么久没有建造者才算"没人管"：打仗时建造者刚被打死、过几秒才有人补上是正常的（PR7）
+const ORPHAN_SECONDS := 30.0
 const SIDES := ["ally", "enemy"]
 const SIDE_NAMES := {"ally": "友方", "enemy": "敌方"}
 
@@ -35,16 +38,19 @@ const SIDE_NAMES := {"ally": "友方", "enemy": "敌方"}
 
 var minutes: float = 12.0
 var verbose: bool = false
+var level_key: String = LevelBuilder.DEFAULT_LEVEL
 
 var _bases: Dictionary = {}
 var _tier2_time: Dictionary = {}       # player_id -> 升到二本的游戏时间
 var _delivered: Dictionary = {}        # player_id -> {"gold": 累计, "lumber": 累计}
 var _food_violation: Dictionary = {}   # side -> 第一次超出人口上限的描述
+var _houses_lost: Dictionary = {}      # side -> 被拆掉的提供人口的建筑数（房子被拆后人口短时超上限是正常的）
 var _hall_fallen: Dictionary = {}      # side -> 主基地被拆的游戏时间
 var _t2_trained: Dictionary = {}       # side -> 累计训练出的二本兵
 var _max_workers: Dictionary = {}      # side -> 农民数量的峰值
 var _death_times: Array[float] = []    # 每个单位死亡的游戏时间
 var _moving_since: Dictionary = {}     # instance_id -> 开始"一直在赶路"的时间
+var _orphan_since: Dictionary = {}     # 工地 instance_id -> 第一次发现没人建的游戏时间
 var _stuck_violations: Array[String] = []
 var _failures: Array[String] = []
 var _start_ms: int = 0
@@ -54,7 +60,7 @@ var _last_stuck_check: float = 0.0
 func _ready() -> void:
 	_parse_args()
 	_start_ms = Time.get_ticks_msec()
-	_bases = LevelBuilder.build_dev_level()
+	_bases = LevelBuilder.build_level(level_key)
 	for side in SIDES:
 		var ai = _bases[side]["ai"]
 		var brain = _bases[side]["army"]
@@ -68,11 +74,13 @@ func _ready() -> void:
 		var who := "没人"
 		if camp.captured_by != null:
 			who = "友方" if camp.captured_by.team == World.TEAM_ALLY else "敌方"
-		print("[SIM %s] %s 被 %s 清掉了" % [GameClock.format(GameClock.now), camp.name_cn, who]))
+		print("[SIM %s] %s(%.0f,%.0f) 被 %s 清掉了" % [GameClock.format(GameClock.now), camp.name_cn,
+			camp.global_position.x, camp.global_position.y, who]))
 	World.unit_trained.connect(_on_unit_trained)
 	World.resource_delivered.connect(_on_delivered)
 	World.unit_died.connect(func(_unit, _killer) -> void:
 		_death_times.append(GameClock.now))
+	World.building_died.connect(_on_building_died)
 	ground.map_rect = World.map_rect
 	ground.queue_redraw()
 	var gold_total := 0.0
@@ -84,7 +92,7 @@ func _ready() -> void:
 		elif node.resource_kind() == "lumber":
 			lumber_total += node.amount_left
 			tree_count += 1
-	print("[SIM] 开始：%s 分钟游戏时间；友方左下（human），敌方右上（orc）" % minutes)
+	print("[SIM] 开始：%s 分钟游戏时间；关卡 %s；友方左下（human），敌方右上（orc）" % [minutes, level_key])
 	print("[SIM] 地图资源：金 %.0f，木 %.0f（%d 棵树）" % [gold_total, lumber_total, tree_count])
 	print("[SIM] 中立营地：%d 个" % World.camps.size())
 	_run()
@@ -107,9 +115,10 @@ func _run() -> void:
 				print("[SIM %s] %s的主基地被拆了" % [GameClock.format(GameClock.now), SIDE_NAMES[side]])
 		if GameClock.now - _last_stuck_check >= 1.0:
 			_last_stuck_check = GameClock.now
-			_check_stuck()
-			for side in SIDES:
-				_max_workers[side] = maxi(_max_workers[side], _count_kind(_bases[side]["player"], "worker"))
+		_check_stuck()
+		_track_orphan_sites()
+		for side in SIDES:
+			_max_workers[side] = maxi(_max_workers[side], _count_kind(_bases[side]["player"], "worker"))
 		if GameClock.now >= next_status and GameClock.now < end - 0.5:
 			_print_status()
 			next_status += 60.0
@@ -130,7 +139,10 @@ func _finish() -> void:
 		var who: String = SIDE_NAMES[side]
 		var fallen: float = _hall_fallen.get(side, -1.0)
 		# ---- 战斗类：总是检查 ----
-		_check(not _food_violation.has(side), "%s全程没有超出人口上限（%s）" % [who, _food_violation.get(side, "")])
+		if _food_violation.has(side) and int(_houses_lost.get(side, 0)) > 0:
+			print("  战况: %s 的人口建筑被拆过，人口短时超过上限是正常的（%s）" % [who, _food_violation[side]])
+		else:
+			_check(not _food_violation.has(side), "%s全程没有超出人口上限（%s）" % [who, _food_violation.get(side, "")])
 		# ---- 运营类：主基地还在才检查 ----
 		if fallen >= 0.0:
 			print("  战况: %s的主基地在 %s 被拆，运营类检查跳过" % [who, GameClock.format(fallen)])
@@ -146,11 +158,8 @@ func _finish() -> void:
 		_check(idle_workers == 0, "%s没有闲着的农民（实际闲着 %d 个）" % [who, idle_workers])
 		_check(_delivered[player.id]["gold"] >= 1000, "%s累计采金不少于 1000（实际 %d）" % [who, _delivered[player.id]["gold"]])
 		_check(_delivered[player.id]["lumber"] >= 500, "%s累计采木不少于 500（实际 %d）" % [who, _delivered[player.id]["lumber"]])
-		var orphan_sites := 0
-		for b in World.buildings_of(player):
-			if not b.is_constructed and b.builders.is_empty():
-				orphan_sites += 1
-		_check(orphan_sites == 0, "%s没有建到一半没人管的工地（实际 %d 个）" % [who, orphan_sites])
+		var orphan := _longest_orphan(player)
+		_check(orphan < ORPHAN_SECONDS, "%s没有建到一半超过 %d 秒没人管的工地（最长没人管 %.0f 秒）" % [who, ORPHAN_SECONDS, orphan])
 		_check(is_instance_valid(hall) and not hall.dead, "%s主基地还在" % who)
 	# ---- 全局 ----
 	var attacks: int = _bases["ally"]["army"].attack_count + _bases["enemy"]["army"].attack_count
@@ -221,9 +230,38 @@ func _biggest_fight() -> int:
 	return best
 
 
+## 每秒记一次哪些工地没有建造者。建成、被拆或者有人去建了就从名单里去掉，下次再没人管重新计时
+func _track_orphan_sites() -> void:
+	var seen := {}
+	for side in SIDES:
+		for b in World.buildings_of(_bases[side]["player"]):
+			if not is_instance_valid(b) or b.is_constructed or not b.builders.is_empty():
+				continue
+			var id: int = b.get_instance_id()
+			seen[id] = true
+			if not _orphan_since.has(id):
+				_orphan_since[id] = GameClock.now
+	for id in _orphan_since.keys():
+		if not seen.has(id):
+			_orphan_since.erase(id)
+
+
+## 某一方现在有没有人管的工地里，连续没人管最久的是多少秒
+func _longest_orphan(player: PlayerState) -> float:
+	var longest := 0.0
+	for b in World.buildings_of(player):
+		if is_instance_valid(b) and not b.is_constructed and b.builders.is_empty() and _orphan_since.has(b.get_instance_id()):
+			longest = maxf(longest, GameClock.now - float(_orphan_since[b.get_instance_id()]))
+	return longest
+
+
 ## 战斗单位如果一直处于"赶路"状态、从没停下来打过人，说明它卡住了。
 ## 工人在采集路上永远是移动状态，所以不看工人
 func _check_stuck() -> void:
+	# 有一方的主基地被拆，对局就已经分出胜负了：之后部队会朝已经不存在的目标反复下令，不算卡住
+	if not _hall_fallen.is_empty():
+		_moving_since.clear()
+		return
 	var now := GameClock.now
 	var moving := {}
 	for u in World.units:
@@ -266,6 +304,16 @@ func _on_tier_changed(player_id: int, tier: int) -> void:
 		_tier2_time[player_id] = GameClock.now
 
 
+## 提供人口的建筑被拆：记一笔。之后的"人口超上限"不算 AI 的错
+func _on_building_died(building, _killer) -> void:
+	if building.player == null or building.stats == null or building.stats.provides_food <= 0:
+		return
+	for side in SIDES:
+		if building.player == _bases[side]["player"]:
+			_houses_lost[side] = int(_houses_lost.get(side, 0)) + 1
+			return
+
+
 ## 哪一方训练出了二本兵，记一笔（按累计算：打仗会死人，不能只看最后一刻还活着几个）
 func _on_unit_trained(_building: Node, unit: Node) -> void:
 	if unit.stats.kind != "unit" or unit.stats.requires_tier < 2:
@@ -287,3 +335,5 @@ func _parse_args() -> void:
 			minutes = float(arg.trim_prefix("--minutes="))
 		elif arg == "--verbose":
 			verbose = true
+		elif arg.begins_with("--level="):
+			level_key = arg.trim_prefix("--level=")

@@ -1,0 +1,68 @@
+extends SceneTree
+## 界面越界 / 重叠检查（PR7 起，verify.bat 的第 4 步）。用 ui_safety 插件的校验器把每个画面扫一遍：
+## 标题、选关、关卡里的 HUD、暂停菜单、结算。在工程根目录运行：
+##   godot --headless --path . --script res://tests/check_ui.gd
+## 退出码：0 = 全部画面没有问题，1 = 有越界或重叠（详情看输出），2 = 校验器没加载上。
+## 改了任何界面（HUD、菜单、按钮）之后都要跑。热键 F3 能在窗口里把所有控件的框画出来。
+
+const TUTORIAL := "tutorial"
+
+
+func _initialize() -> void:
+	_run()
+
+
+func _run() -> void:
+	await process_frame
+	# 无头模式下窗口默认不是工程的 1280 x 720，布局会按错的尺寸算
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	var validator: Node = root.get_node_or_null("UIBoundsValidator")
+	if validator == null:
+		print("[UI CHECK] ERROR: UIBoundsValidator autoload not found")
+		quit(2)
+		return
+	var world: Node = root.get_node("World")
+	var bus: Node = root.get_node("EventBus")
+	var save: Node = root.get_node("SaveData")
+	var real_save_path: String = save.file_path
+	save.file_path = "user://ui_check_save.json"
+	var shell: Node = (load("res://scenes/shell.tscn") as PackedScene).instantiate()
+	root.add_child(shell)
+	var problems := 0
+	problems += await _check(validator, "title")
+	shell._go_to_level_select()
+	problems += await _check(validator, "level select")
+	shell.start_level(TUTORIAL)
+	problems += await _check(validator, "game hud")
+	shell.game.hud.toggle_pause()
+	problems += await _check(validator, "pause menu")
+	shell.game.hud.toggle_pause()
+	await physics_frame
+	bus.level_ended.emit("victory")
+	for i in 150:      # 结算画面在主基地倒下两秒后出现
+		await physics_frame
+	problems += await _check(validator, "result")
+	# 收尾：别把暂停状态留给下一次运行
+	paused = false
+	world.reset()
+	shell.queue_free()
+	await process_frame
+	save.reset()
+	save.file_path = real_save_path
+	print("== 界面检查：%s ==" % ("全部画面没有越界和重叠" if problems == 0 else "%d 个画面有问题" % problems))
+	quit(0 if problems == 0 else 1)
+
+
+## 等几帧让容器排好版，再扫一遍。返回 0 或 1
+func _check(validator: Node, label: String) -> int:
+	for i in 6:
+		await process_frame
+	var issues: Array = validator.validate_all()
+	if issues.is_empty():
+		print("  通过: %s" % label)
+		return 0
+	print("  失败: %s（%d 个问题）" % [label, issues.size()])
+	for i in issues:
+		print("    " + validator.format_one_issue(i))
+	return 1

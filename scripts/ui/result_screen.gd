@@ -1,0 +1,100 @@
+extends Control
+## 结算画面（PR7）：胜利或失败、这一关的数字、拿到的功勋，三个按钮：下一关 / 再来一次 / 返回关卡选择。
+## 显示的时候整棵场景树是暂停的，所以本节点是 ALWAYS 处理，画面就压在停住的战场上。
+
+const UITheme := preload("res://scripts/ui/ui_theme.gd")
+
+signal next_requested
+signal retry_requested
+signal quit_requested
+
+var _title: Label
+var _lines: VBoxContainer
+var _merit_label: Label
+var _next_button: Button
+var next_level_key := ""
+
+
+func _init() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	visible = false
+
+
+func _ready() -> void:
+	theme = UITheme.build()
+	var dim := ColorRect.new()
+	dim.name = "Dim"
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(dim)
+	var center := CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(480.0, 0.0)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
+	_title = UITheme.label("", UITheme.FONT_HUGE)
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_title)
+	_lines = VBoxContainer.new()
+	_lines.add_theme_constant_override("separation", 4)
+	box.add_child(_lines)
+	_merit_label = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
+	_merit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_merit_label)
+	var buttons := HBoxContainer.new()
+	buttons.name = "Buttons"
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	box.add_child(buttons)
+	_next_button = UITheme.button("下一关", UITheme.FONT_BODY, 120.0)
+	_next_button.name = "NextButton"
+	_next_button.pressed.connect(func() -> void: next_requested.emit())
+	buttons.add_child(_next_button)
+	var retry := UITheme.button("再来一次", UITheme.FONT_BODY, 120.0)
+	retry.name = "RetryButton"
+	retry.pressed.connect(func() -> void: retry_requested.emit())
+	buttons.add_child(retry)
+	var quit := UITheme.button("返回关卡选择", UITheme.FONT_BODY, 152.0)
+	quit.name = "QuitButton"
+	quit.pressed.connect(func() -> void: quit_requested.emit())
+	buttons.add_child(quit)
+
+
+## 显示结算。stats 是 main.gd 的 get_result_stats()，merit_gain 是这次拿到的功勋，
+## next_level_key 为空表示没有下一关（或下一关没解锁）
+func show_result(result: String, stats: Dictionary, merit_gain: int, level: Dictionary, next_key: String) -> void:
+	next_level_key = next_key
+	var victory := result == "victory"
+	_title.text = "胜 利" if victory else "失 败"
+	_title["theme_override_colors/font_color"] = UITheme.COLOR_GOOD if victory else UITheme.COLOR_BAD
+	for child in _lines.get_children():
+		child.queue_free()
+	_add_line("%s   用时 %s" % [String(level.get("name_cn", "")), UITheme.clock(float(stats.get("time", 0.0)))])
+	_add_line("英雄 %s  Lv%d   击杀 %d" % [String(stats.get("hero_name", "")), int(stats.get("hero_level", 1)), int(stats.get("kills", 0))])
+	_add_line("清掉的营地 %d / %d" % [int(stats.get("camps_cleared", 0)), int(stats.get("camps_total", 0))])
+	_merit_label.text = "功勋 +%d" % merit_gain
+	_next_button.visible = victory and next_key != ""
+	visible = true
+
+
+func _add_line(text: String) -> void:
+	var l := UITheme.label(text, UITheme.FONT_BODY)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lines.add_child(l)
+
+
+func title_text() -> String:
+	return _title.text
+
+
+func merit_text() -> String:
+	return _merit_label.text

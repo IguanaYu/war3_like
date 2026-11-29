@@ -232,6 +232,12 @@ func _drop_point() -> Vector2:
 
 func _head_home() -> void:
 	_approach_retries = 0
+	# 主基地可能在工人采集的路上被拆了（节点已经释放）：换一个；一个都没有就带着资源原地等
+	if _depot_gone():
+		depot = World.nearest_depot(player, global_position)
+		if depot == null:
+			_go_idle()
+			return
 	job = Job.TO_DEPOT
 	_path_to(_drop_point(), false)
 

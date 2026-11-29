@@ -1,0 +1,293 @@
+extends CanvasLayer
+## 关卡里的 HUD（PR7）。只读状态、不直接发游戏指令：
+##   左上   关名、目标、提示（队友回应、学会技能、清掉营地……停 5 秒）
+##   右上   友军的金木人口、队友的军队状态、营地进度、用时
+##   底中   英雄面板：头像、名字等级、血 / 法力 / 经验条、Q W E R 四个技能按钮
+##   左下   小地图
+##   右下   按键提示
+##   Esc    暂停菜单
+## 技能按钮转给 hero_command，暂停菜单的"重新开始 / 返回"发 EventBus 信号，由 shell.gd 处理。
+## 所有控件在 _ready 里用代码建，外观统一走 ui_theme.gd。
+
+const UITheme := preload("res://scripts/ui/ui_theme.gd")
+const StatBar := preload("res://scripts/ui/stat_bar.gd")
+const SkillButton := preload("res://scripts/ui/skill_button.gd")
+const Minimap := preload("res://scripts/ui/minimap.gd")
+const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
+
+const ALERT_SECONDS := 5.0
+const SKILL_KEYS := ["Q", "W", "E", "R"]
+const KIND_NAMES := {"economy": "经济", "reinforce": "援军", "tech": "科技", "boss": "首领"}
+
+var main: Node                       # 关卡场景（main.gd）
+var level_label: Label
+var objective_label: Label
+var alert_label: Label
+var resource_label: Label
+var team_label: Label
+var camp_label: Label
+var time_label: Label
+var hero_name_label: Label
+var hero_status_label: Label
+var portrait: TextureRect
+var hp_bar: StatBar
+var mana_bar: StatBar
+var xp_bar: StatBar
+var skill_buttons: Array = []        # 四个 SkillButton
+var minimap: Minimap
+var pause_menu: PauseMenu
+
+var _alert_until: float = -1.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build()
+	EventBus.alert.connect(show_alert)
+	pause_menu.resumed.connect(func() -> void: pass)
+	pause_menu.restart_requested.connect(func() -> void: EventBus.restart_requested.emit())
+	pause_menu.quit_requested.connect(func() -> void: EventBus.return_to_menu_requested.emit())
+
+
+## 关卡场景生成英雄之后调用一次
+func setup(game: Node) -> void:
+	main = game
+	var hero = game.hero
+	for i in skill_buttons.size():
+		skill_buttons[i].bind(hero, game.hero_command)
+	var sprite: String = hero.stats.sprite
+	portrait.texture = load(sprite) if ResourceLoader.exists(sprite) else null
+	minimap.setup(game.camera)
+	minimap.clicked.connect(func(world_pos: Vector2) -> void: game.camera.jump_to(world_pos))
+	var level: Dictionary = game.level
+	level_label.text = "第 %d 关 · %s" % [int(level.get("order", 0)), String(level.get("name_cn", ""))]
+	objective_label.text = "目标：%s" % String(level.get("objective", ""))
+	var briefing: String = String(level.get("briefing", ""))
+	if briefing != "":
+		show_alert(briefing, hero.global_position)
+		refresh()
+
+
+## 提示文字（和 EventBus.alert 的参数一致）。同一条连着来只刷新时间
+func show_alert(message: String, _world_pos: Vector2) -> void:
+	alert_label.text = ">> " + message
+	alert_label["theme_override_colors/font_color"] = UITheme.COLOR_ALERT
+	_alert_until = GameClock.now + ALERT_SECONDS
+
+
+func is_showing_alert() -> bool:
+	return alert_label.text != ""
+
+
+## 每帧把英雄、友军的状态抄到界面上
+func refresh() -> void:
+	if main == null or not is_instance_valid(main):
+		return
+	var hero = main.hero
+	var ally: PlayerState = main.ally_player()
+	var side: Dictionary = main.side("ally")
+	resource_label.text = "金 %d    木 %d    人口 %d / %d" % [ally.gold, ally.lumber, ally.food_used, ally.food_cap]
+	# 退出关卡时世界先被清空、关卡场景帧末才释放：这一帧里军队大脑已经没了
+	var army = side.get("army")
+	team_label.text = "队友  " + (String(army.status_line()) if army != null and is_instance_valid(army) else "")
+	camp_label.text = "营地 已清 %d / %d（%s）" % [main.camps_cleared_by(ally), World.camps.size(), _camp_kinds_text(ally)]
+	time_label.text = UITheme.clock(GameClock.now)
+	_refresh_hero(hero)
+	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
+		_alert_until = -1.0
+		alert_label.text = ""
+
+
+func _refresh_hero(hero) -> void:
+	if hero == null or not is_instance_valid(hero):
+		return
+	hero_name_label.text = "%s  Lv%d" % [hero.stats.name_cn, hero.level]
+	if hero.dead:
+		hero_status_label.text = "倒下了，%.0f 秒后复活" % hero.respawn_time_left()
+		hero_status_label["theme_override_colors/font_color"] = UITheme.COLOR_BAD
+	elif hero.skill_points > 0:
+		hero_status_label.text = "有 %d 个技能点，按 Q W E R 学技能" % hero.skill_points
+		hero_status_label["theme_override_colors/font_color"] = UITheme.COLOR_GOLD
+	else:
+		hero_status_label.text = "经验 %d" % int(hero.xp)
+		hero_status_label["theme_override_colors/font_color"] = UITheme.COLOR_DIM
+	hp_bar.set_value(hero.hp, hero.max_hp())
+	mana_bar.set_value(hero.mana, hero.max_mana())
+	if hero.level >= hero.max_level():
+		xp_bar.set_value(1.0, 1.0)
+	else:
+		xp_bar.set_value(hero.xp - hero.xp_for_level(hero.level), hero.xp_for_level(hero.level + 1) - hero.xp_for_level(hero.level))
+	for b in skill_buttons:
+		b.refresh()
+
+
+## 友方清掉的营地按类型汇总，没清返回"还没清"
+func _camp_kinds_text(ally: PlayerState) -> String:
+	var got := {}
+	for camp in World.camps:
+		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == ally:
+			got[camp.kind] = int(got.get(camp.kind, 0)) + 1
+	if got.is_empty():
+		return "还没清"
+	var parts: Array[String] = []
+	for kind in ["economy", "reinforce", "tech", "boss"]:
+		if got.has(kind):
+			parts.append("%s %d" % [KIND_NAMES.get(kind, kind), got[kind]])
+	return "、".join(parts)
+
+
+func is_paused() -> bool:
+	return pause_menu.is_open
+
+
+## 右下角的按键提示；测试用
+func help_text() -> String:
+	return String((get_node("Root/Help") as Label).text)
+
+
+func toggle_pause() -> void:
+	if pause_menu.is_open:
+		pause_menu.close()
+	else:
+		pause_menu.open()
+
+
+## 选技能目标时按 Esc 是"取消"，不弹菜单。hero_command 排在场景树后面，会先收到这一下并吞掉。
+## 已经分出胜负的两秒里也不弹：结算画面马上就来
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		if main != null and is_instance_valid(main) and main.ended:
+			return
+		toggle_pause()
+		get_viewport().set_input_as_handled()
+
+
+# ---------------------------------------------------------------------------
+# 建界面
+# ---------------------------------------------------------------------------
+
+func _build() -> void:
+	var root := Control.new()
+	root.name = "Root"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UITheme.build()
+	add_child(root)
+
+	# 左上：关名、目标、提示
+	var top_left := VBoxContainer.new()
+	top_left.name = "TopLeft"
+	UITheme.anchor(top_left, 0.0, 0.0, Vector2(8.0, 8.0))
+	top_left.custom_minimum_size = Vector2(640.0, 0.0)
+	top_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top_left)
+	level_label = UITheme.label("", UITheme.FONT_HUGE, UITheme.COLOR_GOLD)
+	top_left.add_child(level_label)
+	objective_label = UITheme.label("", UITheme.FONT_BODY)
+	top_left.add_child(objective_label)
+	alert_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_ALERT)
+	alert_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	alert_label.custom_minimum_size = Vector2(640.0, 76.0)
+	alert_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	top_left.add_child(alert_label)
+
+	# 右上：友军资源、军队、营地、时间
+	var top_right := VBoxContainer.new()
+	top_right.name = "TopRight"
+	UITheme.anchor(top_right, 1.0, 0.0, Vector2(-8.0, 8.0))
+	top_right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	top_right.alignment = BoxContainer.ALIGNMENT_BEGIN
+	root.add_child(top_right)
+	resource_label = _right_label(top_right, UITheme.FONT_BODY)
+	team_label = _right_label(top_right, UITheme.FONT_BODY)
+	camp_label = _right_label(top_right, UITheme.FONT_BODY)
+	time_label = _right_label(top_right, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+
+	# 底中：英雄面板
+	var panel := PanelContainer.new()
+	panel.name = "HeroPanel"
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = -300.0
+	panel.offset_right = 300.0
+	panel.offset_top = -100.0
+	panel.offset_bottom = -8.0
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	root.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	panel.add_child(row)
+	portrait = TextureRect.new()
+	portrait.name = "Portrait"
+	portrait.custom_minimum_size = Vector2(72.0, 72.0)
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(portrait)
+	var bars := VBoxContainer.new()
+	bars.add_theme_constant_override("separation", 4)
+	bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(bars)
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 12)
+	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bars.add_child(name_row)
+	hero_name_label = UITheme.label("", UITheme.FONT_BODY)
+	name_row.add_child(hero_name_label)
+	hero_status_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+	name_row.add_child(hero_status_label)
+	hp_bar = StatBar.new(Vector2(188.0, 14.0))
+	hp_bar.fill_color = Color(0.2, 0.9, 0.25)
+	bars.add_child(hp_bar)
+	mana_bar = StatBar.new(Vector2(188.0, 12.0))
+	mana_bar.fill_color = Color(0.25, 0.55, 1.0)
+	bars.add_child(mana_bar)
+	xp_bar = StatBar.new(Vector2(188.0, 8.0))
+	xp_bar.fill_color = Color(0.85, 0.7, 1.0)
+	xp_bar.show_text = false
+	bars.add_child(xp_bar)
+	var skills := HBoxContainer.new()
+	skills.name = "Skills"
+	skills.add_theme_constant_override("separation", 4)
+	row.add_child(skills)
+	for i in SKILL_KEYS.size():
+		var b: SkillButton = SkillButton.new()
+		b.setup(i, SKILL_KEYS[i])
+		skills.add_child(b)
+		skill_buttons.append(b)
+
+	# 左下：小地图
+	var map_frame := PanelContainer.new()
+	map_frame.name = "MapFrame"
+	UITheme.anchor(map_frame, 0.0, 1.0, Vector2(8.0, -8.0))
+	map_frame.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	root.add_child(map_frame)
+	minimap = Minimap.new()
+	map_frame.add_child(minimap)
+
+	# 右下：按键提示
+	var help := UITheme.label("右键移动 · A 攻击移动 · QWER 技能\nAlt+左键 进攻 · Alt+右键 防守\nEsc 菜单 · 空格 回到英雄", UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+	help.name = "Help"
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UITheme.anchor(help, 1.0, 1.0, Vector2(-8.0, -8.0))
+	help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	help.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	root.add_child(help)
+
+	# 暂停菜单
+	pause_menu = PauseMenu.new()
+	pause_menu.name = "PauseMenu"
+	root.add_child(pause_menu)
+
+
+func _right_label(parent: Control, font_size: int, color: Color = UITheme.COLOR_TEXT) -> Label:
+	var l := UITheme.label("", font_size, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(l)
+	return l

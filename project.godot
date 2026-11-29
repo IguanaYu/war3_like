@@ -6,7 +6,7 @@ config_version=5
 [application]
 
 config/name="War3 Like"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/shell.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 
 [autoload]
@@ -17,6 +17,12 @@ DataRegistry="*res://scripts/data/data_registry.gd"
 World="*res://scripts/core/world.gd"
 UnitGrid="*res://scripts/core/unit_grid.gd"
 PathGrid="*res://scripts/core/path_grid.gd"
+SaveData="*res://scripts/core/save_data.gd"
+UIBoundsValidator="*res://addons/ui_safety/runtime/ui_bounds_validator.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/ui_safety/plugin.cfg")
 
 [display]
 

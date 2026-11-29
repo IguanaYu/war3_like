@@ -198,6 +198,14 @@ func alive_guard_count() -> int:
 	return guards.size()
 
 
+## 玩家把进攻信号点在了这个营地上：守卫被"点名"，之后和谁都打（包括 AI 的部队）。
+## 平时守卫只主动打英雄和召唤物，AI 的部队也不主动打野怪，路过的部队不会把营地清掉
+func provoke() -> void:
+	for g in guards:
+		if is_instance_valid(g) and not g.dead:
+			g.provoked = true
+
+
 ## 地上画一个圈：没清时是营地类型的颜色，清了变绿
 func _draw() -> void:
 	var color: Color = KIND_COLORS.get(kind, Color.WHITE)

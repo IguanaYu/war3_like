@@ -55,6 +55,12 @@ var gold_workers: int = 5              # 其中几个采金，其余伐木
 var tier2_minute: float = 3.0          # 开局第几分钟开始攒钱升二本
 var food_margin: int = 6               # 剩余人口少于这个数就造房子
 var army_cap: int = 12                 # 没有进攻任务时最多养这么多兵；PR4 的军队大脑会放开
+var army_cap_t1: int = 12              # 一本时的兵力上限（关卡配置可以覆盖）
+var army_cap_t2: int = 24              # 二本时的
+
+## 关卡配置（data/levels.json 的 sides.X.ai）可以覆盖的参数，按类型分开，覆盖时好转换
+const INT_FIELDS := ["target_workers", "gold_workers", "food_margin", "army_cap_t1", "army_cap_t2"]
+const FLOAT_FIELDS := ["think_interval", "tier2_minute"]
 
 var _cfg: Dictionary = {}
 var _rules: Array = []                 # 建造规则表
@@ -76,9 +82,25 @@ func _ready() -> void:
 	gold_workers = int(c.get("gold_workers", 5))
 	tier2_minute = float(c.get("tier2_minute", 3.0))
 	food_margin = int(c.get("food_margin", 6))
-	army_cap = int(c.get("army_cap_t1", 12))
+	army_cap_t1 = int(c.get("army_cap_t1", 12))
+	army_cap_t2 = int(c.get("army_cap_t2", 24))
+	army_cap = army_cap_t1
 	World.unit_trained.connect(_on_unit_trained)
 	EventBus.tier_changed.connect(_on_tier_changed)
+
+
+## 用关卡配置覆盖参数。加进场景树之后调用（_ready 已经把默认值填好了）
+func apply_overrides(values: Dictionary) -> void:
+	for key in INT_FIELDS:
+		if values.has(key):
+			set(key, int(values[key]))
+	for key in FLOAT_FIELDS:
+		if values.has(key):
+			set(key, float(values[key]))
+	for key in values:
+		if not (INT_FIELDS.has(key) or FLOAT_FIELDS.has(key)):
+			push_warning("faction_ai: 不认识的参数 %s，忽略了" % key)
+	army_cap = army_cap_t2 if player.tier >= 2 else army_cap_t1
 
 
 func _physics_process(delta: float) -> void:
@@ -402,7 +424,7 @@ func _on_unit_trained(_building: Node, unit: Node) -> void:
 
 func _on_tier_changed(player_id: int, tier: int) -> void:
 	if player_id == player.id and tier >= 2:
-		army_cap = int(DataRegistry.const_value("ai.army_cap_t2", 24))
+		army_cap = army_cap_t2
 		report.emit("%s 升到二本（%s）" % [faction, GameClock.format(GameClock.now)])
 
 

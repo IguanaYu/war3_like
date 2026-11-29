@@ -1,0 +1,118 @@
+{
+ "_note": "关卡配置。每个关卡 = 一张地图（maps 里的 key）+ 营地 + 双方的开局资源和 AI 参数 + 奖励。地图只写友方这一侧（左下），敌方那一侧是它绕地图中心旋转 180 度的镜像。格子坐标 32 像素一格。",
+ "maps": {
+  "field": {
+   "name_cn": "边境旷野",
+   "cells": [80, 60],
+   "ally_hall": [8, 44, 4, 4],
+   "ally_mine": [3, 54, 3, 3],
+   "ally_rally": [900, 1150],
+   "hero_spawn": [560, 1330],
+   "ally_trees": [
+    [2, 37], [4, 37], [6, 38], [3, 39], [5, 40], [7, 40],
+    [2, 41], [4, 42], [6, 42], [3, 43], [5, 38], [7, 37],
+    [2, 39], [6, 41], [4, 40], [8, 38], [9, 41], [2, 44],
+    [13, 50], [15, 51], [17, 50], [14, 54], [16, 55], [18, 53],
+    [20, 50], [19, 56], [13, 57], [15, 58], [21, 53], [12, 52]
+   ],
+   "rocks": [
+    [36, 27, 4, 2], [40, 31, 4, 2],
+    [45, 31, 3, 3], [32, 26, 3, 3],
+    [31, 34, 2, 2], [48, 25, 2, 2],
+    [50, 24, 2, 3], [29, 33, 2, 3]
+   ],
+   "middle_trees": [
+    [22, 18], [23, 18], [22, 19], [25, 20], [24, 22],
+    [57, 41], [56, 41], [57, 40], [54, 39], [55, 37],
+    [38, 44], [39, 45], [41, 44], [38, 15], [39, 14], [41, 15]
+   ]
+  },
+  "pass": {
+   "name_cn": "破碎隘口",
+   "cells": [80, 60],
+   "ally_hall": [8, 44, 4, 4],
+   "ally_mine": [3, 54, 3, 3],
+   "ally_rally": [900, 1150],
+   "hero_spawn": [560, 1330],
+   "ally_trees": [
+    [2, 37], [4, 37], [6, 38], [3, 39], [5, 40], [7, 40],
+    [2, 41], [4, 42], [6, 42], [3, 43], [5, 38], [7, 37],
+    [2, 39], [6, 41], [4, 40], [8, 38], [9, 41], [2, 44],
+    [13, 50], [15, 51], [17, 50], [14, 54], [16, 55], [18, 53],
+    [20, 50], [19, 56], [13, 57], [15, 58], [21, 53], [12, 52]
+   ],
+   "rocks": [
+    [36, 27, 4, 2], [40, 31, 4, 2],
+    [45, 31, 3, 3], [32, 26, 3, 3],
+    [31, 34, 2, 2], [48, 25, 2, 2],
+    [50, 24, 2, 3], [29, 33, 2, 3],
+    [38, 21, 3, 3], [44, 19, 3, 2], [27, 31, 2, 3]
+   ],
+   "middle_trees": [
+    [22, 18], [23, 18], [22, 19], [25, 20], [24, 22],
+    [57, 41], [56, 41], [57, 40], [54, 39], [55, 37],
+    [38, 44], [39, 45], [41, 44], [38, 15], [39, 14], [41, 15]
+   ]
+  }
+ },
+ "levels": {
+  "_note": "sides.X.ai 是势力 AI 的参数覆盖（target_workers、gold_workers、tier2_minute、army_cap_t1、army_cap_t2、think_interval），sides.X.army 是军队大脑的参数覆盖（attack_size、attack_size_t2、retreat_ratio、defend_radius 等）。没写的用 data/constants.json 里的默认值",
+  "tutorial": {
+   "key": "tutorial", "order": 1, "name_cn": "初到边境", "tag": "教学", "map": "field",
+   "briefing": "你只控制英雄。右键移动，Q W E R 学和放技能。友军会自己采集、造兵、出击；Alt+左键 让它进攻某处，Alt+右键 让它回防。先清掉附近的营地给队友换好处，再一起推掉右上角的兽族主基地。",
+   "objective": "和友军一起推掉右上角的兽族主基地",
+   "camps": [
+    {"key": "gnoll_camp", "pos": [640, 520]},
+    {"key": "ruin", "pos": [200, 700]}
+   ],
+   "sides": {
+    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0},
+    "enemy": {
+     "start_gold": 500, "start_lumber": 150, "income_mult": 0.8,
+     "ai": {"tier2_minute": 7.0, "army_cap_t1": 10},
+     "army": {"attack_size": 14, "attack_size_t2": 16, "retreat_ratio": 0.5}
+    }
+   },
+   "reward": {"merit_win": 100, "merit_per_camp": 10},
+   "unlocks": ["standard"]
+  },
+  "standard": {
+   "key": "standard", "order": 2, "name_cn": "边境拉锯", "tag": "标准", "map": "field",
+   "briefing": "双方势均力敌。四类营地各有两个：经济、援军、科技、首领。清掉哪一半、什么时候清，决定了友军能不能先一步压过去。",
+   "objective": "推掉右上角的兽族主基地，别让友军主基地（左下）被拆",
+   "camps": [
+    {"key": "gnoll_camp", "pos": [640, 520]},
+    {"key": "ruin", "pos": [200, 700]},
+    {"key": "boss_camp", "pos": [260, 230]},
+    {"key": "troll_tribe", "pos": [1280, 250]}
+   ],
+   "sides": {
+    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0},
+    "enemy": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0}
+   },
+   "reward": {"merit_win": 150, "merit_per_camp": 10},
+   "unlocks": ["boss"]
+  },
+  "boss": {
+   "key": "boss", "order": 3, "name_cn": "破碎隘口", "tag": "Boss", "map": "pass",
+   "briefing": "兽族主力守在隘口后面，钱多、兵多、出手更狠。靠清营地把友军喂强，守住左下的基地，再从隘口打过去。",
+   "objective": "顶住兽族的攻势，推掉右上角的兽族主基地",
+   "camps": [
+    {"key": "gnoll_camp", "pos": [640, 520]},
+    {"key": "ruin", "pos": [120, 960]},
+    {"key": "boss_camp", "pos": [260, 230]},
+    {"key": "troll_tribe", "pos": [1280, 250]}
+   ],
+   "sides": {
+    "ally": {"start_gold": 600, "start_lumber": 200, "income_mult": 1.1},
+    "enemy": {
+     "start_gold": 800, "start_lumber": 200, "income_mult": 1.35,
+     "ai": {"target_workers": 14, "gold_workers": 6, "tier2_minute": 4.0, "food_margin": 10, "army_cap_t1": 16, "army_cap_t2": 30, "think_interval": 1.6},
+     "army": {"attack_size": 5, "attack_size_t2": 10, "retreat_ratio": 0.25, "defend_radius": 800}
+    }
+   },
+   "reward": {"merit_win": 250, "merit_per_camp": 15},
+   "unlocks": []
+  }
+ }
+}

@@ -2,7 +2,7 @@ extends Node
 ## 数据注册表（autoload：DataRegistry）。启动时把 data/ 下的 JSON 读成内存对象。
 ## 改数值的流程：改 tools/import_wc3_data.py 里的名单（兵种 / 建筑数值），
 ## 或 data/constants.json（规则参数）、data/heroes.json 和 data/skills.json（英雄与技能）、
-## data/camps.json（中立营地），然后重跑导入脚本（只有兵种建筑数值需要）、重启游戏。
+## data/camps.json（中立营地）、data/levels.json（关卡），然后重跑导入脚本（只有兵种建筑数值需要）、重启游戏。
 
 var units: Dictionary = {}        # key -> UnitStats（含召唤物）
 var buildings: Dictionary = {}    # key -> BuildingStats
@@ -11,6 +11,8 @@ var skills: Dictionary = {}       # key -> SkillData
 var autocast: Dictionary = {}     # key -> 普通单位自动施法的参数
 var hero_rules: Dictionary = {}   # heroes.json 里的 rules
 var camps: Dictionary = {}        # key -> camps.json 里的营地定义（原始字典）
+var maps: Dictionary = {}         # key -> levels.json 里的地图（原始字典）
+var levels: Dictionary = {}       # key -> levels.json 里的关卡（原始字典）
 var constants: Dictionary = {}
 var load_errors: PackedStringArray = PackedStringArray()
 
@@ -26,6 +28,8 @@ func reload_all() -> void:
 	heroes.clear()
 	skills.clear()
 	camps.clear()
+	maps.clear()
+	levels.clear()
 	load_errors = PackedStringArray()
 	constants = _read_json("constants.json")
 	DamageTable.load_table(_read_json("damage_table.json"))
@@ -52,6 +56,10 @@ func reload_all() -> void:
 	for key in _data_keys(camp_doc.get("units", {})):
 		units[key] = UnitStats.from_dict(camp_doc["units"][key])
 	camps = camp_doc.get("camps", {})
+	# 关卡和地图（PR7）
+	var level_doc := _read_json("levels.json")
+	maps = level_doc.get("maps", {})
+	levels = level_doc.get("levels", {})
 
 
 func get_unit(key: String) -> UnitStats:
@@ -85,10 +93,37 @@ func get_camp(key: String) -> Dictionary:
 
 ## 全部营地的 key，按 key 排序
 func camp_keys() -> Array:
-	var result: Array = []
-	result = _data_keys(camps)
+	var result: Array = _data_keys(camps)
 	result.sort()
 	return result
+
+
+## 一关的定义（levels.json 里的一项）。key 不存在时记错误并返回 {}
+func get_level(key: String) -> Dictionary:
+	var data: Dictionary = levels.get(key, {})
+	if data.is_empty():
+		push_error("DataRegistry: 未知的关卡 key: %s" % key)
+	return data
+
+
+## 一张地图的定义。key 不存在时记错误并返回 {}
+func get_map(key: String) -> Dictionary:
+	var data: Dictionary = maps.get(key, {})
+	if data.is_empty():
+		push_error("DataRegistry: 未知的地图 key: %s" % key)
+	return data
+
+
+## 全部关卡的 key，按 order 排
+func level_keys() -> Array:
+	var ordered: Array = []
+	for key in _data_keys(levels):
+		ordered.append([int(levels[key].get("order", 0)), key])
+	ordered.sort()
+	var keys: Array = []
+	for item in ordered:
+		keys.append(item[1])
+	return keys
 
 
 ## 某势力的战斗单位 key（不含工人、英雄、召唤物），按 key 排序
