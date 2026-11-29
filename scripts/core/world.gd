@@ -20,6 +20,7 @@ const WorkerScript := preload("res://scripts/units/worker.gd")
 const HeroScript := preload("res://scripts/units/hero.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
 const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
+const CampScript := preload("res://scripts/systems/camp.gd")
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const BUILDING_SCENE := preload("res://scenes/buildings/building.tscn")
 const RESOURCE_SCENE := preload("res://scenes/resources/resource_node.tscn")
@@ -32,6 +33,7 @@ var players: Array = []            # PlayerState
 var units: Array = []              # 存活单位（含工人、英雄）
 var buildings: Array = []          # 存活建筑（含建造中）
 var resource_nodes: Array = []     # 金矿和树
+var camps: Array = []              # 中立营地（Camp），PR6
 var map_rect: Rect2 = Rect2(0, 0, 2560, 1920)
 var unit_root: Node2D              # 所有单位挂在这下面（开了 y 排序，下面的挡住上面的）
 var level_root: Node               # 这一关的 AI 节点等挂在下面，重开时整个释放
@@ -73,6 +75,7 @@ func reset(immediate: bool = true) -> void:
 	units = []
 	buildings = []
 	resource_nodes = []
+	camps = []
 	players = []
 	_next_slot = 0
 	# 清掉残留的单位节点（尸体等）
@@ -111,6 +114,14 @@ func player_of_team(team: int) -> PlayerState:
 		if p.team == team:
 			return p
 	return null
+
+
+## 野怪阵营的势力。没有就建一个（野怪不采集不造东西，只是个阵营标记）
+func neutral_player() -> PlayerState:
+	var p := player_of_team(TEAM_NEUTRAL)
+	if p == null:
+		p = add_player(TEAM_NEUTRAL, "neutral")
+	return p
 
 
 ## 两个势力是否敌对。不同阵营就敌对，所以野怪对双方都敌对
@@ -153,6 +164,14 @@ func spawn_building(stats_key: String, owner_player: PlayerState, cell_rect: Rec
 	building.setup(stats_key, owner_player, cell_rect, start_progress)
 	level_root.add_child(building)
 	return building
+
+
+## 生成一个中立营地。守卫在营地的 _ready 里摆好
+func spawn_camp(camp_key: String, world_pos: Vector2) -> CampScript:
+	var camp: CampScript = CampScript.new()
+	camp.setup(DataRegistry.get_camp(camp_key), world_pos)
+	level_root.add_child(camp)
+	return camp
 
 
 ## 生成一个资源点。kind 用 ResourceScript.Kind，amount 是总量（岩石可省略）
@@ -241,6 +260,15 @@ func register_resource(node: Node) -> void:
 
 func unregister_resource(node: Node) -> void:
 	resource_nodes.erase(node)
+
+
+func register_camp(camp: Node) -> void:
+	if not camps.has(camp):
+		camps.append(camp)
+
+
+func unregister_camp(camp: Node) -> void:
+	camps.erase(camp)
 
 
 ## 有单位死亡时，把经验发给击杀方阵营里、离死亡地点不远的英雄（PR5）。

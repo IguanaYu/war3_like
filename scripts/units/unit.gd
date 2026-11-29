@@ -37,6 +37,8 @@ const MAX_RETRIES := 4
 const RETRY_DELAY := 1.0
 
 const ProjectileScript := preload("res://scripts/units/projectile.gd")
+## 野怪（kind = creep）待命时每秒回最大血量的多少
+const CREEP_REGEN_PER_SECOND := 0.02
 const AutocastScript := preload("res://scripts/units/autocast.gd")
 
 @onready var body_sprite: Sprite2D = $Body
@@ -93,6 +95,7 @@ var _slow_until: float = -1.0       # 减速到什么时候
 var _slow_value: float = 1.0        # 当前减速的倍率
 var _slow_mult: float = 1.0
 var _attack_flash_time: float = 0.0
+var _base_modulate := Color.WHITE    # 贴图的本色（数据里的 tint），攻击闪白之后要恢复成它
 # 限时效果（PR5）：到点自动消失的属性加成、召唤物的存活时间
 var _timed_modifiers: Array = []    # 每项 {"source": 来源, "stat": 属性, "until": 到期时间}
 var timed_life_until: float = -1.0  # > 0 表示活到这个游戏时间为止（召唤物用）
@@ -177,7 +180,7 @@ func _tick_common(delta: float) -> void:
 	if _attack_flash_time > 0.0:
 		_attack_flash_time -= delta
 		if _attack_flash_time <= 0.0:
-			body_sprite.modulate = Color.WHITE
+			body_sprite.modulate = _base_modulate
 	_slow_mult = _slow_value if GameClock.now < _slow_until else 1.0
 	if max_mana() > 0.0 and mana < max_mana():
 		mana = minf(max_mana(), mana + modifiers.get_value("mana_regen") * delta)
@@ -249,6 +252,10 @@ func _tick_idle(delta: float) -> void:
 		attack_target = null
 		_after_target_lost()
 		return
+	# 野怪待命时回血：被打掉一半血后又没人打了，过一会儿就回满
+	if stats.kind == "creep" and hp < max_hp():
+		hp = minf(max_hp(), hp + max_hp() * CREEP_REGEN_PER_SECOND * delta)
+		overlay.queue_redraw()
 	if stats.can_fight and _acquire_timer <= 0.0:
 		_acquire_timer = acquire_interval
 		if _try_acquire(acquire_range):
@@ -620,7 +627,7 @@ func _perform_attack() -> void:
 	var dmg := attack_damage_roll()
 	var target := attack_target
 	# 出手时闪一下白，表示在攻击（PR9 换成攻击动画）
-	body_sprite.modulate = Color(1.6, 1.6, 1.6)
+	body_sprite.modulate = Color(_base_modulate.r * 1.6, _base_modulate.g * 1.6, _base_modulate.b * 1.6)
 	_attack_flash_time = 0.12
 	if stats.attack_range_px > MELEE_RANGE_MAX:
 		var p: ProjectileScript = ProjectileScript.new()
@@ -676,7 +683,7 @@ func _mark_dead(killer: Node) -> void:
 func _play_death() -> void:
 	set_physics_process(false)
 	overlay.visible = false
-	body_sprite.modulate = Color(0.7, 0.45, 0.45, 0.85)
+	body_sprite.modulate = Color(0.7, 0.45, 0.45, 0.85) * _base_modulate
 	var tween := create_tween()
 	tween.tween_interval(corpse_seconds)
 	tween.tween_property(body_sprite, "modulate:a", 0.0, 0.4)
@@ -832,6 +839,9 @@ func is_attacking() -> bool:
 
 func _apply_sprite() -> void:
 	var tex: Texture2D = load(stats.sprite) if ResourceLoader.exists(stats.sprite) else null
+	# 数据里的 tint 给换色的占位图用（野怪、召唤物）：没写就是白色
+	_base_modulate = stats.tint if stats.tint.a > 0.0 else Color.WHITE
+	body_sprite.modulate = _base_modulate
 	body_sprite.texture = tex
 	body_sprite.scale = Vector2(stats.sprite_scale, stats.sprite_scale)
 	if tex != null:

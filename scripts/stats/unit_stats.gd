@@ -31,6 +31,7 @@ extends Resource
 @export var sprite: String = ""
 @export var sprite_scale: float = 0.12
 @export var can_fight: bool = true           # false = 不自动索敌（工人）
+@export var tint := Color(0, 0, 0, 0)        # 贴图的染色；透明表示不染。野怪、召唤物借别的贴图时用
 
 
 ## 从导入脚本生成的字典构建
@@ -63,4 +64,7 @@ static func from_dict(d: Dictionary) -> UnitStats:
 	s.sprite = String(d.get("sprite", ""))
 	s.sprite_scale = float(d.get("sprite_scale", 0.12))
 	s.can_fight = s.kind != "worker"
+	var tint_text := String(d.get("tint", ""))
+	if tint_text != "" and Color.html_is_valid(tint_text):
+		s.tint = Color(tint_text)
 	return s

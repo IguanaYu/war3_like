@@ -12,7 +12,7 @@ var gold: int = 0
 var lumber: int = 0
 var tier: int = 1                  # 科技等级：1 = 一本，2 = 二本
 var upgrades: Dictionary = {}      # "attack" / "armor" -> 已研究等级
-var income_mult: float = 1.0       # 难度：采集到的资源乘这个数
+var income_mult: float = 1.0       # 采集到的资源乘这个数：难度倍率，加上清掉经济营地的加成（PR6）
 var food_cap: int = 0              # 建筑提供的人口（建筑建成 / 被毁时增减）
 var food_used: int = 0             # 单位占用的人口（单位生成 / 死亡时增减）
 
@@ -50,6 +50,12 @@ func add_resource(kind: String, amount: float) -> void:
 ## 通关奖励、野怪赏金等不走难度倍率的直接加钱
 func add_gold_flat(amount: int) -> void:
 	gold += amount
+	resources_changed.emit(self)
+
+
+## 直接加木头（营地奖励用），不走难度倍率
+func add_lumber_flat(amount: int) -> void:
+	lumber += amount
 	resources_changed.emit(self)
 
 

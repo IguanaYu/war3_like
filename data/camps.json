@@ -1,0 +1,78 @@
+{
+ "_note": "中立营地的守卫（野怪）、营地定义和奖励。数值是自己定的，参考 War3 的野怪强度。PR10 校准。",
+ "creeps": {
+  "_note": "野怪。kind 是 creep：军队大脑不管它们、待命时回血。被杀按 level 给英雄经验。没有模型，先用现有渲染图换色顶替（PR9 再换）",
+  "nt_gnoll": {
+   "key": "nt_gnoll", "name_cn": "豺狼人", "kind": "creep", "faction": "neutral", "level": 2,
+   "hp": 400, "mana": 0, "mana_regen": 0, "armor": 0, "armor_type": "medium",
+   "damage_min": 9, "damage_max": 11, "attack_type": "normal", "attack_cooldown": 1.5, "attack_range_px": 44,
+   "move_speed_px": 176, "radius": 12, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
+   "sprite": "res://assets/sprites/units/or_peon.png", "sprite_scale": 0.12, "tint": "#a07a48"
+  },
+  "nt_gnoll_warden": {
+   "key": "nt_gnoll_warden", "name_cn": "豺狼人卫兵", "kind": "creep", "faction": "neutral", "level": 4,
+   "hp": 700, "mana": 0, "mana_regen": 0, "armor": 2, "armor_type": "heavy",
+   "damage_min": 16, "damage_max": 20, "attack_type": "normal", "attack_cooldown": 1.6, "attack_range_px": 44,
+   "move_speed_px": 176, "radius": 12, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
+   "sprite": "res://assets/sprites/units/or_grunt.png", "sprite_scale": 0.13, "tint": "#b08a4c"
+  },
+  "nt_troll": {
+   "key": "nt_troll", "name_cn": "巨魔猎头者", "kind": "creep", "faction": "neutral", "level": 3,
+   "hp": 400, "mana": 0, "mana_regen": 0, "armor": 0, "armor_type": "medium",
+   "damage_min": 18, "damage_max": 20, "attack_type": "pierce", "attack_cooldown": 1.6, "attack_range_px": 230,
+   "move_speed_px": 176, "radius": 12, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
+   "sprite": "res://assets/sprites/units/or_headhunter.png", "sprite_scale": 0.12, "tint": ""
+  },
+  "nt_ogre": {
+   "key": "nt_ogre", "name_cn": "食人魔", "kind": "creep", "faction": "neutral", "level": 5,
+   "hp": 900, "mana": 0, "mana_regen": 0, "armor": 2, "armor_type": "heavy",
+   "damage_min": 22, "damage_max": 28, "attack_type": "normal", "attack_cooldown": 1.7, "attack_range_px": 44,
+   "move_speed_px": 160, "radius": 14, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
+   "sprite": "res://assets/sprites/units/or_grunt.png", "sprite_scale": 0.17, "tint": "#c09a5c"
+  },
+  "nt_ogre_lord": {
+   "key": "nt_ogre_lord", "name_cn": "食人魔首领", "kind": "creep", "faction": "neutral", "level": 8,
+   "hp": 2200, "mana": 0, "mana_regen": 0, "armor": 4, "armor_type": "heavy",
+   "damage_min": 45, "damage_max": 60, "attack_type": "normal", "attack_cooldown": 1.8, "attack_range_px": 48,
+   "move_speed_px": 160, "radius": 16, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
+   "sprite": "res://assets/sprites/units/or_grunt.png", "sprite_scale": 0.24, "tint": "#d4a23c"
+  }
+ },
+ "units": {
+  "merc_troll": {
+   "key": "merc_troll", "name_cn": "巨魔援军", "kind": "unit", "faction": "neutral", "level": 3,
+   "hp": 400, "mana": 0, "mana_regen": 0, "armor": 0, "armor_type": "medium",
+   "damage_min": 18, "damage_max": 20, "attack_type": "pierce", "attack_cooldown": 1.6, "attack_range_px": 230,
+   "move_speed_px": 176, "radius": 12, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
+   "sprite": "res://assets/sprites/units/or_headhunter.png", "sprite_scale": 0.12, "tint": "",
+   "_note": "清掉巨魔部落后周期性加入清营一方的援军。不占人口，算部队（军队大脑会指挥它）"
+  }
+ },
+ "camps": {
+  "_note": "kind 决定奖励类型：economy 经济 / reinforce 周期援军 / tech 解锁科技 / boss 大奖。xp 是清营时给清营一方英雄的额外经验",
+  "gnoll_camp": {
+   "key": "gnoll_camp", "name_cn": "豺狼人营地", "kind": "economy", "xp": 120,
+   "guards": [{"key": "nt_gnoll", "count": 3}, {"key": "nt_gnoll_warden", "count": 1}],
+   "reward": {"gold": 300, "lumber": 100, "income_mult": 0.2},
+   "_desc": "清掉后清营一方立刻拿到 300 金 100 木，之后采集收入 +20%"
+  },
+  "troll_tribe": {
+   "key": "troll_tribe", "name_cn": "巨魔部落", "kind": "reinforce", "xp": 150,
+   "guards": [{"key": "nt_troll", "count": 3}, {"key": "nt_gnoll_warden", "count": 1}],
+   "reward": {"interval": 45, "count": 2, "unit": "merc_troll", "max_alive": 6},
+   "_desc": "清掉后每 45 秒有 2 个巨魔猎头者加入清营一方，最多同时存在 6 个"
+  },
+  "ruin": {
+   "key": "ruin", "name_cn": "古老废墟", "kind": "tech", "xp": 200,
+   "guards": [{"key": "nt_gnoll_warden", "count": 2}, {"key": "nt_troll", "count": 2}],
+   "reward": {"tier": 2},
+   "_desc": "清掉后清营一方的主基地立刻免费升到二本；已经是二本就免费研究一级攻击和护甲"
+  },
+  "boss_camp": {
+   "key": "boss_camp", "name_cn": "食人魔营地", "kind": "boss", "xp": 400,
+   "guards": [{"key": "nt_ogre_lord", "count": 1}, {"key": "nt_ogre", "count": 2}],
+   "reward": {"gold": 500, "hero_stats": 3},
+   "_desc": "清掉后清营一方拿到 500 金，清营一方的英雄三围各 +3"
+  }
+ }
+}

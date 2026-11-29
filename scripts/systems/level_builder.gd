@@ -1,6 +1,6 @@
 extends RefCounted
 ## 开发地图：PR2 的双 AI 模拟和主场景都用它摆出"两个势力各一个基地 + 中间的中立地带"。
-## PR7 换成读关卡配置，但这里摆基地、放资源的函数会保留复用。
+## PR6 加上中立营地。PR7 换成读关卡配置，但这里摆基地、放资源的函数会保留复用。
 ## 全部是静态函数，直接操作 World 和 PathGrid 两个 autoload。
 ## 地图 80 x 60 格（2560 x 1920 像素），友方在左下，敌方在右上，两点对称。
 
@@ -35,7 +35,17 @@ const ROCKS: Array[Rect2i] = [
 	Rect2i(50, 24, 2, 3), Rect2i(29, 33, 2, 3),
 ]
 
-## 地图中部的树，给野怪营地和行军路线当掩体（PR6 会在旁边放营地）
+## 友方这一侧的中立营地（像素坐标）。敌方那一侧摆它们旋转 180 度的镜像。
+## 都在行军路线（两个基地、两个集结点之间的路）450 像素以外，营地彼此也隔 450 像素以上：
+## 路过的部队不会被野怪缠住，英雄清一个营地也不会把旁边的引过来
+const ALLY_CAMPS: Array[Dictionary] = [
+	{"key": "gnoll_camp", "pos": Vector2(640, 520)},
+	{"key": "ruin", "pos": Vector2(200, 700)},
+	{"key": "boss_camp", "pos": Vector2(260, 230)},
+	{"key": "troll_tribe", "pos": Vector2(1280, 250)},
+]
+
+## 地图中部的树，给野怪营地和行军路线当掩体
 const MIDDLE_TREES: Array[Vector2i] = [
 	Vector2i(22, 18), Vector2i(23, 18), Vector2i(22, 19), Vector2i(25, 20), Vector2i(24, 22),
 	Vector2i(57, 41), Vector2i(56, 41), Vector2i(57, 40), Vector2i(54, 39), Vector2i(55, 37),
@@ -43,8 +53,8 @@ const MIDDLE_TREES: Array[Vector2i] = [
 ]
 
 
-## 摆出整个开发地图，返回 {"ally": {...}, "enemy": {...}}，
-## 每项是 {"player": 势力, "hall": 主基地, "ai": 势力 AI, "army": 军队大脑}
+## 摆出整个开发地图，返回 {"ally": {...}, "enemy": {...}, "camps": [...]}，
+## 每个势力是 {"player": 势力, "hall": 主基地, "ai": 势力 AI, "army": 军队大脑}，camps 是全部中立营地
 static func build_dev_level(start_gold: int = 500, start_lumber: int = 150) -> Dictionary:
 	var rect := Rect2(Vector2.ZERO, Vector2(MAP_CELLS.x, MAP_CELLS.y) * 32.0)
 	World.reset()
@@ -70,7 +80,12 @@ static func build_dev_level(start_gold: int = 500, start_lumber: int = 150) -> D
 	for c in ALLY_TREES:
 		enemy_trees.append(_rotate_cell(c))
 	var enemy := place_base("orc", World.TEAM_ENEMY, ENEMY_HALL, ENEMY_MINE, enemy_trees, ENEMY_RALLY, start_gold, start_lumber)
-	return {"ally": ally, "enemy": enemy}
+	# 中立营地（PR6）：友方这一侧摆一份，再摆旋转 180 度的镜像
+	var camps: Array = []
+	for c in ALLY_CAMPS:
+		camps.append(World.spawn_camp(c["key"], c["pos"]))
+		camps.append(World.spawn_camp(c["key"], Vector2(rect.size.x, rect.size.y) - c["pos"]))
+	return {"ally": ally, "enemy": enemy, "camps": camps}
 
 
 ## 摆一个基地：势力、主基地、金矿、树、开局的农民、势力 AI、军队大脑

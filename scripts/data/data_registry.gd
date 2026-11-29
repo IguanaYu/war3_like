@@ -1,8 +1,8 @@
 extends Node
 ## 数据注册表（autoload：DataRegistry）。启动时把 data/ 下的 JSON 读成内存对象。
 ## 改数值的流程：改 tools/import_wc3_data.py 里的名单（兵种 / 建筑数值），
-## 或 data/constants.json（规则参数）、data/heroes.json 和 data/skills.json（英雄与技能），
-## 然后重跑导入脚本（只有兵种建筑数值需要）、重启游戏。
+## 或 data/constants.json（规则参数）、data/heroes.json 和 data/skills.json（英雄与技能）、
+## data/camps.json（中立营地），然后重跑导入脚本（只有兵种建筑数值需要）、重启游戏。
 
 var units: Dictionary = {}        # key -> UnitStats（含召唤物）
 var buildings: Dictionary = {}    # key -> BuildingStats
@@ -10,6 +10,7 @@ var heroes: Dictionary = {}       # key -> HeroStats
 var skills: Dictionary = {}       # key -> SkillData
 var autocast: Dictionary = {}     # key -> 普通单位自动施法的参数
 var hero_rules: Dictionary = {}   # heroes.json 里的 rules
+var camps: Dictionary = {}        # key -> camps.json 里的营地定义（原始字典）
 var constants: Dictionary = {}
 var load_errors: PackedStringArray = PackedStringArray()
 
@@ -24,6 +25,7 @@ func reload_all() -> void:
 	buildings.clear()
 	heroes.clear()
 	skills.clear()
+	camps.clear()
 	load_errors = PackedStringArray()
 	constants = _read_json("constants.json")
 	DamageTable.load_table(_read_json("damage_table.json"))
@@ -43,6 +45,13 @@ func reload_all() -> void:
 	# 召唤物（水元素等）当普通单位数据注册进 units，走同一套生成流程
 	for key in skill_doc.get("summons", {}):
 		units[key] = UnitStats.from_dict(skill_doc["summons"][key])
+	# 中立营地：野怪和援军当普通单位数据注册，营地定义原样存着（跳过 _note 这类说明项）
+	var camp_doc := _read_json("camps.json")
+	for key in _data_keys(camp_doc.get("creeps", {})):
+		units[key] = UnitStats.from_dict(camp_doc["creeps"][key])
+	for key in _data_keys(camp_doc.get("units", {})):
+		units[key] = UnitStats.from_dict(camp_doc["units"][key])
+	camps = camp_doc.get("camps", {})
 
 
 func get_unit(key: String) -> UnitStats:
@@ -64,6 +73,22 @@ func get_skill(key: String) -> SkillData:
 	if data == null:
 		push_error("DataRegistry: 未知的技能 key: %s" % key)
 	return data
+
+
+## 营地定义（camps.json 里的一项）。key 不存在时记错误并返回 {}
+func get_camp(key: String) -> Dictionary:
+	var data: Dictionary = camps.get(key, {})
+	if data.is_empty():
+		push_error("DataRegistry: 未知的营地 key: %s" % key)
+	return data
+
+
+## 全部营地的 key，按 key 排序
+func camp_keys() -> Array:
+	var result: Array = []
+	result = _data_keys(camps)
+	result.sort()
+	return result
 
 
 ## 某势力的战斗单位 key（不含工人、英雄、召唤物），按 key 排序
@@ -94,6 +119,15 @@ func upgrade_level_info(key: String, next_level: int) -> Dictionary:
 	if next_level < 1 or next_level > levels.size():
 		return {}
 	return levels[next_level - 1]
+
+
+## 字典里真正是数据的 key（去掉 _note 这类以下划线开头的说明项）
+static func _data_keys(table: Dictionary) -> Array:
+	var result: Array = []
+	for key in table:
+		if not String(key).begins_with("_"):
+			result.append(key)
+	return result
 
 
 ## 读 data/ 下的一个 JSON 文件。缺失或格式错误时记进 load_errors 并返回 {}

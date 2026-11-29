@@ -29,7 +29,7 @@ func _count_kind(player: PlayerState, kind: String) -> int:
 func test_build_dev_level() -> void:
 	var bases := LevelBuilder.build_dev_level()
 	await frames(2)
-	eq(World.players.size(), 2, "两个势力")
+	eq(World.players.size(), 3, "两个势力 + 野怪阵营（PR6 起）")
 	eq(PathGrid.cols, 80, "地图 80 列")
 	eq(PathGrid.rows, 60, "地图 60 行")
 	for side in ["ally", "enemy"]:

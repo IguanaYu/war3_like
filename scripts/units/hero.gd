@@ -155,6 +155,21 @@ func _primary_value(s: float, a: float, i: float) -> float:
 			return s
 
 
+## 额外的属性点（营地奖励用，以后的装备也走这里）。血量和法力按现在的比例跟着涨
+func add_bonus_stats(s: float, a: float, i: float) -> void:
+	if dead:
+		return
+	var hp_ratio := hp / max_hp()
+	var mana_ratio := mana / max_mana()
+	strength += s
+	agility += a
+	intelligence += i
+	_refresh_bases()
+	hp = maxf(1.0, hp_ratio * max_hp())
+	mana = mana_ratio * max_mana()
+	overlay.queue_redraw()
+
+
 # ---------------------------------------------------------------------------
 # 学技能
 # ---------------------------------------------------------------------------
@@ -404,7 +419,7 @@ func _respawn() -> void:
 	mana = max_mana() * 0.5
 	visible = true
 	overlay.visible = true
-	body_sprite.modulate = Color.WHITE
+	body_sprite.modulate = _base_modulate
 	collision.set_deferred("disabled", false)
 	teleport_to(World.find_free_spot(_respawn_point(), stats.radius))
 	_respawn_left = -1.0

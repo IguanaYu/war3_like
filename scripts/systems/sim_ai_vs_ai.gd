@@ -8,12 +8,16 @@ extends Node2D
 ##   参数：--minutes=N 模拟几分钟（默认 12）；--verbose 把每个势力的决策日志都打出来
 ## 退出码：0 = 断言全过，1 = 有失败。
 ## 注意：引擎报错（SCRIPT ERROR / ERROR）不会改变退出码，跑完要自己搜一下输出里有没有。
+##      这个脚本自己有解析错误时，场景就没有脚本、不会自己退出，表现为一直不结束：
+##      先跑 tests/check_scripts.gd，或者给命令加超时。
 ##
 ## PR4 起双方会真正交战，断言分两类：
-##   战斗类（总是检查）：双方都发动过进攻、确实打死了人、没有单位长时间卡在赶路状态、人口不超上限
-##   运营类：升二本、造二本建筑、训练出过二本兵、农民有活干……只在"这一方的主基地还在"时检查。
+##   战斗类（总是检查）：发动过进攻、确实打死了人、没有单位长时间卡在赶路状态、人口不超上限
+##           对局可能是一边倒的（先手的一方堵在对方家门口，对方一直防守），所以"发动过进攻"按整场算
+##   运营类：升二本、训练出过二本兵、农民有活干……只在"这一方的主基地还在"时检查。
 ##           主基地被拆算这一方战败，运营类检查跳过并打印战况。
 ##           打仗会死人，所以"出过二本兵""养过 12 个农民"按累计算，不按最后一刻还活着的算
+##   "建成了二本建筑"按整场检查（至少一方建成）：被打到家门口的一方要先出兵防守，来不及盖
 
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 
@@ -22,6 +26,8 @@ const STUCK_SECONDS := 90.0
 ## 这么多秒之内死了这么多单位，算一场"大交战"
 const FIGHT_WINDOW := 20.0
 const FIGHT_MIN_DEATHS := 6
+## 野怪守卫离营地中心超过这么多像素算被带跑了（PR6）
+const CAMP_LEASH := 400.0
 const SIDES := ["ally", "enemy"]
 const SIDE_NAMES := {"ally": "友方", "enemy": "敌方"}
 
@@ -58,6 +64,11 @@ func _ready() -> void:
 		_t2_trained[side] = 0
 		_max_workers[side] = 0
 	EventBus.tier_changed.connect(_on_tier_changed)
+	EventBus.camp_captured.connect(func(camp) -> void:
+		var who := "没人"
+		if camp.captured_by != null:
+			who = "友方" if camp.captured_by.team == World.TEAM_ALLY else "敌方"
+		print("[SIM %s] %s 被 %s 清掉了" % [GameClock.format(GameClock.now), camp.name_cn, who]))
 	World.unit_trained.connect(_on_unit_trained)
 	World.resource_delivered.connect(_on_delivered)
 	World.unit_died.connect(func(_unit, _killer) -> void:
@@ -75,6 +86,7 @@ func _ready() -> void:
 			tree_count += 1
 	print("[SIM] 开始：%s 分钟游戏时间；友方左下（human），敌方右上（orc）" % minutes)
 	print("[SIM] 地图资源：金 %.0f，木 %.0f（%d 棵树）" % [gold_total, lumber_total, tree_count])
+	print("[SIM] 中立营地：%d 个" % World.camps.size())
 	_run()
 
 
@@ -118,7 +130,6 @@ func _finish() -> void:
 		var who: String = SIDE_NAMES[side]
 		var fallen: float = _hall_fallen.get(side, -1.0)
 		# ---- 战斗类：总是检查 ----
-		_check(brain.attack_count >= 1, "%s发动过进攻（实际 %d 次）" % [who, brain.attack_count])
 		_check(not _food_violation.has(side), "%s全程没有超出人口上限（%s）" % [who, _food_violation.get(side, "")])
 		# ---- 运营类：主基地还在才检查 ----
 		if fallen >= 0.0:
@@ -126,11 +137,6 @@ func _finish() -> void:
 			continue
 		var t2_text := "%.1f 分钟" % (_tier2_time[player.id] / 60.0) if _tier2_time.has(player.id) else "没有"
 		_check(player.tier >= 2, "%s在 %s 分钟内升到二本（实际：%s）" % [who, minutes, t2_text])
-		var has_t2_building := false
-		for key in ["hu_arcane_sanctum", "or_spirit_lodge"]:
-			if World.has_building(player, key):
-				has_t2_building = true
-		_check(has_t2_building, "%s建成了二本建筑（神秘圣地 / 灵魂归宿）" % who)
 		var idle_workers := 0
 		for u in World.alive_units_of(player):
 			if u.stats.kind == "worker" and not u.is_busy():
@@ -147,12 +153,33 @@ func _finish() -> void:
 		_check(orphan_sites == 0, "%s没有建到一半没人管的工地（实际 %d 个）" % [who, orphan_sites])
 		_check(is_instance_valid(hall) and not hall.dead, "%s主基地还在" % who)
 	# ---- 全局 ----
+	var attacks: int = _bases["ally"]["army"].attack_count + _bases["enemy"]["army"].attack_count
+	_check(attacks >= 1, "发动过进攻（友方 %d 次、敌方 %d 次）" % [_bases["ally"]["army"].attack_count, _bases["enemy"]["army"].attack_count])
+	var t2_builders: Array[String] = []
+	for side in SIDES:
+		var player: PlayerState = _bases[side]["player"]
+		for key in ["hu_arcane_sanctum", "or_spirit_lodge"]:
+			if World.has_building(player, key):
+				t2_builders.append(SIDE_NAMES[side])
+				break
+	_check(not t2_builders.is_empty(), "至少一方建成了二本建筑（实际：%s）" % ("、".join(t2_builders) if not t2_builders.is_empty() else "没有"))
 	var biggest := _biggest_fight()
 	_check(_death_times.size() >= FIGHT_MIN_DEATHS, "确实发生了战斗：死亡单位 %d 个（不少于 %d）" % [_death_times.size(), FIGHT_MIN_DEATHS])
 	_check(biggest >= FIGHT_MIN_DEATHS, "至少发生过一场大交战：%d 秒内最多死亡 %d 个（不少于 %d）" % [FIGHT_WINDOW, biggest, FIGHT_MIN_DEATHS])
 	_check(_stuck_violations.is_empty(), "没有战斗单位连续 %d 秒卡在赶路状态（实际 %d 个）" % [STUCK_SECONDS, _stuck_violations.size()])
 	for violation in _stuck_violations:
 		print("    %s" % violation)
+	# ---- 营地（PR6）：野怪守在自己的营地附近，没有被路过的部队带跑 ----
+	var strayed := 0
+	var captured := 0
+	for camp in World.camps:
+		if camp.is_captured:
+			captured += 1
+		for g in camp.guards:
+			if is_instance_valid(g) and not g.dead and g.global_position.distance_to(camp.global_position) > CAMP_LEASH:
+				strayed += 1
+	_check(strayed == 0, "野怪都守在营地 %d 像素以内（跑远 %d 个）" % [CAMP_LEASH, strayed])
+	print("  营地：%d 个，被清掉 %d 个" % [World.camps.size(), captured])
 	var real_seconds := (Time.get_ticks_msec() - _start_ms) / 1000.0
 	print("== 模拟结束：%s 分钟游戏时间，实际用时 %.1f 秒 ==" % [minutes, real_seconds])
 	print("  交战统计：友方进攻 %d 次、敌方进攻 %d 次；共死亡 %d 个单位；最大一场交战 %d 个单位死亡" % [

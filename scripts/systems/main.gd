@@ -3,6 +3,7 @@ extends Node2D
 ## PR2：用开发地图摆出两个 AI 势力的基地，玩家有一个英雄；左上角的文字是调试状态。
 ## PR4：文字里多了军队状态和 AI 队友对信号的回应。
 ## PR5：文字里多了英雄的等级、经验、技能和学技能的提示。
+## PR6：地图上有了中立营地，文字里列出还没清的。
 ## PR7 换成读关卡配置 + 正式 HUD。
 
 const HeroScript := preload("res://scripts/units/hero.gd")
@@ -47,7 +48,24 @@ func _process(_delta: float) -> void:
 		lines.append(">> " + _alert_text)
 	for side in ["ally", "enemy"]:
 		lines.append("%s   %s" % [_bases[side]["ai"].status_line(), _bases[side]["army"].status_line()])
+	lines.append(_camp_line())
 	debug_label.text = "\n".join(lines)
+
+
+## 还没清的营地，按名字合并计数（PR7 换成小地图上的标记）
+func _camp_line() -> String:
+	var left := {}
+	for camp in World.camps:
+		if is_instance_valid(camp) and not camp.is_captured:
+			left[camp.name_cn] = int(left.get(camp.name_cn, 0)) + 1
+	if left.is_empty():
+		return "营地：全部清掉了"
+	var names: Array = left.keys()
+	names.sort()
+	var parts: Array[String] = []
+	for n in names:
+		parts.append("%s ×%d" % [n, left[n]])
+	return "营地（未清）：" + "  ".join(parts)
 
 
 ## 左上角关于英雄的几行文字（PR7 换成正式的英雄面板）

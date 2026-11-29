@@ -405,6 +405,16 @@ func _tick_research(delta: float) -> void:
 		_finish_research()
 
 
+## 立刻、免费地完成主基地升级（营地奖励用）。
+## 返回 false = 现在不能升（没建好、已经在升、已经是二本）
+func finish_upgrade_now() -> bool:
+	if dead or not is_constructed or stats.upgrades_to == "" or player.tier >= 2:
+		return false
+	upgrading_to = stats.upgrades_to
+	_become(upgrading_to)
+	return true
+
+
 ## 主基地升级完成：换成新建筑的数据，血量按比例带过去
 func _become(key: String) -> void:
 	var ratio := hp / float(stats.hp)
