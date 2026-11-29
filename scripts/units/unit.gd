@@ -105,7 +105,27 @@ func _ready() -> void:
 	shape.radius = stats.radius
 	collision.shape = shape
 	_apply_sprite()
+	apply_upgrades()
 	World.register_unit(self)
+
+
+## 读取本势力的攻击 / 护甲升级等级，刷新自己的加成。
+## 生成时和研究完成时（World.apply_upgrades）各调用一次
+func apply_upgrades() -> void:
+	if player == null:
+		return
+	var attack_level := player.upgrade_level("attack")
+	if attack_level > 0:
+		var info := DataRegistry.upgrade_level_info("attack", attack_level)
+		modifiers.add_modifier("upgrade", "attack_damage", float(info.get("damage_bonus", 0.0)))
+	else:
+		modifiers.remove_modifier("upgrade", "attack_damage")
+	var armor_level := player.upgrade_level("armor")
+	if armor_level > 0:
+		var info := DataRegistry.upgrade_level_info("armor", armor_level)
+		modifiers.add_modifier("upgrade", "armor", float(info.get("armor_bonus", 0.0)))
+	else:
+		modifiers.remove_modifier("upgrade", "armor")
 
 
 func _physics_process(delta: float) -> void:

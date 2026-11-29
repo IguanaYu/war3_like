@@ -38,14 +38,6 @@ func _print_moving(units: Array, targets: Array) -> void:
 			u.global_position.distance_to(targets[i]), u.state, u._stuck_time, u.move_path.size(), u._jitter_time, u.velocity.length()])
 
 
-## 等到 condition() 为 true 或超时。返回是否等到了
-func _wait_until(condition: Callable, max_frames: int) -> bool:
-	for i in max_frames:
-		if condition.call():
-			return true
-		await frames(1)
-	return condition.call()
-
 
 func test_spawn_registers_unit() -> void:
 	var u = World.spawn_unit("hu_footman", ally, Vector2(200, 200))
@@ -68,7 +60,7 @@ func test_move_arrives() -> void:
 	u.issue_move(target)
 	eq(u.state, u.State.MOVE, "下令后是移动状态")
 	var start := GameClock.now
-	var arrived: bool = await _wait_until(func() -> bool: return u.is_idle(), 400)
+	var arrived: bool = await wait_until(func() -> bool: return u.is_idle(), 400)
 	ok(arrived, "最终回到待命")
 	var elapsed := GameClock.now - start
 	ok(u.global_position.distance_to(target) < 10.0, "停在目标点 10 像素内，实际差 %.1f" % u.global_position.distance_to(target))
@@ -114,7 +106,7 @@ func test_group_move_around_wall() -> void:
 	for i in units.size():
 		units[i].issue_move(targets[i])
 	# 绕路约 1800 像素，单跑 10 秒左右，40 人挤一个 4 格宽的缺口要留余量
-	var all_idle: bool = await _wait_until(func() -> bool:
+	var all_idle: bool = await wait_until(func() -> bool:
 		for u in units:
 			if not u.is_idle():
 				return false
@@ -165,7 +157,7 @@ func test_head_on_units_pass_each_other() -> void:
 	await frames(2)
 	a.issue_move(Vector2(700, 600))
 	b.issue_move(Vector2(300, 600))
-	var done: bool = await _wait_until(func() -> bool: return a.is_idle() and b.is_idle(), 480)
+	var done: bool = await wait_until(func() -> bool: return a.is_idle() and b.is_idle(), 480)
 	ok(done, "8 秒内两个单位都走完")
 	ok(a.global_position.distance_to(Vector2(700, 600)) < 12.0, "a 到达 b 的起点")
 	ok(b.global_position.distance_to(Vector2(300, 600)) < 12.0, "b 到达 a 的起点")
@@ -178,7 +170,7 @@ func test_buried_unit_escapes() -> void:
 	PathGrid.set_rect_solid(Rect2i(10, 10, 6, 6), true)
 	ok(PathGrid.is_solid_at(u.global_position), "测试前提：单位被埋在障碍里")
 	u.issue_move(Vector2(1200, 400))
-	var free: bool = await _wait_until(func() -> bool: return not PathGrid.is_solid_at(u.global_position), 120)
+	var free: bool = await wait_until(func() -> bool: return not PathGrid.is_solid_at(u.global_position), 120)
 	ok(free, "2 秒内走出障碍格")
-	var done: bool = await _wait_until(func() -> bool: return u.is_idle(), 600)
+	var done: bool = await wait_until(func() -> bool: return u.is_idle(), 600)
 	ok(done and u.global_position.distance_to(Vector2(1200, 400)) < 12.0, "脱困后继续走到目标点")

@@ -37,6 +37,11 @@ func _draw() -> void:
 	# 选中圈
 	if unit.is_selected:
 		draw_arc(Vector2(0, 2), radius + 5.0, 0.0, TAU, 28, Color(0.3, 1.0, 0.45, 0.95), 1.6)
+	# 工人背着资源：头顶画个小点（金 = 黄，木 = 棕）
+	var carry = unit.get("carry_amount")
+	if carry != null and carry > 0:
+		var carry_color := Color("f2c230") if unit.get("carry_type") == "gold" else Color("8a5a2b")
+		draw_circle(Vector2(0.0, -unit.sprite_height() - 15.0), 4.0, carry_color)
 	# 血条：选中或受伤时显示
 	if unit.hp < unit.max_hp() - 0.01 or unit.is_selected:
 		var ratio: float = clampf(unit.hp / unit.max_hp(), 0.0, 1.0)

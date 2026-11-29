@@ -139,10 +139,14 @@ func test_main_scene_loads() -> void:
 	await frames(5)
 	ok(inst.get_node_or_null("HeroCommand") != null, "场景里有英雄指令节点")
 	ok(inst.get_node_or_null("Camera2D") != null, "场景里有镜头")
-	eq(World.units.size(), 1, "主场景生成了 1 个英雄单位")
-	if World.units.size() == 1:
-		var hero = World.units[0]
-		eq(hero.stats.key, "hu_archmage", "英雄是大法师")
+	# PR2 起主场景用开发地图：两个势力各 5 个农民 + 1 个英雄
+	eq(World.units.size(), 11, "主场景生成了 11 个单位（双方各 5 个农民 + 英雄）")
+	var hero = null
+	for u in World.units:
+		if u.stats.key == "hu_archmage":
+			hero = u
+	ok(hero != null, "有一个大法师英雄")
+	if hero != null:
 		ok(hero.is_selected, "英雄处于选中状态")
 		ok(hero.body_sprite.texture != null, "英雄贴图已导入并能加载（没导入时会是 null）")
 	ok(PathGrid.cols > 0, "主场景启动后寻路网格已建立")

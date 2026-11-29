@@ -1,0 +1,107 @@
+extends "res://tests/support/test_case.gd"
+## PR2 验收（势力 AI）：开发地图能摆出来、AI 三分钟内把经济跑起来、人口不够时造房子但不重复下单、
+## 选址避开障碍。
+## 完整的 12 分钟双 AI 模拟不放在这里，用场景跑（约 30 秒）：
+##   godot --headless --fixed-fps 60 --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12
+
+const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
+const FactionAIScript := preload("res://scripts/ai/faction_ai.gd")
+
+const FACTION_KEYS := {
+	"human": {"barracks": "hu_barracks", "house": "hu_farm", "smith": "hu_blacksmith"},
+	"orc": {"barracks": "or_barracks", "house": "or_orc_burrow", "smith": "or_war_mill"},
+}
+
+
+func setup() -> void:
+	World.reset()
+	World.rng.seed = 3
+
+
+func _count_kind(player: PlayerState, kind: String) -> int:
+	var n := 0
+	for u in World.alive_units_of(player):
+		if u.stats.kind == kind:
+			n += 1
+	return n
+
+
+func test_build_dev_level() -> void:
+	var bases := LevelBuilder.build_dev_level()
+	await frames(2)
+	eq(World.players.size(), 2, "两个势力")
+	eq(PathGrid.cols, 80, "地图 80 列")
+	eq(PathGrid.rows, 60, "地图 60 行")
+	for side in ["ally", "enemy"]:
+		var player: PlayerState = bases[side]["player"]
+		var hall = bases[side]["hall"]
+		eq(_count_kind(player, "worker"), 5, "%s 开局 5 个农民" % side)
+		ok(hall.is_constructed, "%s 的主基地是建好的" % side)
+		ok(hall.stats.is_main_hall, "%s 的主基地带主基地标记" % side)
+		eq(player.gold, 500, "%s 开局 500 金" % side)
+		eq(player.lumber, 150, "%s 开局 150 木" % side)
+		eq(player.food_used, 5, "%s 开局占 5 人口" % side)
+		ok(bases[side]["ai"] is FactionAIScript, "%s 有势力 AI" % side)
+		ok(World.find_resource("gold", hall.center(), 600.0) != null, "%s 主基地附近有金矿" % side)
+		ok(World.find_resource("lumber", hall.center(), 600.0) != null, "%s 主基地附近有树" % side)
+	eq(bases["ally"]["player"].team, World.TEAM_ALLY, "友方是 ally 阵营")
+	eq(bases["enemy"]["player"].team, World.TEAM_ENEMY, "敌方是 enemy 阵营")
+	ok(World.is_hostile(bases["ally"]["player"], bases["enemy"]["player"]), "两个势力互为敌人")
+
+
+func test_ai_runs_economy_for_three_minutes() -> void:
+	var bases := LevelBuilder.build_dev_level()
+	await frames(2)
+	var start_cap := {}
+	for side in ["ally", "enemy"]:
+		start_cap[side] = bases[side]["player"].food_cap
+	await seconds(180.0)
+	for side in ["ally", "enemy"]:
+		var player: PlayerState = bases[side]["player"]
+		var keys: Dictionary = FACTION_KEYS[player.faction]
+		var who := "友方" if side == "ally" else "敌方"
+		eq(_count_kind(player, "worker"), 12, "%s 三分钟养满 12 个农民" % who)
+		ok(World.has_building(player, keys["barracks"]), "%s 建好了兵营" % who)
+		ok(World.count_buildings(player, keys["smith"], true) >= 1, "%s 造了铁匠铺 / 战争磨坊" % who)
+		ok(player.food_cap > int(start_cap[side]), "%s 造了人口建筑（%d -> %d）" % [who, start_cap[side], player.food_cap])
+		ok(_count_kind(player, "unit") >= 2, "%s 开始出兵，实际 %d 个" % [who, _count_kind(player, "unit")])
+		ok(player.food_used <= player.food_cap, "%s 人口没有超上限" % who)
+		var idle := 0
+		for u in World.alive_units_of(player):
+			if u.stats.kind == "worker" and not u.is_busy():
+				idle += 1
+		eq(idle, 0, "%s 没有闲着的农民" % who)
+
+
+func test_house_is_not_ordered_twice() -> void:
+	# 修复前的 bug：上一个农场还没建完，AI 认为人口还是不够，又下一个单
+	var bases := LevelBuilder.build_dev_level()
+	await frames(2)
+	var player: PlayerState = bases["ally"]["player"]
+	await seconds(45.0)
+	var farms_started := World.count_buildings(player, "hu_farm", true)
+	ok(farms_started >= 1, "人口快满时开始造农场")
+	ok(farms_started <= 1, "第一个农场建完之前不会再下一个单，实际 %d 个" % farms_started)
+	await seconds(60.0)
+	ok(World.has_building(player, "hu_farm"), "农场建好")
+	ok(player.food_cap >= 12 + 6, "建好后人口上限提高")
+
+
+func test_site_finder_avoids_obstacles() -> void:
+	var bases := LevelBuilder.build_dev_level()
+	await frames(2)
+	var ai = bases["ally"]["ai"]
+	var hall = bases["ally"]["hall"]
+	for size in [Vector2i(2, 2), Vector2i(3, 3), Vector2i(4, 4)]:
+		var site: Rect2i = ai._find_site(size)
+		ok(site != Rect2i(), "找得到 %dx%d 的地" % [size.x, size.y])
+		if site == Rect2i():
+			continue
+		ok(PathGrid.is_rect_free(site, 2), "%dx%d：选的地外扩两格都是空的" % [size.x, size.y])
+		var c := PathGrid.cells_to_rect(site).get_center()
+		ok(c.distance_to(hall.center()) <= 520.0, "%dx%d：离主基地 520 像素内" % [size.x, size.y])
+		ok(not hall.rect().intersects(PathGrid.cells_to_rect(site)), "%dx%d：不压着主基地" % [size.x, size.y])
+		var to_hall: Vector2 = hall.center() - c
+		var entry: Vector2 = c + to_hall.normalized() * (maxf(size.x, size.y) * 16.0 + 24.0)
+		var from: Vector2 = hall.approach_point(c, 24.0)
+		ok(PathGrid.has_path(from, entry), "%dx%d：从主基地走得过去" % [size.x, size.y])

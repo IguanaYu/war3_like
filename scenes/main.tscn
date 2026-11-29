@@ -13,8 +13,19 @@ script = ExtResource("2")
 show_solid = true
 
 [node name="Camera2D" type="Camera2D" parent="."]
-position = Vector2(320, 1100)
+position = Vector2(560, 1330)
 script = ExtResource("4")
 
 [node name="HeroCommand" type="Node" parent="."]
 script = ExtResource("3")
+
+[node name="Hud" type="CanvasLayer" parent="."]
+
+[node name="DebugLabel" type="Label" parent="Hud"]
+offset_left = 12.0
+offset_top = 8.0
+offset_right = 1100.0
+offset_bottom = 90.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 14

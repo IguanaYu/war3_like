@@ -1,19 +1,27 @@
 extends Node
 ## 世界注册表（autoload：World）。所有势力，以及它们拥有的单位、建筑、资源点都登记在这里，
-## 提供"谁和谁敌对""谁离谁最近"这类全局查询。生成 / 受伤 / 死亡的信号也从这里发出。
+## 提供"谁和谁敌对""谁离谁最近"这类全局查询，也是所有生成函数的入口。
+## 生成 / 训练完成 / 资源交付等信号从这里发出。
 ##
 ## 阵营：TEAM_ALLY = 友方（AI 队友 + 玩家英雄），TEAM_ENEMY = 敌方，TEAM_NEUTRAL = 野怪（见谁都打）。
 
 signal unit_spawned(unit: Node)
+signal unit_trained(building: Node, unit: Node)
 signal unit_damaged(unit: Node, amount: float, source: Node)
 signal unit_died(unit: Node, killer: Node)
 signal building_spawned(building: Node)
 signal building_completed(building: Node)
 signal building_damaged(building: Node, amount: float, source: Node)
 signal building_died(building: Node, killer: Node)
+signal resource_delivered(player: PlayerState, kind: String, amount: int)
 
 const UnitScript := preload("res://scripts/units/unit.gd")
+const WorkerScript := preload("res://scripts/units/worker.gd")
+const BuildingScript := preload("res://scripts/buildings/building.gd")
+const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
+const BUILDING_SCENE := preload("res://scenes/buildings/building.tscn")
+const RESOURCE_SCENE := preload("res://scenes/resources/resource_node.tscn")
 
 const TEAM_ALLY := 0
 const TEAM_ENEMY := 1
@@ -25,7 +33,9 @@ var buildings: Array = []          # 存活建筑（含建造中）
 var resource_nodes: Array = []     # 金矿和树
 var map_rect: Rect2 = Rect2(0, 0, 2560, 1920)
 var unit_root: Node2D              # 所有单位挂在这下面（开了 y 排序，下面的挡住上面的）
+var level_root: Node               # 这一关的 AI 节点等挂在下面，重开时整个释放
 var rng := RandomNumberGenerator.new()
+var _next_slot: int = 0            # 工人采集站位的轮转槽位
 
 
 func _ready() -> void:
@@ -35,11 +45,21 @@ func _ready() -> void:
 	unit_root.name = "UnitRoot"
 	unit_root.y_sort_enabled = true
 	add_child(unit_root)
+	level_root = Node.new()
+	level_root.name = "LevelRoot"
+	add_child(level_root)
 
 
 ## 清空整个世界。测试之间、重开关卡时调用。
 ## immediate = true 会立刻释放节点（只能在测试或关卡切换时用，不能在这些节点自己的回调里用）。
 func reset(immediate: bool = true) -> void:
+	# 先释放 AI 节点：它们手里还攥着建筑和单位的引用
+	for child in level_root.get_children().duplicate():
+		if is_instance_valid(child):
+			if immediate:
+				child.free()
+			else:
+				child.queue_free()
 	for list in [units, buildings, resource_nodes]:
 		for node in list:
 			if is_instance_valid(node):
@@ -51,13 +71,20 @@ func reset(immediate: bool = true) -> void:
 	buildings = []
 	resource_nodes = []
 	players = []
-	# 清掉残留的节点（尸体等）
+	_next_slot = 0
+	# 清掉残留的单位节点（尸体等）
 	for child in unit_root.get_children().duplicate():
 		if is_instance_valid(child):
 			if immediate:
 				child.free()
 			else:
 				child.queue_free()
+
+
+## 把一个属于"这一关"的节点（势力 AI 等）挂到世界下，重开时会被自动释放
+func add_level_node(node: Node) -> Node:
+	level_root.add_child(node)
+	return node
 
 
 func add_player(team: int, faction: String, start_gold: int = 0, start_lumber: int = 0) -> PlayerState:
@@ -92,16 +119,50 @@ func is_hostile(a: PlayerState, b: PlayerState) -> bool:
 # 生成
 # ---------------------------------------------------------------------------
 
-## 生成一个单位并登记。script_override 用来把基类换成工人 / 英雄脚本。
+## 生成一个单位并登记。
+## 工人会自动换成工人脚本（PR5 起英雄同理），所以一般不用传 script_override；
+## 只有要做"把普通单位换成别的脚本"这种特殊事情时才传。
 ## pos 被别的单位占着或落在障碍里时，会挪到最近的空位。
 func spawn_unit(stats_key: String, owner_player: PlayerState, pos: Vector2, script_override: GDScript = null) -> UnitScript:
 	var unit: UnitScript = UNIT_SCENE.instantiate()
-	if script_override != null:
-		unit.set_script(script_override)
+	var kind := DataRegistry.get_unit(stats_key).kind
+	var script: GDScript = script_override
+	if script == null and kind == "worker":
+		script = WorkerScript
+	if script != null:
+		unit.set_script(script)
 	unit.setup(stats_key, owner_player)
 	unit.global_position = find_free_spot(pos, unit.stats.radius)
 	unit_root.add_child(unit)
 	return unit
+
+
+## 生成一个工人
+func spawn_worker(stats_key: String, owner_player: PlayerState, pos: Vector2) -> WorkerScript:
+	return spawn_unit(stats_key, owner_player, pos, WorkerScript)
+
+
+## 生成一栋建筑。start_progress = 1 表示直接是建好的
+func spawn_building(stats_key: String, owner_player: PlayerState, cell_rect: Rect2i, start_progress: float = 0.0) -> BuildingScript:
+	var building: BuildingScript = BUILDING_SCENE.instantiate()
+	building.setup(stats_key, owner_player, cell_rect, start_progress)
+	level_root.add_child(building)
+	return building
+
+
+## 生成一个资源点。kind 用 ResourceScript.Kind，amount 是总量（岩石可省略）
+func spawn_resource(kind: int, cell_rect: Rect2i, amount: float = 0.0) -> ResourceScript:
+	var node: ResourceScript = RESOURCE_SCENE.instantiate()
+	node.setup(kind, cell_rect, amount)
+	level_root.add_child(node)
+	return node
+
+
+## 工人采集站位的轮转槽位：0, 1, 2, 3, 0, 1 ...
+func next_slot() -> int:
+	var s := _next_slot % 4
+	_next_slot += 1
+	return s
 
 
 ## 从 pos 出发由近到远找一个空位：不在障碍里，也不压着别的单位。
@@ -131,7 +192,7 @@ func _spot_is_clear(spot: Vector2, radius: float) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 登记（单位在 _ready 里登记，销毁时注销）
+# 登记（单位、建筑、资源点在 _ready 里登记，销毁时注销）
 # ---------------------------------------------------------------------------
 
 func register_unit(unit: Node) -> void:
@@ -177,6 +238,13 @@ func unregister_resource(node: Node) -> void:
 	resource_nodes.erase(node)
 
 
+## 升级研究完成后调用：让该势力所有已在场的单位重新取一遍升级加成
+func apply_upgrades(player: PlayerState) -> void:
+	for u in units:
+		if is_instance_valid(u) and not u.dead and u.player == player:
+			u.apply_upgrades()
+
+
 # ---------------------------------------------------------------------------
 # 查询
 # ---------------------------------------------------------------------------
@@ -215,3 +283,40 @@ func buildings_of(player: PlayerState, key: String = "") -> Array:
 		if is_instance_valid(b) and not b.dead and b.player == player and (key == "" or b.stats.key == key):
 			result.append(b)
 	return result
+
+
+## 离 pos 最近的某类资源（"gold" / "lumber"）。找不到或超出 max_dist 返回 null
+func find_resource(kind: String, pos: Vector2, max_dist: float = INF) -> Node:
+	var best: Node = null
+	var best_dist := max_dist
+	for node in resource_nodes:
+		if not is_instance_valid(node) or node.depleted or node.resource_kind() != kind:
+			continue
+		var d: float = pos.distance_to(node.center())
+		if d < best_dist:
+			best_dist = d
+			best = node
+	return best
+
+
+## 该势力所有生产建筑的队列里排着的单位一共占多少人口。
+## 判断"还能不能出兵"必须用这个，而不是单栋建筑自己的队列：
+## 两三个建筑各排一个兵，各自看都没超上限，一起出营就超了。
+func queued_food(player: PlayerState) -> int:
+	var total := 0
+	for b in buildings_of(player):
+		total += b.queued_food()
+	return total
+
+
+## 离 pos 最近的、已建成的资源交付点（主基地）。没有返回 null
+func nearest_depot(player: PlayerState, pos: Vector2) -> BuildingScript:
+	var best: BuildingScript = null
+	var best_dist := INF
+	for b in buildings_of(player):
+		if b.is_constructed and b.stats.is_depot:
+			var d: float = pos.distance_to(b.center())
+			if d < best_dist:
+				best_dist = d
+				best = b
+	return best

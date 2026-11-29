@@ -51,3 +51,13 @@ func frames(n: int) -> void:
 ## 等待 n 秒游戏时间
 func seconds(s: float) -> void:
 	await frames(int(ceil(s * 60.0)))
+
+
+## 等到 condition() 返回 true，或超过 max_frames 帧。返回是否等到了。
+## condition 里引用的节点可能已被释放，调用方要自己判断 is_instance_valid
+func wait_until(condition: Callable, max_frames: int) -> bool:
+	for i in max_frames:
+		if condition.call():
+			return true
+		await frames(1)
+	return condition.call()
