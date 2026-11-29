@@ -1,10 +1,15 @@
 extends Node
 ## 数据注册表（autoload：DataRegistry）。启动时把 data/ 下的 JSON 读成内存对象。
-## 改数值的流程：改 tools/import_wc3_data.py 里的名单（兵种 / 建筑数值）
-## 或 data/constants.json（规则参数），然后重跑导入脚本、重启游戏。
+## 改数值的流程：改 tools/import_wc3_data.py 里的名单（兵种 / 建筑数值），
+## 或 data/constants.json（规则参数）、data/heroes.json 和 data/skills.json（英雄与技能），
+## 然后重跑导入脚本（只有兵种建筑数值需要）、重启游戏。
 
-var units: Dictionary = {}        # key -> UnitStats
+var units: Dictionary = {}        # key -> UnitStats（含召唤物）
 var buildings: Dictionary = {}    # key -> BuildingStats
+var heroes: Dictionary = {}       # key -> HeroStats
+var skills: Dictionary = {}       # key -> SkillData
+var autocast: Dictionary = {}     # key -> 普通单位自动施法的参数
+var hero_rules: Dictionary = {}   # heroes.json 里的 rules
 var constants: Dictionary = {}
 var load_errors: PackedStringArray = PackedStringArray()
 
@@ -17,6 +22,8 @@ func _ready() -> void:
 func reload_all() -> void:
 	units.clear()
 	buildings.clear()
+	heroes.clear()
+	skills.clear()
 	load_errors = PackedStringArray()
 	constants = _read_json("constants.json")
 	DamageTable.load_table(_read_json("damage_table.json"))
@@ -25,6 +32,17 @@ func reload_all() -> void:
 		units[key] = UnitStats.from_dict(roster["units"][key])
 	for key in roster.get("buildings", {}):
 		buildings[key] = BuildingStats.from_dict(roster["buildings"][key])
+	var hero_doc := _read_json("heroes.json")
+	hero_rules = hero_doc.get("rules", {})
+	for key in hero_doc.get("heroes", {}):
+		heroes[key] = HeroStats.from_dict(hero_doc["heroes"][key])
+	var skill_doc := _read_json("skills.json")
+	for key in skill_doc.get("skills", {}):
+		skills[key] = SkillData.from_dict(skill_doc["skills"][key])
+	autocast = skill_doc.get("autocast", {})
+	# 召唤物（水元素等）当普通单位数据注册进 units，走同一套生成流程
+	for key in skill_doc.get("summons", {}):
+		units[key] = UnitStats.from_dict(skill_doc["summons"][key])
 
 
 func get_unit(key: String) -> UnitStats:
@@ -41,7 +59,14 @@ func get_building(key: String) -> BuildingStats:
 	return stats
 
 
-## 某势力的战斗单位 key（不含工人和英雄），按 key 排序
+func get_skill(key: String) -> SkillData:
+	var data: SkillData = skills.get(key)
+	if data == null:
+		push_error("DataRegistry: 未知的技能 key: %s" % key)
+	return data
+
+
+## 某势力的战斗单位 key（不含工人、英雄、召唤物），按 key 排序
 func fighter_keys(faction: String) -> Array:
 	var result: Array = []
 	for key in units:

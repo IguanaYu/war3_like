@@ -1,0 +1,109 @@
+extends Node
+## 普通单位的自动施法（挂在单位的 Autocast 子节点上，由 unit.gd 在单位生成时自动加）。
+## 单位数据的 abilities 里列了哪个技能，它就会自己找目标放：
+##   heal       牧师：给射程内血量比例最低的友军回血
+##   slow       女巫：减速射程内一个还没被减速的敌人
+##   bloodlust  萨满：给射程内一个还没有嗜血的战斗单位加嗜血
+## 每 SCAN_INTERVAL 秒找一次目标；法力不够就不放。参数在 data/skills.json 的 autocast 里。
+
+const SCAN_INTERVAL := 0.5
+
+var unit
+var _timer: float = SCAN_INTERVAL
+var _cooldowns: Dictionary = {}    # 技能 key -> 能再放的游戏时间
+
+
+func _ready() -> void:
+	unit = get_parent()
+	# 错开扫描时间，别所有法师同一帧找目标
+	_timer = World.rng.randf_range(0.0, SCAN_INTERVAL)
+
+
+func _physics_process(delta: float) -> void:
+	if unit.dead:
+		return
+	_timer -= delta
+	if _timer > 0.0:
+		return
+	_timer = SCAN_INTERVAL
+	for key in unit.stats.abilities:
+		var data = DataRegistry.autocast.get(key)
+		if data == null:
+			continue
+		if float(_cooldowns.get(key, 0.0)) > GameClock.now:
+			continue
+		if unit.mana < float(data.get("mana", 0)):
+			continue
+		var cast := false
+		match key:
+			"heal":
+				cast = _heal(data)
+			"slow":
+				cast = _slow(data)
+			"bloodlust":
+				cast = _bloodlust(data)
+		if cast:
+			unit.mana -= float(data.get("mana", 0))
+			_cooldowns[key] = GameClock.now + float(data.get("cooldown", 1.0))
+
+
+## 射程内、和本单位同阵营、还活着的单位
+func _allies_in_range(range_px: float) -> Array:
+	var result: Array = []
+	for u in UnitGrid.query(unit.global_position, range_px):
+		if u == unit or u.dead or u.player == null or u.player.team != unit.player.team:
+			continue
+		if u.global_position.distance_to(unit.global_position) <= range_px:
+			result.append(u)
+	return result
+
+
+## 射程内的敌人
+func _enemies_in_range(range_px: float) -> Array:
+	var result: Array = []
+	for u in UnitGrid.query(unit.global_position, range_px):
+		if u.dead or u.player == null or not World.is_hostile(unit.player, u.player):
+			continue
+		if u.global_position.distance_to(unit.global_position) <= range_px:
+			result.append(u)
+	return result
+
+
+func _heal(data) -> bool:
+	var range_px := float(data.get("range_px", 300.0))
+	var best = null
+	var best_ratio := float(data.get("hp_threshold", 0.85))
+	for u in _allies_in_range(range_px):
+		var ratio: float = u.hp / u.max_hp()
+		if ratio < best_ratio:
+			best_ratio = ratio
+			best = u
+	if best == null:
+		return false
+	best.heal(float(data.get("amount", 60.0)))
+	return true
+
+
+func _slow(data) -> bool:
+	var range_px := float(data.get("range_px", 450.0))
+	for u in _enemies_in_range(range_px):
+		if u.is_slowed():
+			continue
+		u.apply_slow(float(data.get("slow", 0.5)), float(data.get("duration", 20.0)))
+		return true
+	return false
+
+
+func _bloodlust(data) -> bool:
+	var range_px := float(data.get("range_px", 450.0))
+	var duration := float(data.get("duration", 20.0))
+	for u in _allies_in_range(range_px):
+		# 只给会打仗的加：战斗单位、英雄、召唤物。不给工人
+		if u.stats.kind == "worker":
+			continue
+		if u.has_timed_modifier("bloodlust", "attack_cooldown"):
+			continue
+		u.add_timed_modifier("bloodlust", "attack_cooldown", 0.0, 1.0 / float(data.get("attack_speed", 1.4)), duration)
+		u.add_timed_modifier("bloodlust", "move_speed", 0.0, float(data.get("move_speed", 1.25)), duration)
+		return true
+	return false

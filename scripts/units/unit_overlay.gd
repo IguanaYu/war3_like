@@ -43,9 +43,14 @@ func _draw() -> void:
 		var carry_color := Color("f2c230") if unit.get("carry_type") == "gold" else Color("8a5a2b")
 		draw_circle(Vector2(0.0, -unit.sprite_height() - 15.0), 4.0, carry_color)
 	# 血条：选中或受伤时显示
+	var top: float = -unit.sprite_height() - 9.0
 	if unit.hp < unit.max_hp() - 0.01 or unit.is_selected:
 		var ratio: float = clampf(unit.hp / unit.max_hp(), 0.0, 1.0)
-		var top: float = -unit.sprite_height() - 9.0
 		draw_rect(Rect2(-BAR_W * 0.5, top, BAR_W, BAR_H), Color(0, 0, 0, 0.75))
 		var fill := Color(0.2, 0.9, 0.25) if ratio > 0.35 else Color(0.95, 0.2, 0.15)
 		draw_rect(Rect2(-BAR_W * 0.5 + 1.0, top + 1.0, (BAR_W - 2.0) * ratio, BAR_H - 2.0), fill)
+	# 法力条：有法力的单位（英雄、法师）在血条下面再画一条蓝的
+	if unit.max_mana() > 0.0 and (unit.hp < unit.max_hp() - 0.01 or unit.is_selected):
+		var mana_ratio: float = clampf(unit.mana / unit.max_mana(), 0.0, 1.0)
+		draw_rect(Rect2(-BAR_W * 0.5, top + BAR_H, BAR_W, BAR_H - 1.0), Color(0, 0, 0, 0.75))
+		draw_rect(Rect2(-BAR_W * 0.5 + 1.0, top + BAR_H + 1.0, (BAR_W - 2.0) * mana_ratio, BAR_H - 3.0), Color(0.25, 0.55, 1.0))

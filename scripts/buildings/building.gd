@@ -92,10 +92,10 @@ func _physics_process(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 ## 受到伤害。amount 是对方掷出来的基础伤害，这里再乘克制倍率和护甲减免
-func take_damage(amount: float, source: Node, attack_type: String = "normal") -> void:
+func take_damage(amount: float, source: Node, attack_type: String = "normal", ignore_armor: bool = false) -> void:
 	if dead:
 		return
-	var dealt := DamageTable.compute(amount, attack_type, stats.armor, stats.armor_type)
+	var dealt := DamageTable.compute(amount, attack_type, 0.0 if ignore_armor else stats.armor, stats.armor_type)
 	hp -= dealt
 	World.building_damaged.emit(self, dealt, source)
 	overlay.queue_redraw()

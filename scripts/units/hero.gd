@@ -1,0 +1,442 @@
+extends "res://scripts/units/unit.gd"
+## 英雄：在单位的基础上多了经验、升级、技能、复活。玩家只控制这一个单位。
+##
+## 升级：附近的友军杀死敌人，英雄就拿到经验（在 world.gd 里发）。经验够了自动升级：
+##       血量上限、法力上限、护甲、攻击按成长涨，并得到 1 个技能点。
+## 技能：每个英雄 4 个技能，顺序对应 Q W E R。用技能点学，普通技能最多 3 级，
+##       大招要 6 级才能学。学会之后按对应的键施放。效果在 scripts/skills/skill_effects.gd。
+## 复活：死亡后等一会儿，在己方的祭坛（没有就在主基地）复活。不像普通单位那样消失。
+
+signal xp_gained(amount: float, total: float)
+signal skill_cast(index: int)
+signal respawned(hero: Node)
+
+const SkillRuntimeScript := preload("res://scripts/skills/skill_runtime.gd")
+const SkillEffectsScript := preload("res://scripts/skills/skill_effects.gd")
+const BuildingScript := preload("res://scripts/buildings/building.gd")
+
+const FOLLOW_DISTANCE := 200.0      # 召唤物离英雄超过这么远就跟上来
+
+var hero_stats: HeroStats
+var level: int = 1
+var xp: float = 0.0
+var skill_points: int = 0
+var strength: float = 0.0
+var agility: float = 0.0
+var intelligence: float = 0.0
+var skills: Array = []              # 四个 SkillRuntime，顺序对应 Q W E R
+var summons: Array = []             # 自己召唤出来、还活着的单位
+var respawn_seconds: float = 0.0    # 这次要等多久
+
+var _respawn_left: float = -1.0
+var _channels: Array = []           # 正在引导的技能（暴风雪的几波）
+var _summon_timer: float = 0.0
+var _spawn_pos := Vector2.ZERO
+
+
+# ---------------------------------------------------------------------------
+# 生命周期
+# ---------------------------------------------------------------------------
+
+## 生成之后、加入场景树之前调用。stats_key 要是 data/heroes.json 里有的英雄
+func setup(stats_key: String, owner_player: PlayerState) -> void:
+	super.setup(stats_key, owner_player)
+	if not DataRegistry.heroes.has(stats_key):
+		push_error("data/heroes.json 里没有英雄: %s" % stats_key)
+		return
+	hero_stats = DataRegistry.heroes[stats_key]
+	var rules: Dictionary = DataRegistry.hero_rules
+	strength = hero_stats.strength
+	agility = hero_stats.agility
+	intelligence = hero_stats.intelligence
+	skills = []
+	for key in hero_stats.skills:
+		skills.append(SkillRuntimeScript.new(DataRegistry.get_skill(key)))
+	skill_points = int(rules.get("start_skill_points", 1))
+	_refresh_bases()
+	hp = max_hp()
+	mana = max_mana()
+
+
+func _ready() -> void:
+	_spawn_pos = global_position
+	super._ready()
+
+
+## 死了以后不释放，每帧只做三件事：清掉引导中的技能、让召唤物跟着、数复活时间
+func _physics_process(delta: float) -> void:
+	if dead:
+		_channels.clear()
+		_tick_summons(delta)
+		if _respawn_left > 0.0:
+			_respawn_left -= delta
+			if _respawn_left <= 0.0:
+				_respawn()
+		return
+	super._physics_process(delta)
+
+
+func _tick_common(delta: float) -> void:
+	super._tick_common(delta)
+	for s in skills:
+		s.tick(delta)
+	_tick_channels()
+	_tick_aura(delta)
+	_tick_summons(delta)
+
+
+# ---------------------------------------------------------------------------
+# 经验与升级
+# ---------------------------------------------------------------------------
+
+## 到第 l 级需要的累计经验（表在 constants.json 的 hero.xp_table）
+func xp_for_level(l: int) -> float:
+	var table: Array = DataRegistry.const_value("hero.xp_table", [0])
+	return float(table[clampi(l - 1, 0, table.size() - 1)])
+
+
+func max_level() -> int:
+	return int(DataRegistry.const_value("hero.max_level", 10))
+
+
+## 离下一级还差多少经验；已经满级返回 0
+func xp_to_next_level() -> float:
+	if level >= max_level():
+		return 0.0
+	return maxf(0.0, xp_for_level(level + 1) - xp)
+
+
+func gain_xp(amount: float) -> void:
+	if dead or amount <= 0.0 or level >= max_level():
+		return
+	xp += amount
+	xp_gained.emit(amount, xp)
+	while level < max_level() and xp >= xp_for_level(level + 1):
+		_level_up()
+
+
+func _level_up() -> void:
+	var rules: Dictionary = DataRegistry.hero_rules
+	level += 1
+	skill_points += int(rules.get("points_per_level", 1))
+	strength += hero_stats.strength_growth
+	agility += hero_stats.agility_growth
+	intelligence += hero_stats.intelligence_growth
+	var hp_gain := hero_stats.strength_growth * float(rules.get("hp_per_str", 25))
+	_refresh_bases()
+	# 升级长出来的那部分血量直接回满
+	hp = minf(max_hp(), hp + hp_gain)
+	EventBus.hero_leveled_up.emit(self, level)
+
+
+## 按当前三围重算血量上限、法力上限、护甲、攻击。升级和生成时各调用一次
+func _refresh_bases() -> void:
+	var rules: Dictionary = DataRegistry.hero_rules
+	var hp_per_str := float(rules.get("hp_per_str", 25))
+	var mana_per_int := float(rules.get("mana_per_int", 15))
+	var armor_per_agi := float(rules.get("armor_per_agi", 0.3))
+	modifiers.set_base("max_hp", hero_stats.base_hp + strength * hp_per_str)
+	modifiers.set_base("max_mana", hero_stats.base_mana + intelligence * mana_per_int)
+	modifiers.set_base("armor", hero_stats.base_armor + (agility - hero_stats.agility) * armor_per_agi)
+	# 主属性每比 1 级时高 1 点，攻击 +1
+	var primary_now: float = _primary_value(strength, agility, intelligence)
+	var primary_base: float = _primary_value(hero_stats.strength, hero_stats.agility, hero_stats.intelligence)
+	var base_damage := (stats.damage_min + stats.damage_max) * 0.5
+	modifiers.set_base("attack_damage", base_damage + primary_now - primary_base)
+
+
+func _primary_value(s: float, a: float, i: float) -> float:
+	match hero_stats.primary:
+		"agi":
+			return a
+		"int":
+			return i
+		_:
+			return s
+
+
+# ---------------------------------------------------------------------------
+# 学技能
+# ---------------------------------------------------------------------------
+
+func skill_count() -> int:
+	return skills.size()
+
+
+func skill_level(index: int) -> int:
+	return skills[index].level if index >= 0 and index < skills.size() else 0
+
+
+func skill_data(index: int) -> SkillData:
+	return skills[index].data
+
+
+func skill_runtime(index: int) -> SkillRuntimeScript:
+	return skills[index]
+
+
+func _skill_index(key: String) -> int:
+	for i in skills.size():
+		if skills[i].data.key == key:
+			return i
+	return -1
+
+
+## 能不能学（或升级）这个技能
+func can_learn(index: int) -> bool:
+	if dead or skill_points <= 0 or index < 0 or index >= skills.size():
+		return false
+	var s: SkillRuntimeScript = skills[index]
+	if s.level >= s.data.level_count():
+		return false
+	return level >= s.data.min_hero_level(s.level + 1)
+
+
+## 不能学的原因，给界面显示用
+func cannot_learn_reason(index: int) -> String:
+	if index < 0 or index >= skills.size():
+		return "没有这个技能"
+	var s: SkillRuntimeScript = skills[index]
+	if s.level >= s.data.level_count():
+		return "已经满级"
+	if skill_points <= 0:
+		return "没有技能点"
+	if level < s.data.min_hero_level(s.level + 1):
+		return "%d 级才能学" % s.data.min_hero_level(s.level + 1)
+	return ""
+
+
+## 学一级。成功返回 true
+func learn_skill(index: int) -> bool:
+	if not can_learn(index):
+		return false
+	skill_points -= 1
+	skills[index].level_up()
+	return true
+
+
+# ---------------------------------------------------------------------------
+# 施放技能
+# ---------------------------------------------------------------------------
+
+## 目标合不合法（只看技能的类型要求）
+func _target_ok(data: SkillData, target_pos: Vector2, target) -> bool:
+	match data.target:
+		"enemy":
+			if target == null or not is_instance_valid(target) or target.dead or target is BuildingScript:
+				return false
+			if target.player == null or not World.is_hostile(player, target.player):
+				return false
+			return data.range_px <= 0.0 or global_position.distance_to(target.global_position) <= data.range_px
+		"ally":
+			if target == null or not is_instance_valid(target) or target.dead or target.player != player:
+				return false
+			return true
+		"point":
+			return data.range_px <= 0.0 or global_position.distance_to(target_pos) <= data.range_px
+		"none":
+			return true
+		_:
+			return false
+
+
+func can_cast(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -> bool:
+	if dead or index < 0 or index >= skills.size():
+		return false
+	var s: SkillRuntimeScript = skills[index]
+	if not s.is_ready() or mana < s.mana_cost():
+		return false
+	return _target_ok(s.data, target_pos, target)
+
+
+## 不能放的原因，给界面显示用
+func cannot_cast_reason(index: int) -> String:
+	if index < 0 or index >= skills.size():
+		return "没有这个技能"
+	var s: SkillRuntimeScript = skills[index]
+	if not s.is_learned():
+		return "还没学"
+	if s.cooldown_left > 0.0:
+		return "冷却中 %.0f 秒" % s.cooldown_left
+	if mana < s.mana_cost():
+		return "法力不够"
+	if s.data.target == "passive":
+		return "被动技能"
+	return ""
+
+
+## 施放。target_pos 是地面点，target 是选中的单位或建筑。成功返回 true（法力已扣，冷却已开始）
+func cast_skill(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -> bool:
+	if not can_cast(index, target_pos, target):
+		return false
+	var s: SkillRuntimeScript = skills[index]
+	mana -= s.mana_cost()
+	s.start_cooldown()
+	SkillEffectsScript.apply(self, s.data, s.level, target_pos, target)
+	skill_cast.emit(index)
+	return true
+
+
+## 冷却还剩几秒
+func cooldown_left(index: int) -> float:
+	return skills[index].cooldown_left if index >= 0 and index < skills.size() else 0.0
+
+
+## 开始引导一个技能：每 wave_interval 秒在 center 放一波，共 waves 波。
+## 英雄死了引导就中断（见 _physics_process）
+func start_channel(data: SkillData, skill_level_value: int, center: Vector2) -> void:
+	var p := data.params(skill_level_value)
+	_channels.append({
+		"data": data,
+		"level": skill_level_value,
+		"center": center,
+		"left": int(p.get("waves", 1)),
+		"next": GameClock.now,
+	})
+
+
+func channel_count() -> int:
+	return _channels.size()
+
+
+func _tick_channels() -> void:
+	var now := GameClock.now
+	for i in range(_channels.size() - 1, -1, -1):
+		var c: Dictionary = _channels[i]
+		if now < float(c["next"]):
+			continue
+		var data: SkillData = c["data"]
+		SkillEffectsScript.blizzard_wave(self, data, int(c["level"]), c["center"])
+		c["left"] = int(c["left"]) - 1
+		var p := data.params(int(c["level"]))
+		c["next"] = now + float(p.get("wave_interval", 0.25))
+		if int(c["left"]) <= 0:
+			_channels.remove_at(i)
+
+
+# ---------------------------------------------------------------------------
+# 被动技能
+# ---------------------------------------------------------------------------
+
+## 辉煌光环：周围的友军（包括英雄自己）回魔。每帧结算
+func _tick_aura(delta: float) -> void:
+	var index := _skill_index("brilliance_aura")
+	if index < 0 or skills[index].level == 0:
+		return
+	var data: SkillData = skills[index].data
+	var rate := float(skills[index].params().get("mana_regen", 0.0))
+	for u in UnitGrid.query(global_position, data.radius_px):
+		if u.dead or u.player == null or u.player.team != player.team:
+			continue
+		if u.global_position.distance_to(global_position) > data.radius_px:
+			continue
+		if u.max_mana() > 0.0 and u.mana < u.max_mana():
+			u.mana = minf(u.max_mana(), u.mana + rate * delta)
+
+
+## 重击：普通攻击命中时有一定几率额外伤害并眩晕。覆盖了单位的攻击流程
+func _perform_attack() -> void:
+	super._perform_attack()
+	var index := _skill_index("bash")
+	if index < 0 or skills[index].level == 0:
+		return
+	var target = attack_target
+	if not _target_valid(target) or target is BuildingScript:
+		return
+	var p: Dictionary = skills[index].params()
+	if World.rng.randf() >= float(p.get("chance", 0.0)):
+		return
+	target.take_damage(float(p.get("damage", 0.0)), self, "spell", true)
+	if is_instance_valid(target) and not target.dead:
+		target.apply_stun(float(p.get("stun", 1.0)))
+
+
+## 召唤物离得太远就叫回来。每 0.5 秒看一次
+func _tick_summons(delta: float) -> void:
+	_summon_timer -= delta
+	if _summon_timer > 0.0:
+		return
+	_summon_timer = 0.5
+	for i in range(summons.size() - 1, -1, -1):
+		var s = summons[i]
+		if not is_instance_valid(s) or s.dead:
+			summons.remove_at(i)
+			continue
+		if s.is_attacking() or dead:
+			continue
+		if s.global_position.distance_to(global_position) > FOLLOW_DISTANCE:
+			s.issue_move(global_position + Vector2.from_angle(TAU * float(i % 3) / 3.0) * 60.0)
+
+
+# ---------------------------------------------------------------------------
+# 死亡与复活
+# ---------------------------------------------------------------------------
+
+## 英雄死亡：不像普通单位那样留尸体然后释放，而是藏起来等复活
+func die(killer) -> void:
+	if dead:
+		return
+	_channels.clear()
+	_mark_dead(killer)
+	visible = false
+	var rules: Dictionary = DataRegistry.hero_rules
+	respawn_seconds = float(rules.get("respawn_base_seconds", 15)) \
+		+ float(rules.get("respawn_seconds_per_level", 2)) * float(level)
+	_respawn_left = respawn_seconds
+	EventBus.alert.emit("%s 倒下了，%.0f 秒后复活" % [stats.name_cn, respawn_seconds], global_position)
+
+
+## 还要等多久复活；活着返回 0
+func respawn_time_left() -> float:
+	return _respawn_left if dead else 0.0
+
+
+func _respawn() -> void:
+	dead = false
+	state = State.IDLE
+	_drop_target()
+	_stun_until = -1.0
+	_slow_until = -1.0
+	for m in _timed_modifiers:
+		modifiers.remove_modifier(m["source"], m["stat"])
+	_timed_modifiers.clear()
+	hp = max_hp()
+	mana = max_mana() * 0.5
+	visible = true
+	overlay.visible = true
+	body_sprite.modulate = Color.WHITE
+	collision.set_deferred("disabled", false)
+	teleport_to(World.find_free_spot(_respawn_point(), stats.radius))
+	_respawn_left = -1.0
+	World.register_unit(self)
+	respawned.emit(self)
+	EventBus.alert.emit("%s 复活了" % stats.name_cn, global_position)
+
+
+## 在哪复活：己方的祭坛，没有就主基地，再没有就出生点
+func _respawn_point() -> Vector2:
+	var hall = null
+	for b in World.buildings_of(player):
+		if not b.is_constructed:
+			continue
+		if b.stats.is_altar:
+			return b.approach_point(global_position, 30.0)
+		if hall == null and b.stats.is_main_hall:
+			hall = b
+	return hall.approach_point(global_position, 30.0) if hall != null else _spawn_pos
+
+
+# ---------------------------------------------------------------------------
+# 给界面用的文字
+# ---------------------------------------------------------------------------
+
+## 一个技能的简短状态，例如 "暴风雪 Lv2" / "水元素 未学" / "风暴之锤 冷却 3s"
+func skill_text(index: int) -> String:
+	if index < 0 or index >= skills.size():
+		return ""
+	var s: SkillRuntimeScript = skills[index]
+	if not s.is_learned():
+		return "%s 未学" % s.data.name_cn
+	if s.cooldown_left > 0.0:
+		return "%s Lv%d 冷却 %.0fs" % [s.data.name_cn, s.level, s.cooldown_left]
+	return "%s Lv%d" % [s.data.name_cn, s.level]

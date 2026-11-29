@@ -1,0 +1,166 @@
+{
+ "_note": "英雄技能、单位的自动施法、召唤物。数值取自 War3，一部分做了简化（见各项的 _desc）。PR10 校准。",
+ "_source": "E:/godot/rts/godot_rts_start/docs/reference/units/warcraft/wc3.md",
+ "skills": {
+  "blizzard": {
+   "key": "blizzard",
+   "name_cn": "暴风雪",
+   "target": "point",
+   "range_px": 700,
+   "radius_px": 110,
+   "_desc": "指定一片区域，1 秒内落下 4 波冰雨，每波对范围内的敌人造成法术伤害",
+   "levels": [
+    {"mana": 75, "cooldown": 6, "waves": 4, "wave_damage": 40, "wave_interval": 0.25},
+    {"mana": 100, "cooldown": 6, "waves": 4, "wave_damage": 60, "wave_interval": 0.25},
+    {"mana": 125, "cooldown": 6, "waves": 4, "wave_damage": 80, "wave_interval": 0.25}
+   ]
+  },
+  "water_elemental": {
+   "key": "water_elemental",
+   "name_cn": "召唤水元素",
+   "target": "none",
+   "summon": "hu_water_elemental",
+   "_desc": "在身边召唤水元素替你打，60 秒后消失。水元素不占人口、不算部队、被杀不给经验",
+   "levels": [
+    {"mana": 125, "cooldown": 30, "count": 1, "duration": 60, "summon_level": 1},
+    {"mana": 125, "cooldown": 30, "count": 2, "duration": 60, "summon_level": 2},
+    {"mana": 125, "cooldown": 30, "count": 3, "duration": 60, "summon_level": 3}
+   ]
+  },
+  "brilliance_aura": {
+   "key": "brilliance_aura",
+   "name_cn": "辉煌光环",
+   "target": "passive",
+   "radius_px": 420,
+   "_desc": "被动：周围的友军持续回魔",
+   "levels": [
+    {"mana_regen": 0.75},
+    {"mana_regen": 1.5},
+    {"mana_regen": 2.25}
+   ]
+  },
+  "mass_teleport": {
+   "key": "mass_teleport",
+   "name_cn": "群体传送",
+   "target": "ally",
+   "ultimate": true,
+   "radius_px": 250,
+   "_desc": "终极技能：把英雄和身边的友军瞬间传送到一个己方单位或建筑旁",
+   "levels": [
+    {"mana": 100, "cooldown": 15},
+    {"mana": 100, "cooldown": 15},
+    {"mana": 100, "cooldown": 15}
+   ]
+  },
+  "storm_bolt": {
+   "key": "storm_bolt",
+   "name_cn": "风暴之锤",
+   "target": "enemy",
+   "range_px": 500,
+   "_desc": "掷出一锤，对单个敌人造成法术伤害并眩晕",
+   "levels": [
+    {"mana": 75, "cooldown": 8, "damage": 100, "stun": 2},
+    {"mana": 75, "cooldown": 8, "damage": 200, "stun": 3},
+    {"mana": 75, "cooldown": 8, "damage": 300, "stun": 4}
+   ]
+  },
+  "thunder_clap": {
+   "key": "thunder_clap",
+   "name_cn": "雷霆一击",
+   "target": "none",
+   "radius_px": 220,
+   "_desc": "以自己为中心震击，范围内的敌人受法术伤害并被减速",
+   "levels": [
+    {"mana": 80, "cooldown": 6, "damage": 60, "slow": 0.5, "slow_seconds": 4},
+    {"mana": 80, "cooldown": 6, "damage": 100, "slow": 0.5, "slow_seconds": 5},
+    {"mana": 80, "cooldown": 6, "damage": 140, "slow": 0.5, "slow_seconds": 6}
+   ]
+  },
+  "bash": {
+   "key": "bash",
+   "name_cn": "重击",
+   "target": "passive",
+   "_desc": "被动：攻击时有一定几率额外造成伤害并眩晕 1 秒",
+   "levels": [
+    {"chance": 0.25, "damage": 25, "stun": 1},
+    {"chance": 0.25, "damage": 50, "stun": 1},
+    {"chance": 0.25, "damage": 75, "stun": 1}
+   ]
+  },
+  "avatar": {
+   "key": "avatar",
+   "name_cn": "天神下凡",
+   "target": "none",
+   "ultimate": true,
+   "_desc": "终极技能：变大变强，持续 60 秒",
+   "levels": [
+    {"mana": 150, "cooldown": 180, "hp": 500, "armor": 5, "damage": 40, "duration": 60},
+    {"mana": 150, "cooldown": 180, "hp": 500, "armor": 7, "damage": 50, "duration": 60},
+    {"mana": 150, "cooldown": 180, "hp": 500, "armor": 10, "damage": 60, "duration": 60}
+   ]
+  }
+ },
+ "autocast": {
+  "_note": "普通单位的自动施法。单位数据的 abilities 里列了哪个 key，它就会自动用哪个",
+  "heal": {
+   "key": "heal",
+   "name_cn": "治疗",
+   "mana": 20,
+   "cooldown": 1.0,
+   "range_px": 300,
+   "amount": 60,
+   "hp_threshold": 0.85,
+   "_desc": " War3 里是持续回血，这里简化成一次性回 60 血"
+  },
+  "slow": {
+   "key": "slow",
+   "name_cn": "减速",
+   "mana": 50,
+   "cooldown": 2.0,
+   "range_px": 450,
+   "slow": 0.5,
+   "duration": 20,
+   "_desc": "让 450 像素内的一个敌人移速减半，持续 20 秒。War3 里是 60 秒"
+  },
+  "bloodlust": {
+   "key": "bloodlust",
+   "name_cn": "嗜血",
+   "mana": 40,
+   "cooldown": 2.0,
+   "range_px": 450,
+   "attack_speed": 1.4,
+   "move_speed": 1.25,
+   "duration": 20,
+   "_desc": "让 450 像素内的一个友军攻速 +40%、移速 +25%，持续 20 秒"
+  }
+ },
+ "summons": {
+  "hu_water_elemental": {
+   "key": "hu_water_elemental",
+   "name_cn": "水元素",
+   "kind": "summon",
+   "faction": "human",
+   "hp": 400,
+   "mana": 0,
+   "mana_regen": 0,
+   "armor": 0,
+   "armor_type": "medium",
+   "damage_min": 15,
+   "damage_max": 20,
+   "attack_type": "pierce",
+   "attack_cooldown": 1.5,
+   "attack_range_px": 230,
+   "move_speed_px": 176,
+   "radius": 12,
+   "gold": 0,
+   "lumber": 0,
+   "food": 0,
+   "build_time": 0,
+   "requires_tier": 1,
+   "requires_buildings": [],
+   "abilities": [],
+   "sprite": "",
+   "sprite_scale": 0.12
+  }
+ }
+}

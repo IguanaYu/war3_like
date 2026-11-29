@@ -1,0 +1,109 @@
+extends RefCounted
+## 技能效果的实现。每个主动技能一个分支；hero.gd 在施放时按技能 key 调过来。
+## 被动技能（辉煌光环、重击）不在这里，直接写在 hero.gd 的每帧逻辑和攻击流程里。
+##
+## 约定：法术伤害一律调 take_damage(伤害, 来源, "spell", true)——
+## 吃"法术对护甲类型"的克制倍率（对英雄是 70%），但不吃护甲值的减免。
+
+const BuildingScript := preload("res://scripts/buildings/building.gd")
+
+## 施放一个技能。target_pos 是地面点，target 是选中的单位或建筑，用哪个看 data.target
+static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target) -> void:
+	var p := data.params(level)
+	match data.key:
+		"blizzard":
+			hero.start_channel(data, level, target_pos)
+		"water_elemental":
+			_summon(hero, data, p)
+		"storm_bolt":
+			_storm_bolt(hero, p, target)
+		"thunder_clap":
+			_thunder_clap(hero, data, p)
+		"avatar":
+			_avatar(hero, p)
+		"mass_teleport":
+			_mass_teleport(hero, data, target)
+		_:
+			push_error("技能 %s 没有实现效果" % data.key)
+
+
+## 暴风雪的一波：以 center 为中心的圆里的敌人各受一次法术伤害。由英雄的引导逻辑每波调一次
+static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2) -> void:
+	var p := data.params(level)
+	var damage := float(p.get("wave_damage", 0.0))
+	for u in UnitGrid.query(center, data.radius_px):
+		if not _is_enemy_of(hero, u):
+			continue
+		if u.global_position.distance_to(center) > data.radius_px:
+			continue
+		u.take_damage(damage, hero, "spell", true)
+
+
+static func _summon(hero, data: SkillData, p: Dictionary) -> void:
+	var count := maxi(1, int(p.get("count", 1)))
+	var summon_level := int(p.get("summon_level", 1))
+	# 技能等级越高，召唤物越强
+	var hp_scale := 1.0 + 0.35 * float(summon_level - 1)
+	var damage_scale := 1.0 + 0.4 * float(summon_level - 1)
+	for i in count:
+		var pos: Vector2 = hero.global_position + Vector2.from_angle(TAU * float(i) / float(count) + 0.5) * 80.0
+		var unit = World.spawn_unit(data.summon_key, hero.player, pos)
+		unit.modifiers.set_base("max_hp", float(unit.stats.hp) * hp_scale)
+		unit.hp = unit.max_hp()
+		unit.modifiers.set_base("attack_damage", (unit.stats.damage_min + unit.stats.damage_max) * 0.5 * damage_scale)
+		unit.apply_timed_life(float(p.get("duration", 60.0)))
+		hero.summons.append(unit)
+
+
+static func _storm_bolt(hero, p: Dictionary, target) -> void:
+	if target == null or not is_instance_valid(target) or target.dead:
+		return
+	target.take_damage(float(p.get("damage", 0.0)), hero, "spell", true)
+	# 目标可能被这一锤打死了
+	if is_instance_valid(target) and not target.dead:
+		target.apply_stun(float(p.get("stun", 0.0)))
+
+
+static func _thunder_clap(hero, data: SkillData, p: Dictionary) -> void:
+	var center: Vector2 = hero.global_position
+	for u in UnitGrid.query(center, data.radius_px):
+		if not _is_enemy_of(hero, u):
+			continue
+		if u.global_position.distance_to(center) > data.radius_px:
+			continue
+		u.take_damage(float(p.get("damage", 0.0)), hero, "spell", true)
+		if is_instance_valid(u) and not u.dead:
+			u.apply_slow(float(p.get("slow", 0.5)), float(p.get("slow_seconds", 4.0)))
+
+
+static func _avatar(hero, p: Dictionary) -> void:
+	var duration := float(p.get("duration", 60.0))
+	hero.add_timed_modifier("avatar", "max_hp", float(p.get("hp", 0.0)), 1.0, duration)
+	hero.add_timed_modifier("avatar", "armor", float(p.get("armor", 0.0)), 1.0, duration)
+	hero.add_timed_modifier("avatar", "attack_damage", float(p.get("damage", 0.0)), 1.0, duration)
+	hero.heal(float(p.get("hp", 0.0)))
+
+
+static func _mass_teleport(hero, data: SkillData, target) -> void:
+	if target == null or not is_instance_valid(target) or target.dead:
+		return
+	var dest: Vector2 = target.center() if target is BuildingScript else target.global_position
+	var movers: Array = [hero]
+	for u in UnitGrid.query(hero.global_position, data.radius_px):
+		if not _is_ally_of(hero, u):
+			continue
+		if u.global_position.distance_to(hero.global_position) <= data.radius_px:
+			movers.append(u)
+	for i in movers.size():
+		var offset := Vector2.from_angle(TAU * float(i) / float(movers.size())) * 70.0
+		movers[i].teleport_to(World.find_free_spot(dest + offset, movers[i].stats.radius))
+
+
+static func _is_enemy_of(hero, u) -> bool:
+	return u != null and is_instance_valid(u) and not u.dead and u.player != null \
+		and World.is_hostile(hero.player, u.player)
+
+
+static func _is_ally_of(hero, u) -> bool:
+	return u != null and is_instance_valid(u) and not u.dead and u.player != null \
+		and u.player.team == hero.player.team

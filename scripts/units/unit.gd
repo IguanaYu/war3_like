@@ -37,6 +37,7 @@ const MAX_RETRIES := 4
 const RETRY_DELAY := 1.0
 
 const ProjectileScript := preload("res://scripts/units/projectile.gd")
+const AutocastScript := preload("res://scripts/units/autocast.gd")
 
 @onready var body_sprite: Sprite2D = $Body
 @onready var collision: CollisionShape2D = $CollisionShape2D
@@ -92,6 +93,9 @@ var _slow_until: float = -1.0       # 减速到什么时候
 var _slow_value: float = 1.0        # 当前减速的倍率
 var _slow_mult: float = 1.0
 var _attack_flash_time: float = 0.0
+# 限时效果（PR5）：到点自动消失的属性加成、召唤物的存活时间
+var _timed_modifiers: Array = []    # 每项 {"source": 来源, "stat": 属性, "until": 到期时间}
+var timed_life_until: float = -1.0  # > 0 表示活到这个游戏时间为止（召唤物用）
 
 
 # ---------------------------------------------------------------------------
@@ -108,6 +112,8 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 		"armor": stats.armor,
 		"attack_damage": (stats.damage_min + stats.damage_max) * 0.5,
 		"attack_cooldown": stats.attack_cooldown,
+		"max_mana": float(stats.mana),
+		"mana_regen": stats.mana_regen,
 	})
 	hp = float(stats.hp)
 	mana = float(stats.mana)
@@ -136,6 +142,11 @@ func _ready() -> void:
 	collision.shape = shape
 	_apply_sprite()
 	apply_upgrades()
+	# 数据的 abilities 里列了自动施法的技能（牧师治疗、女巫减速、萨满嗜血），挂一个自动施法组件
+	if not stats.abilities.is_empty():
+		var autocast: Node = AutocastScript.new()
+		autocast.name = "Autocast"
+		add_child(autocast)
 	World.register_unit(self)
 
 
@@ -168,8 +179,9 @@ func _tick_common(delta: float) -> void:
 		if _attack_flash_time <= 0.0:
 			body_sprite.modulate = Color.WHITE
 	_slow_mult = _slow_value if GameClock.now < _slow_until else 1.0
-	if stats.mana > 0 and mana < stats.mana:
-		mana = minf(stats.mana, mana + stats.mana_regen * delta)
+	if max_mana() > 0.0 and mana < max_mana():
+		mana = minf(max_mana(), mana + modifiers.get_value("mana_regen") * delta)
+	_tick_timed_effects()
 
 
 ## 按状态推进。工人覆盖了它来接管行为；英雄（PR5）在 super 之前处理技能
@@ -618,11 +630,12 @@ func _perform_attack() -> void:
 		target.take_damage(dmg, self, stats.attack_type)
 
 
-## 受到伤害。amount 是对方掷出来的基础伤害，这里再乘克制倍率和护甲减免
-func take_damage(amount: float, source: Node, attack_type: String = "normal") -> void:
+## 受到伤害。amount 是对方掷出来的基础伤害，这里再乘克制倍率和护甲减免。
+## ignore_armor = true 时不算护甲值（法术伤害：只吃"法术对护甲类型"的克制倍率）
+func take_damage(amount: float, source: Node, attack_type: String = "normal", ignore_armor: bool = false) -> void:
 	if dead:
 		return
-	var dealt := DamageTable.compute(amount, attack_type, get_armor(), stats.armor_type)
+	var dealt := DamageTable.compute(amount, attack_type, 0.0 if ignore_armor else get_armor(), stats.armor_type)
 	hp -= dealt
 	World.unit_damaged.emit(self, dealt, source)
 	overlay.queue_redraw()
@@ -639,6 +652,13 @@ func heal(amount: float) -> void:
 func die(killer: Node) -> void:
 	if dead:
 		return
+	_mark_dead(killer)
+	_play_death()
+
+
+## 死亡的公共部分：标记、清状态、注销、发信号。普通单位和英雄都用，
+## 区别只在之后：普通单位留一具尸体然后释放，英雄等一会儿复活
+func _mark_dead(killer: Node) -> void:
 	dead = true
 	state = State.DEAD
 	_drop_target()
@@ -650,7 +670,10 @@ func die(killer: Node) -> void:
 	World.unregister_unit(self)
 	died.emit(self)
 	World.unit_died.emit(self, killer)
-	# 尸体留一小会儿再淡出（PR9 换成死亡动画）
+
+
+## 尸体留一小会儿再淡出，然后释放节点（PR9 换成死亡动画）
+func _play_death() -> void:
 	set_physics_process(false)
 	overlay.visible = false
 	body_sprite.modulate = Color(0.7, 0.45, 0.45, 0.85)
@@ -663,6 +686,76 @@ func die(killer: Node) -> void:
 ## 死亡时的钩子，子类覆盖（工人用它把自己从工地名单里去掉）
 func _on_death() -> void:
 	pass
+
+
+# ---------------------------------------------------------------------------
+# 限时效果（PR5）：嗜血、天神下凡这类到点消失的加成；召唤物的存活时间
+# ---------------------------------------------------------------------------
+
+## 加一个到点自动消失的属性修正。同一个来源、同一个属性再次施加 = 刷新时间（不叠加）
+func add_timed_modifier(source: String, stat: String, flat: float, mult: float, seconds: float) -> void:
+	modifiers.add_modifier(source, stat, flat, mult)
+	for m in _timed_modifiers:
+		if m["source"] == source and m["stat"] == stat:
+			m["until"] = GameClock.now + seconds
+			return
+	_timed_modifiers.append({"source": source, "stat": stat, "until": GameClock.now + seconds})
+
+
+## 是不是正被某个来源的限时加成影响着
+func has_timed_modifier(source: String, stat: String) -> bool:
+	return modifiers.has_modifier(source, stat) and _find_timed(source, stat) != null
+
+
+func _find_timed(source: String, stat: String):
+	for m in _timed_modifiers:
+		if m["source"] == source and m["stat"] == stat:
+			return m
+	return null
+
+
+## 到期的限时加成撤掉；召唤物到点消失
+func _tick_timed_effects() -> void:
+	var now := GameClock.now
+	for i in range(_timed_modifiers.size() - 1, -1, -1):
+		var m: Dictionary = _timed_modifiers[i]
+		if now >= float(m["until"]):
+			modifiers.remove_modifier(m["source"], m["stat"])
+			_timed_modifiers.remove_at(i)
+	# 加成到期后血量上限可能降了（天神下凡结束），当前血量不能超过上限
+	hp = minf(hp, max_hp())
+	if hp <= 0.0:
+		die(null)
+	if timed_life_until > 0.0 and now >= timed_life_until:
+		timed_life_until = -1.0
+		die(null)
+
+
+## 召唤物：活 seconds 秒
+func apply_timed_life(seconds: float) -> void:
+	timed_life_until = GameClock.now + seconds
+
+
+## 瞬间移动到 pos（群体传送用）。走路的进度全部作废，到了之后重新站岗
+func teleport_to(pos: Vector2) -> void:
+	move_path = PackedVector2Array()
+	move_dest = pos
+	path_goal = pos
+	guard_pos = pos
+	_stuck_time = 0.0
+	_wait_timer = 0.0
+	_retries = 0
+	_probe_history = [pos]
+	velocity = Vector2.ZERO
+	global_position = pos
+
+
+func is_slowed() -> bool:
+	return GameClock.now < _slow_until
+
+
+func max_mana() -> float:
+	return modifiers.get_value("max_mana")
 
 
 ## 眩晕 duration 秒：不能移动、不能攻击。命令和路径都保留，醒过来接着执行

@@ -17,6 +17,7 @@ signal resource_delivered(player: PlayerState, kind: String, amount: int)
 
 const UnitScript := preload("res://scripts/units/unit.gd")
 const WorkerScript := preload("res://scripts/units/worker.gd")
+const HeroScript := preload("res://scripts/units/hero.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
 const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
@@ -48,6 +49,8 @@ func _ready() -> void:
 	level_root = Node.new()
 	level_root.name = "LevelRoot"
 	add_child(level_root)
+	# 有单位死亡时给英雄发经验（PR5）
+	unit_died.connect(_award_hero_xp)
 
 
 ## 清空整个世界。测试之间、重开关卡时调用。
@@ -120,7 +123,7 @@ func is_hostile(a: PlayerState, b: PlayerState) -> bool:
 # ---------------------------------------------------------------------------
 
 ## 生成一个单位并登记。
-## 工人会自动换成工人脚本（PR5 起英雄同理），所以一般不用传 script_override；
+## 工人和英雄会按数据的 kind 自动换成各自的脚本，所以一般不用传 script_override；
 ## 只有要做"把普通单位换成别的脚本"这种特殊事情时才传。
 ## pos 被别的单位占着或落在障碍里时，会挪到最近的空位。
 func spawn_unit(stats_key: String, owner_player: PlayerState, pos: Vector2, script_override: GDScript = null) -> UnitScript:
@@ -129,6 +132,8 @@ func spawn_unit(stats_key: String, owner_player: PlayerState, pos: Vector2, scri
 	var script: GDScript = script_override
 	if script == null and kind == "worker":
 		script = WorkerScript
+	if script == null and kind == "hero":
+		script = HeroScript
 	if script != null:
 		unit.set_script(script)
 	unit.setup(stats_key, owner_player)
@@ -236,6 +241,39 @@ func register_resource(node: Node) -> void:
 
 func unregister_resource(node: Node) -> void:
 	resource_nodes.erase(node)
+
+
+## 有单位死亡时，把经验发给击杀方阵营里、离死亡地点不远的英雄（PR5）。
+## 击杀者可能是单位、建筑（防御塔），也可能是 null（召唤物到期消失）。
+## 经验只看"谁杀的"和"英雄离得多近"：英雄不用自己动手，队友在旁边杀人也算
+func _award_hero_xp(victim: Node, killer: Node) -> void:
+	if not is_instance_valid(victim) or victim.stats == null:
+		return
+	# 召唤物被杀不给经验
+	if victim.stats.kind == "summon":
+		return
+	if killer == null or not is_instance_valid(killer) or killer.player == null:
+		return
+	var bounty := xp_bounty(victim)
+	if bounty <= 0.0:
+		return
+	var range_px := float(DataRegistry.const_value("hero.xp_range_px", 420.0))
+	for u in units:
+		if u.stats.kind != "hero" or u.player.team != killer.player.team:
+			continue
+		if u.global_position.distance_to(victim.global_position) <= range_px:
+			u.gain_xp(bounty)
+
+
+## 杀掉这个单位能得多少经验：按单位的等级查表；英雄另算。表在 constants.json 的 hero 里
+func xp_bounty(victim) -> float:
+	if victim.stats.kind == "hero":
+		return float(DataRegistry.const_value("hero.hero_kill_base", 100)) \
+			+ float(DataRegistry.const_value("hero.hero_kill_per_level", 40)) * float(victim.level)
+	var table: Array = DataRegistry.const_value("hero.xp_bounty_by_level", [])
+	if table.is_empty():
+		return 0.0
+	return float(table[clampi(victim.stats.level, 0, table.size() - 1)])
 
 
 ## 升级研究完成后调用：让该势力所有已在场的单位重新取一遍升级加成
@@ -375,6 +413,26 @@ func pick_hostile_at(pos: Vector2, radius: float, player: PlayerState) -> Node:
 		return best
 	for b in buildings:
 		if is_instance_valid(b) and not b.dead and b.player != null and is_hostile(player, b.player) and b.rect().has_point(pos):
+			return b
+	return null
+
+
+## 鼠标点选用：pos 附近 radius 像素内离得最近的己方单位；没有的话看点在不在某栋己方建筑里。
+## 技能选"友方"目标时用（群体传送）
+func pick_ally_at(pos: Vector2, radius: float, player: PlayerState) -> Node:
+	var best: Node = null
+	var best_dist := INF
+	for u in UnitGrid.query(pos, radius + 24.0):
+		if u.dead or u.player != player:
+			continue
+		var d: float = u.global_position.distance_to(pos)
+		if d <= radius + u.stats.radius and d < best_dist:
+			best_dist = d
+			best = u
+	if best != null:
+		return best
+	for b in buildings:
+		if is_instance_valid(b) and not b.dead and b.player == player and b.rect().has_point(pos):
 			return b
 	return null
 

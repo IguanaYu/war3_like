@@ -175,6 +175,7 @@ def build_unit(key, entity, override):
         "name_cn": entity.get("cn", key),
         "kind": override["kind"],
         "faction": "human" if key.startswith("hu_") else "orc",
+        "level": first_int(entity.get("level")),   # War3 的单位等级，决定杀它得多少经验（PR5）
         "hp": first_int(entity.get("hp")),
         "mana": first_int(entity.get("mana")),
         "mana_regen": MANA_REGEN_HERO if override["kind"] == "hero" else MANA_REGEN_UNIT,

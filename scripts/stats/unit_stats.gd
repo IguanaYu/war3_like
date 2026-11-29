@@ -6,8 +6,9 @@ extends Resource
 
 @export var key: String = ""
 @export var name_cn: String = ""
-@export var kind: String = "unit"            # unit / worker / hero
+@export var kind: String = "unit"            # unit / worker / hero / summon（召唤物，PR5 起）
 @export var faction: String = "human"        # human / orc / neutral
+@export var level: int = 1                  # War3 里的单位等级，决定杀它得多少经验（农民 1、步兵 2、兽人步兵 3…）
 @export var hp: int = 100
 @export var mana: int = 0
 @export var mana_regen: float = 0.0          # 每秒回魔
@@ -39,6 +40,7 @@ static func from_dict(d: Dictionary) -> UnitStats:
 	s.name_cn = String(d.get("name_cn", s.key))
 	s.kind = String(d.get("kind", "unit"))
 	s.faction = String(d.get("faction", "human"))
+	s.level = int(d.get("level", 1))
 	s.hp = int(d.get("hp", 100))
 	s.mana = int(d.get("mana", 0))
 	s.mana_regen = float(d.get("mana_regen", 0.0))

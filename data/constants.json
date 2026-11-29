@@ -28,6 +28,15 @@
    ]
   }
  },
+ "hero": {
+  "_note": "英雄的经验和复活。xp_table 是到每一级需要的累计经验（War3 的表）；xp_bounty_by_level 按单位等级查杀它得多少经验",
+  "max_level": 10,
+  "xp_table": [0, 200, 500, 900, 1400, 2000, 2900, 3800, 4800, 5400],
+  "xp_range_px": 420,
+  "xp_bounty_by_level": [0, 30, 50, 80, 120, 170, 230, 300, 400, 520, 650],
+  "hero_kill_base": 100,
+  "hero_kill_per_level": 40
+ },
  "unit": {
   "acquire_range_px": 240,
   "guard_leash_px": 320,
