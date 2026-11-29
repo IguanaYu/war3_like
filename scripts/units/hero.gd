@@ -15,6 +15,7 @@ const SkillRuntimeScript := preload("res://scripts/skills/skill_runtime.gd")
 const SkillEffectsScript := preload("res://scripts/skills/skill_effects.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
+const UnitScript := preload("res://scripts/units/unit.gd")
 
 const FOLLOW_DISTANCE := 200.0      # 召唤物离英雄超过这么远就跟上来
 const MIN_RESPAWN_SECONDS := 3.0    # 复活时间最短这么多（天赋减不到比它更短）
@@ -32,7 +33,7 @@ var respawn_seconds: float = 0.0    # 这次要等多久
 var respawn_bonus_seconds: float = 0.0   # 局外天赋对复活时间的修正（负数 = 更快），main.gd 开局设置
 
 var _respawn_left: float = -1.0
-var _channels: Array = []           # 正在引导的技能（暴风雪的几波）
+var _channel: Dictionary = {}       # 正在引导的技能（暴风雪的几波）
 var _summon_timer: float = 0.0
 var _spawn_pos := Vector2.ZERO
 
@@ -66,10 +67,9 @@ func _ready() -> void:
 	super._ready()
 
 
-## 死了以后不释放，每帧只做三件事：清掉引导中的技能、让召唤物跟着、数复活时间
+## 死了以后不释放，每帧只更新召唤物和复活时间
 func _physics_process(delta: float) -> void:
 	if dead:
-		_channels.clear()
 		_tick_summons(delta)
 		if _respawn_left > 0.0:
 			_respawn_left -= delta
@@ -83,9 +83,55 @@ func _tick_common(delta: float) -> void:
 	super._tick_common(delta)
 	for s in skills:
 		s.tick(delta)
-	_tick_channels()
+	_tick_channel()
 	_tick_aura(delta)
 	_tick_summons(delta)
+
+
+func _tick_state(delta: float) -> void:
+	if _channel.is_empty():
+		super._tick_state(delta)
+
+
+# ---------------------------------------------------------------------------
+# 指令与引导
+# ---------------------------------------------------------------------------
+
+func issue_move(dest: Vector2) -> void:
+	_channel.clear()
+	super.issue_move(dest)
+
+
+func issue_attack_move(dest: Vector2) -> void:
+	_channel.clear()
+	super.issue_attack_move(dest)
+
+
+func issue_attack(target: Node) -> void:
+	if _target_valid(target):
+		_channel.clear()
+		super.issue_attack(target)
+
+
+func stop() -> void:
+	_channel.clear()
+	super.stop()
+
+
+func hold_position() -> void:
+	_channel.clear()
+	super.hold_position()
+
+
+func teleport_to(pos: Vector2) -> void:
+	_channel.clear()
+	super.teleport_to(pos)
+
+
+func apply_stun(duration: float) -> void:
+	if duration > 0.0:
+		_channel.clear()
+	super.apply_stun(duration)
 
 
 # ---------------------------------------------------------------------------
@@ -240,56 +286,61 @@ func learn_skill(index: int) -> bool:
 # 施放技能
 # ---------------------------------------------------------------------------
 
-## 目标合不合法（只看技能的类型要求）
-func _target_ok(data: SkillData, target_pos: Vector2, target) -> bool:
+## 目标被拒绝时的提示：地面点和敌人都受射程限制，群体传送可以选任意距离的己方单位或建筑
+func _target_reason(data: SkillData, target_pos: Vector2, target) -> String:
 	match data.target:
 		"enemy":
-			if target == null or not is_instance_valid(target) or target.dead or target is BuildingScript:
-				return false
-			if target.player == null or not World.is_hostile(player, target.player):
-				return false
-			return data.range_px <= 0.0 or global_position.distance_to(target.global_position) <= data.range_px
+			if typeof(target) != TYPE_OBJECT or not is_instance_valid(target) or not (target is UnitScript) \
+					or target.dead or target.player == null or not World.is_hostile(player, target.player):
+				return "要点一个敌方单位"
+			target_pos = target.global_position
 		"ally":
-			if target == null or not is_instance_valid(target) or target.dead or target.player != player:
-				return false
-			return true
-		"point":
-			return data.range_px <= 0.0 or global_position.distance_to(target_pos) <= data.range_px
+			if typeof(target) != TYPE_OBJECT or not is_instance_valid(target) \
+					or not (target is UnitScript or target is BuildingScript) or target.dead or target.player != player:
+				return "要点一个己方单位或建筑"
+			return ""
 		"none":
-			return true
+			return ""
+		"point":
+			pass
 		_:
-			return false
+			return "目标无效"
+	if not target_pos.is_finite():
+		return "目标无效"
+	return "距离不够" if data.range_px > 0.0 and global_position.distance_to(target_pos) > data.range_px else ""
 
 
 func can_cast(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -> bool:
-	if dead or index < 0 or index >= skills.size():
-		return false
-	var s: SkillRuntimeScript = skills[index]
-	if not s.is_ready() or mana < s.mana_cost():
-		return false
-	return _target_ok(s.data, target_pos, target)
+	return cannot_cast_reason(index, target_pos, target).is_empty()
 
 
 ## 不能放的原因，给界面显示用
-func cannot_cast_reason(index: int) -> String:
+func cannot_cast_reason(index: int, target_pos: Variant = null, target = null) -> String:
 	if index < 0 or index >= skills.size():
 		return "没有这个技能"
+	if dead:
+		return "英雄已倒下"
+	if is_stunned():
+		return "正在眩晕"
 	var s: SkillRuntimeScript = skills[index]
 	if not s.is_learned():
 		return "还没学"
-	if s.cooldown_left > 0.0:
+	if not s.is_ready():
 		return "冷却中 %.0f 秒" % s.cooldown_left
 	if mana < s.mana_cost():
 		return "法力不够"
 	if s.data.target == "passive":
 		return "被动技能"
-	return ""
+	if target_pos == null and target == null:
+		return ""
+	return _target_reason(s.data, target_pos if target_pos is Vector2 else Vector2.INF, target)
 
 
 ## 施放。target_pos 是地面点，target 是选中的单位或建筑。成功返回 true（法力已扣，冷却已开始）
 func cast_skill(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -> bool:
 	if not can_cast(index, target_pos, target):
 		return false
+	_channel.clear()
 	var s: SkillRuntimeScript = skills[index]
 	mana -= s.mana_cost()
 	s.start_cooldown()
@@ -303,36 +354,37 @@ func cooldown_left(index: int) -> float:
 	return skills[index].cooldown_left if index >= 0 and index < skills.size() else 0.0
 
 
-## 开始引导一个技能：每 wave_interval 秒在 center 放一波，共 waves 波。
-## 英雄死了引导就中断（见 _physics_process）
+## 原地开始引导：每 wave_interval 秒在 center 放一波，共 waves 波
 func start_channel(data: SkillData, skill_level_value: int, center: Vector2) -> void:
+	stop()
 	var p := data.params(skill_level_value)
-	_channels.append({
+	_channel = {
 		"data": data,
 		"level": skill_level_value,
 		"center": center,
 		"left": int(p.get("waves", 1)),
 		"next": GameClock.now,
-	})
+	}
 
 
 func channel_count() -> int:
-	return _channels.size()
+	return 0 if _channel.is_empty() else 1
 
 
-func _tick_channels() -> void:
+func _tick_channel() -> void:
 	var now := GameClock.now
-	for i in range(_channels.size() - 1, -1, -1):
-		var c: Dictionary = _channels[i]
-		if now < float(c["next"]):
-			continue
-		var data: SkillData = c["data"]
-		SkillEffectsScript.blizzard_wave(self, data, int(c["level"]), c["center"])
-		c["left"] = int(c["left"]) - 1
-		var p := data.params(int(c["level"]))
-		c["next"] = now + float(p.get("wave_interval", 0.25))
-		if int(c["left"]) <= 0:
-			_channels.remove_at(i)
+	if _channel.is_empty() or now < float(_channel["next"]):
+		return
+	var data: SkillData = _channel["data"]
+	var skill_level: int = _channel["level"]
+	var center: Vector2 = _channel["center"]
+	_channel["left"] = int(_channel["left"]) - 1
+	if int(_channel["left"]) <= 0:
+		_channel.clear()
+	else:
+		var p := data.params(skill_level)
+		_channel["next"] = now + float(p.get("wave_interval", 0.25))
+	SkillEffectsScript.blizzard_wave(self, data, skill_level, center)
 
 
 # ---------------------------------------------------------------------------
@@ -397,7 +449,7 @@ func _tick_summons(delta: float) -> void:
 func die(killer) -> void:
 	if dead:
 		return
-	_channels.clear()
+	_channel.clear()
 	_mark_dead(killer)
 	visible = false
 	Fx.burst(global_position, Fx.BLOOD, 12, 0.6, 70.0)
@@ -432,6 +484,7 @@ func _respawn() -> void:
 	collision.set_deferred("disabled", false)
 	teleport_to(World.find_free_spot(_respawn_point(), stats.radius))
 	_respawn_left = -1.0
+	# 英雄按时复活，即使死亡期间别的单位已经占满人口。
 	World.register_unit(self)
 	Fx.ring(global_position, 70.0, Fx.HOLY, 0.6)
 	Fx.burst(global_position, Fx.HOLY, 12, 0.5, 60.0)

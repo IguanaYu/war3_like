@@ -63,6 +63,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if hero.dead:
 		return
 	if event.is_action_pressed("cmd_move"):
+		_pending_attack_move = false
 		# 点到敌人身上 = 攻击它，点空地 = 移动
 		var click := hero.get_global_mouse_position()
 		var target = World.pick_hostile_at(click, 18.0, hero.player)
@@ -100,6 +101,9 @@ func _press_skill(index: int) -> void:
 		else:
 			_say("%s：%s" % [data.name_cn, hero.cannot_learn_reason(index)])
 		return
+	if hero.is_stunned():
+		_say("%s：%s" % [data.name_cn, hero.cannot_cast_reason(index)])
+		return
 	match data.target:
 		"passive":
 			_say("%s 是被动技能" % data.name_cn)
@@ -131,7 +135,7 @@ func _learn(index: int) -> void:
 func _cast_or_say(index: int, target_pos: Vector2, target) -> void:
 	if hero.cast_skill(index, target_pos, target):
 		return
-	_say("%s：%s" % [hero.skill_data(index).name_cn, hero.cannot_cast_reason(index)])
+	_say("%s：%s" % [hero.skill_data(index).name_cn, hero.cannot_cast_reason(index, target_pos, target)])
 
 
 ## 选目标时点了左键：按技能类型在点击处找目标

@@ -66,7 +66,7 @@
     {"key": "ruin", "pos": [200, 700]}
    ],
    "sides": {
-    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0},
+    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"first_attack_after": 300, "attack_wave_seconds": 180, "attack_wave_limit_seconds": 360}},
     "enemy": {
      "start_gold": 500, "start_lumber": 150, "income_mult": 0.8,
      "ai": {"tier2_minute": 7.0, "army_cap_t1": 10},
@@ -87,8 +87,8 @@
     {"key": "troll_tribe", "pos": [1280, 250]}
    ],
    "sides": {
-    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0},
-    "enemy": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0}
+    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"first_attack_after": 248}},
+    "enemy": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"attack_size": 4, "first_attack_after": 235}}
    },
    "reward": {"merit_win": 150, "merit_per_camp": 10},
    "unlocks": ["boss"]
@@ -104,11 +104,11 @@
     {"key": "troll_tribe", "pos": [1280, 250]}
    ],
    "sides": {
-    "ally": {"start_gold": 600, "start_lumber": 200, "income_mult": 1.1},
+    "ally": {"start_gold": 725, "start_lumber": 200, "income_mult": 1.1, "ai": {"tier2_minute": 2.7, "gold_workers": 6}, "army": {"first_attack_after": 420}},
     "enemy": {
      "start_gold": 800, "start_lumber": 200, "income_mult": 1.35,
      "ai": {"target_workers": 14, "gold_workers": 6, "tier2_minute": 4.0, "food_margin": 10, "army_cap_t1": 16, "army_cap_t2": 30, "think_interval": 1.6},
-     "army": {"attack_size": 5, "attack_size_t2": 10, "retreat_ratio": 0.25, "defend_radius": 800}
+     "army": {"attack_size": 5, "attack_size_t2": 10, "retreat_ratio": 0.25, "defend_radius": 800, "attack_wave_seconds": 115, "attack_wave_limit_seconds": 145}
     }
    },
    "reward": {"merit_win": 250, "merit_per_camp": 15},

@@ -216,6 +216,7 @@ func test_brain_does_not_defend_against_a_nearby_camp() -> void:
 	eq(camp.alive_guard_count(), 4, "守卫一个没少")
 	# 英雄走到基地附近才算威胁之外的事；敌人来了还是要防守
 	var invader = World.spawn_unit("or_grunt", enemy, hall.center() + Vector2(250, 0))
+	invader.issue_attack(hall)
 	await wait_until(func() -> bool: return brain.state == ArmyBrainScript.State.DEFEND, 120)
 	eq(brain.state, ArmyBrainScript.State.DEFEND, "真正的敌人来了照常防守")
 	# 进攻信号点在营地上：点名

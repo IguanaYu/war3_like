@@ -34,7 +34,11 @@ var attack_size: int = 6                 # 集结到几个兵就自行进攻
 var attack_size_t2: int = 10             # 二本之后
 var min_signal_force: int = 4             # 玩家发进攻信号时，至少几个兵才执行
 var hero_assist_bonus: int = 2            # 英雄跟着部队时，进攻门槛降低多少
-var defend_radius: float = 700.0          # 敌人离基地多近算"基地被攻击"
+var defend_radius: float = 700.0          # 基地附近多远要考虑回防
+var min_threat_force: int = 2              # 未交火的敌人达到这个兵力也要回防
+var attack_wave_seconds: float = 100.0    # 一轮进攻多久没拆建筑就撤回集结
+var attack_wave_limit_seconds: float = 150.0 # 一轮持续多久后必须重新集结
+var first_attack_after: float = 0.0       # 自主进攻最早何时出发，玩家信号不受限
 var retreat_ratio: float = 0.35           # 进攻部队打到只剩出发时的这个比例就撤退
 var retreat_ratio_with_hero: float = 0.22
 var regroup_seconds: float = 12.0         # 撤退或回防之后，至少集结多久才会再自行进攻
@@ -49,11 +53,16 @@ var _timer: float = 0.5
 var _attack_origin: int = 0               # 出发时的兵力
 var _attack_point := Vector2.ZERO
 var _attack_point_is_signal: bool = false
+var _signal_camp: Node = null
+var _attack_deadline: float = -1.0
+var _attack_hard_stop: float = -1.0
 var _signal_reached_at: float = -1.0
 var _defend_until: float = -1.0
 var _no_attack_before: float = -1.0
 var _retreat_started_at: float = -1.0
 var _last_signal_at: float = -100.0
+var _last_base_hit_at: float = -INF
+var _last_base_hit_pos := Vector2.ZERO
 
 
 ## 加入场景树之前调用
@@ -71,6 +80,10 @@ func _ready() -> void:
 	min_signal_force = int(c.get("min_signal_force", 4))
 	hero_assist_bonus = int(c.get("hero_assist_bonus", 2))
 	defend_radius = float(c.get("defend_radius", 700.0))
+	min_threat_force = int(c.get("min_threat_force", 2))
+	attack_wave_seconds = float(c.get("attack_wave_seconds", 100.0))
+	attack_wave_limit_seconds = float(c.get("attack_wave_limit_seconds", 150.0))
+	first_attack_after = float(c.get("first_attack_after", 0.0))
 	retreat_ratio = float(c.get("retreat_ratio", 0.35))
 	retreat_ratio_with_hero = float(c.get("retreat_ratio_with_hero", 0.22))
 	regroup_seconds = float(c.get("regroup_seconds", 12.0))
@@ -80,12 +93,16 @@ func _ready() -> void:
 		attack_size = attack_size_t2
 	EventBus.ally_signal.connect(_on_ally_signal)
 	EventBus.tier_changed.connect(_on_tier_changed)
+	World.building_damaged.connect(_on_base_damaged)
+	World.unit_damaged.connect(_on_base_damaged)
+	World.building_died.connect(_on_building_died)
 
 
 ## 关卡配置（data/levels.json 的 sides.X.army）可以覆盖的参数，按类型分开，覆盖时好转换
-const INT_FIELDS := ["attack_size", "attack_size_t2", "min_signal_force", "hero_assist_bonus"]
+const INT_FIELDS := ["attack_size", "attack_size_t2", "min_signal_force", "hero_assist_bonus", "min_threat_force"]
 const FLOAT_FIELDS := ["think_interval", "defend_radius", "retreat_ratio", "retreat_ratio_with_hero",
-	"regroup_seconds", "signal_hold_seconds", "signal_cooldown"]
+	"regroup_seconds", "signal_hold_seconds", "signal_cooldown", "attack_wave_seconds",
+	"attack_wave_limit_seconds", "first_attack_after"]
 
 
 ## 用关卡配置覆盖参数。加进场景树之后调用（_ready 已经把默认值填好了）
@@ -137,9 +154,9 @@ func think() -> void:
 
 func _think_gather(army: Array, threat) -> void:
 	if threat != null:
-		_enter_defend(threat, 6.0, "基地附近发现敌人")
+		_defend_base(threat)
 		return
-	if GameClock.now >= _no_attack_before and army.size() >= _attack_threshold(army):
+	if GameClock.now >= maxf(first_attack_after, _no_attack_before) and army.size() >= _attack_threshold(army):
 		var target = _enemy_base_point()
 		if target != null:
 			_enter_attack(target, false)
@@ -165,15 +182,18 @@ func _think_defend(army: Array, threat) -> void:
 func _think_attack(army: Array, threat) -> void:
 	if threat != null and _far_from_home(army):
 		# 老家被打了而部队正在外面：回防。回防之后先集结一阵再说
-		_enter_defend(threat, 6.0, "回防")
+		_defend_base(threat)
 		return
 	var ratio := retreat_ratio_with_hero if _hero_assisting(army) else retreat_ratio
 	if army.size() <= maxi(1, int(float(_attack_origin) * ratio)):
 		_enter_retreat("损失过大")
 		return
-	# 打的是玩家指定的点，到了、附近也清干净了：过几秒转向敌方基地，扩大战果
+	if not _attack_point_is_signal and GameClock.now >= minf(_attack_deadline, _attack_hard_stop):
+		_enter_retreat("攻势受阻，回营集结")
+		return
+	# 确实清掉点名的营地、部队到了信号点附近以后，才继续推敌方基地。
 	if _attack_point_is_signal:
-		var cleared := true
+		var cleared: bool = not is_instance_valid(_signal_camp) or _signal_camp.is_captured
 		for u in army:
 			if u.global_position.distance_to(_attack_point) > 320.0:
 				cleared = false
@@ -187,6 +207,7 @@ func _think_attack(army: Array, threat) -> void:
 			if base != null:
 				_attack_point = base
 				_attack_point_is_signal = false
+				_start_attack_window()
 				_report("信号点已清空，转向敌方基地")
 	for u in army:
 		# 站着没事干的继续往前压；正在打的、还在走的不打扰
@@ -205,6 +226,7 @@ func _think_retreat(army: Array, threat) -> void:
 		elif not u.is_attacking() and not u.is_moving():
 			u.issue_move(rally_point)
 	if home >= army.size() or GameClock.now - _retreat_started_at > 30.0:
+		_no_attack_before = GameClock.now + regroup_seconds
 		_enter_gather("撤回来了")
 
 
@@ -232,23 +254,41 @@ func _enter_attack(point: Vector2, is_signal: bool) -> void:
 	_attack_origin = _army().size()
 	_attack_point = point
 	_attack_point_is_signal = is_signal
+	_start_attack_window()
 	_signal_reached_at = -1.0
 	attack_count += 1
 	_set_state(State.ATTACK, "响应进攻信号" if is_signal else "%d 个兵" % _attack_origin)
-	if is_signal:
-		_provoke_camp_at(point)
 	for u in _army():
 		u.issue_attack_move(point)
 
 
+func _start_attack_window() -> void:
+	_attack_deadline = GameClock.now + attack_wave_seconds
+	_attack_hard_stop = GameClock.now + attack_wave_limit_seconds
+
+
 ## 进攻信号点在营地附近（320 像素内）：点名那个营地，让部队和守卫可以互相打。
 ## 不点名的话，AI 的部队不主动打野怪、野怪也不主动打 AI 的部队，帮不上英雄清营
-func _provoke_camp_at(point: Vector2) -> void:
+func _provoke_camp_at(point: Vector2) -> Node:
+	var nearest: Node = null
+	var best_distance := 320.0
 	for camp in World.camps:
-		if is_instance_valid(camp) and not camp.is_captured and camp.global_position.distance_to(point) <= 320.0:
-			camp.provoke()
-			_report("点名了 %s" % camp.name_cn)
-			EventBus.alert.emit("友军：一起打%s" % camp.name_cn, camp.global_position)
+		if not is_instance_valid(camp) or camp.is_captured:
+			continue
+		var distance: float = camp.global_position.distance_to(point)
+		if distance <= best_distance:
+			best_distance = distance
+			nearest = camp
+	if nearest != null:
+		nearest.provoke()
+		_report("点名了 %s" % nearest.name_cn)
+	return nearest
+
+
+func _defend_base(point: Vector2) -> void:
+	_enter_defend(point, 6.0, "基地遇袭")
+	if player.team == World.TEAM_ALLY:
+		EventBus.alert.emit("友军：基地遇袭，正在回防", point)
 
 
 func _enter_defend(point: Vector2, hold_seconds: float, reason: String) -> void:
@@ -281,14 +321,21 @@ func _enter_retreat(reason: String) -> void:
 func _on_ally_signal(kind: String, pos: Vector2) -> void:
 	if player == null or player.team != World.TEAM_ALLY:
 		return
-	if GameClock.now - _last_signal_at < signal_cooldown:
+	var remaining := signal_cooldown - (GameClock.now - _last_signal_at)
+	if remaining > 0.0:
+		EventBus.alert.emit("友军：刚收到信号，请等 %d 秒" % ceili(remaining), pos)
 		return
 	_last_signal_at = GameClock.now
 	var army := _army()
 	if kind == "attack":
 		if army.size() >= min_signal_force:
-			_enter_attack(pos, true)
-			EventBus.alert.emit("友军：收到，%d 个兵赶往进攻点" % army.size(), pos)
+			_signal_camp = _provoke_camp_at(pos)
+			var target: Vector2 = _signal_camp.global_position if is_instance_valid(_signal_camp) else pos
+			_enter_attack(target, true)
+			if is_instance_valid(_signal_camp):
+				EventBus.alert.emit("友军：一起打%s" % _signal_camp.name_cn, _signal_camp.global_position)
+			else:
+				EventBus.alert.emit("友军：收到，%d 个兵赶往进攻点" % army.size(), pos)
 		else:
 			if state == State.RETREAT:
 				_enter_gather("响应集结")
@@ -350,21 +397,55 @@ func _base_center() -> Vector2:
 	return rally_point
 
 
-## 基地附近（defend_radius 内）有没有敌方的单位。有就返回它的位置，没有返回 null。
-## 野怪不算：守卫只会待在营地附近，把它们当威胁会让部队跑去清营，奖励就被 AI 拿走了（PR7 修复）
+## 敌军确实接战或有一队敌兵逼近时才回防。一个路过的苦工、落单待命的兵和野怪不算。
 func _threat_point():
 	var center := _base_center()
-	var best = null
-	var best_dist := defend_radius
+	var nearest: Node = null
+	var best_distance := defend_radius
+	var force := 0
 	for u in UnitGrid.query(center, defend_radius + 16.0):
-		if u.dead or u.player == null or u.player.team == World.TEAM_NEUTRAL \
-				or not World.is_hostile(player, u.player):
+		if not _is_invader(u) or u.dead or u.stats.kind == "worker":
 			continue
-		var d: float = u.global_position.distance_to(center)
-		if d < best_dist:
-			best_dist = d
-			best = u
-	return best.global_position if best != null else null
+		var distance: float = u.global_position.distance_to(center)
+		if distance > defend_radius:
+			continue
+		if u.is_attacking() and u.attack_target.player == player \
+				and u.attack_target.global_position.distance_to(center) <= defend_radius:
+			return u.global_position
+		force += 1
+		if distance <= best_distance:
+			best_distance = distance
+			nearest = u
+	if nearest != null and force >= min_threat_force:
+		return nearest.global_position
+	if GameClock.now - _last_base_hit_at <= 6.0:
+		return _last_base_hit_pos
+	return null
+
+
+func _is_invader(unit) -> bool:
+	return is_instance_valid(unit) and unit.player != null and unit.player.team != World.TEAM_NEUTRAL \
+		and World.is_hostile(player, unit.player)
+
+
+func _on_base_damaged(target: Node, amount: float, source: Node) -> void:
+	if amount <= 0.0 or target.player != player or not _is_invader(source):
+		return
+	var center := _base_center()
+	if target.global_position.distance_to(center) > defend_radius:
+		return
+	var new_attack := GameClock.now - _last_base_hit_at > 6.0
+	_last_base_hit_at = GameClock.now
+	_last_base_hit_pos = source.global_position
+	if new_attack and player.team == World.TEAM_ALLY and _army().is_empty():
+		EventBus.alert.emit("友军基地受到攻击", _last_base_hit_pos)
+
+
+func _on_building_died(building: Node, killer) -> void:
+	if state == State.ATTACK and not _attack_point_is_signal and building.is_constructed \
+			and World.is_hostile(player, building.player) and is_instance_valid(killer) \
+			and killer.player == player:
+		_attack_deadline = GameClock.now + attack_wave_seconds
 
 
 ## 部队是否离基地很远（回防判断用）

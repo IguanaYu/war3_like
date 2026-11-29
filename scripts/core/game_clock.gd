@@ -3,6 +3,8 @@ extends Node
 ## 所有冷却、计时都用 GameClock.now（单位：秒），不要用 Time.get_ticks_msec()，
 ## 这样暂停和倍速才是正确的。无头测试里配合 --fixed-fps 60 可以全速快进。
 
+signal clock_reset
+
 var now: float = 0.0
 var running: bool = true
 
@@ -17,9 +19,10 @@ func _physics_process(delta: float) -> void:
 		now += delta
 
 
-## 测试用：清零
+## 新关卡从第 0 秒开始，跨关的单例也要丢掉旧时间戳。
 func reset() -> void:
 	now = 0.0
+	clock_reset.emit()
 
 
 ## 距离时间点 t 过去了多久

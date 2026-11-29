@@ -42,7 +42,6 @@ func level_up() -> bool:
 	if level >= data.level_count():
 		return false
 	level += 1
-	cooldown_left = 0.0
 	return true
 
 

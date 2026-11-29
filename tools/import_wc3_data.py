@@ -43,8 +43,8 @@ UNITS = {
     "or_grunt":         dict(kind="unit",   range_kind="melee"),
     "or_headhunter":    dict(kind="unit",   range_kind="ranged", requires_buildings=["or_war_mill"]),
     "or_shaman":        dict(kind="unit",   range_kind="ranged", requires_tier=2, abilities=["bloodlust"]),
-    # 剑圣在 entities.json 里攻击类型为空，按 War3 规则英雄攻击都是 hero
-    "or_blademaster":   dict(kind="hero",   range_kind="melee",  sprite_scale=0.15, attack_type="hero"),
+    # 首版剑圣没有玩家英雄数据，普通单位逻辑仍用资料中的英雄攻击补值
+    "or_blademaster":   dict(kind="unit",   range_kind="melee",  sprite_scale=0.15, attack_type="hero"),
 }
 
 BUILDINGS = {

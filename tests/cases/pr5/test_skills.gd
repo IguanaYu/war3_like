@@ -270,7 +270,7 @@ func test_mass_teleport() -> void:
 	ok(hall.rect().grow(160.0).has_point(buddy.global_position), "250 像素内的友军一起过去")
 	ok(not hall.rect().grow(300.0).has_point(distant.global_position), "250 像素外的友军不动")
 	ok(not hall.rect().grow(300.0).has_point(foe.global_position), "敌人不动")
-	eq(hero.state, hero.State.HOLD, "传送后还是驻守状态（测试里英雄先驻守了），不会往原来的目的地走")
+	eq(hero.state, hero.State.IDLE, "传送后统一待命，不会往原来的目的地走")
 	ok(not hero.cast_skill(3, Vector2.ZERO, foe), "不能传送到敌人那边")
 
 

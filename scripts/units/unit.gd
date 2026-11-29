@@ -160,7 +160,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_tick_count += 1
 	_tick_common(delta)
-	if GameClock.now < _stun_until:
+	if is_stunned():
 		velocity = Vector2.ZERO
 		return
 	_tick_state(delta)
@@ -359,7 +359,7 @@ func _clear_path() -> void:
 func _path_to(dest: Vector2, relax_arrive: bool = true) -> void:
 	move_dest = dest
 	path_goal = dest
-	move_path = PathGrid.find_path(global_position, dest)
+	move_path = PathGrid.find_path(global_position, dest, relax_arrive)
 	_repath_timer = repath_interval
 	_stuck_time = 0.0
 	_probe_history = [global_position]
@@ -373,7 +373,7 @@ func _path_to(dest: Vector2, relax_arrive: bool = true) -> void:
 
 ## 按当前的 path_goal 重新算一条路（卡住重试、定期重算都用它）
 func _repath() -> void:
-	move_path = PathGrid.find_path(global_position, path_goal)
+	move_path = PathGrid.find_path(global_position, path_goal, _relax_arrive)
 	_repath_timer = repath_interval
 	_stuck_time = 0.0
 	_probe_history = [global_position]
@@ -397,7 +397,7 @@ func _follow_path(delta: float) -> bool:
 		return true
 	# 路上定期重算，适应新出现的建筑
 	if _repath_timer <= 0.0 and move_path.size() > 1:
-		var fresh := PathGrid.find_path(global_position, path_goal)
+		var fresh := PathGrid.find_path(global_position, path_goal, _relax_arrive)
 		if not fresh.is_empty():
 			move_path = fresh
 		_repath_timer = repath_interval
@@ -795,18 +795,26 @@ func apply_timed_life(seconds: float) -> void:
 	timed_life_until = GameClock.now + seconds
 
 
-## 瞬间移动到 pos（群体传送用）。走路的进度全部作废，到了之后重新站岗
+## 瞬间移动到 pos（群体传送用）。清掉攻击和移动命令，到了之后重新站岗
 func teleport_to(pos: Vector2) -> void:
-	move_path = PackedVector2Array()
+	_drop_target()
+	_clear_path()
 	move_dest = pos
 	path_goal = pos
 	guard_pos = pos
-	_stuck_time = 0.0
 	_wait_timer = 0.0
 	_retries = 0
+	_jitter_time = 0.0
+	_pass_through_time = 0.0
 	_probe_history = [pos]
-	velocity = Vector2.ZERO
+	_probe_timer = PROBE_WINDOW
 	global_position = pos
+	if not dead:
+		_set_idle()
+
+
+func is_stunned() -> bool:
+	return GameClock.now < _stun_until
 
 
 func is_slowed() -> bool:

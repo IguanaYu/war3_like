@@ -6,7 +6,7 @@ extends Node2D
 ##   加速跑（无头，半分钟左右）：godot --headless --fixed-fps 60 --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12
 ##   带窗口观看（真实速度）：    godot --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12
 ##   参数：--minutes=N 模拟几分钟（默认 12）；--verbose 把每个势力的决策日志都打出来；
-##         --level=KEY 跑哪一关（默认 standard，PR7 起）
+##         --level=KEY 跑哪一关（默认 standard，PR7 起）；--seed=N 固定随机种子（默认 20261128）
 ## 退出码：0 = 断言全过，1 = 有失败。
 ## 注意：引擎报错（SCRIPT ERROR / ERROR）不会改变退出码，跑完要自己搜一下输出里有没有。
 ##      这个脚本自己有解析错误时，场景就没有脚本、不会自己退出，表现为一直不结束：
@@ -39,13 +39,16 @@ const SIDE_NAMES := {"ally": "友方", "enemy": "敌方"}
 var minutes: float = 12.0
 var verbose: bool = false
 var level_key: String = LevelBuilder.DEFAULT_LEVEL
+var sim_seed: int = 20261128
 
 var _bases: Dictionary = {}
 var _tier2_time: Dictionary = {}       # player_id -> 升到二本的游戏时间
 var _delivered: Dictionary = {}        # player_id -> {"gold": 累计, "lumber": 累计}
 var _food_violation: Dictionary = {}   # side -> 第一次超出人口上限的描述
 var _houses_lost: Dictionary = {}      # side -> 被拆掉的提供人口的建筑数（房子被拆后人口短时超上限是正常的）
+var _first_attack: Dictionary = {}      # side -> 第一次进攻的时间
 var _hall_fallen: Dictionary = {}      # side -> 主基地被拆的游戏时间
+var _t2_buildings: Dictionary = {}    # side -> 曾经完工的二本建筑
 var _t2_trained: Dictionary = {}       # side -> 累计训练出的二本兵
 var _max_workers: Dictionary = {}      # side -> 农民数量的峰值
 var _death_times: Array[float] = []    # 每个单位死亡的游戏时间
@@ -60,6 +63,7 @@ var _last_stuck_check: float = 0.0
 func _ready() -> void:
 	_parse_args()
 	_start_ms = Time.get_ticks_msec()
+	World.rng.seed = sim_seed
 	_bases = LevelBuilder.build_level(level_key)
 	for side in SIDES:
 		var ai = _bases[side]["ai"]
@@ -81,6 +85,7 @@ func _ready() -> void:
 	World.unit_died.connect(func(_unit, _killer) -> void:
 		_death_times.append(GameClock.now))
 	World.building_died.connect(_on_building_died)
+	World.building_completed.connect(_on_building_completed)
 	ground.map_rect = World.map_rect
 	ground.queue_redraw()
 	var gold_total := 0.0
@@ -93,6 +98,7 @@ func _ready() -> void:
 			lumber_total += node.amount_left
 			tree_count += 1
 	print("[SIM] 开始：%s 分钟游戏时间；关卡 %s；友方左下（human），敌方右上（orc）" % [minutes, level_key])
+	print("[SIM] 随机种子：%d" % sim_seed)
 	print("[SIM] 地图资源：金 %.0f，木 %.0f（%d 棵树）" % [gold_total, lumber_total, tree_count])
 	print("[SIM] 中立营地：%d 个" % World.camps.size())
 	_run()
@@ -105,6 +111,8 @@ func _run() -> void:
 		await get_tree().physics_frame
 		for side in SIDES:
 			var p: PlayerState = _bases[side]["player"]
+			if not _first_attack.has(side) and _bases[side]["army"].attack_count > 0:
+				_first_attack[side] = GameClock.now
 			# 全程盯着人口：已用人口任何时候都不能超过上限（多栋建筑同时排队时容易漏算）
 			if p.food_used > p.food_cap and not _food_violation.has(side):
 				_food_violation[side] = "%s 已用人口 %d 超过上限 %d（%s）" % [side, p.food_used, p.food_cap, GameClock.format(GameClock.now)]
@@ -166,11 +174,8 @@ func _finish() -> void:
 	_check(attacks >= 1, "发动过进攻（友方 %d 次、敌方 %d 次）" % [_bases["ally"]["army"].attack_count, _bases["enemy"]["army"].attack_count])
 	var t2_builders: Array[String] = []
 	for side in SIDES:
-		var player: PlayerState = _bases[side]["player"]
-		for key in ["hu_arcane_sanctum", "or_spirit_lodge"]:
-			if World.has_building(player, key):
-				t2_builders.append(SIDE_NAMES[side])
-				break
+		if _t2_buildings.has(side):
+			t2_builders.append(SIDE_NAMES[side])
 	_check(not t2_builders.is_empty(), "至少一方建成了二本建筑（实际：%s）" % ("、".join(t2_builders) if not t2_builders.is_empty() else "没有"))
 	var biggest := _biggest_fight()
 	_check(_death_times.size() >= FIGHT_MIN_DEATHS, "确实发生了战斗：死亡单位 %d 个（不少于 %d）" % [_death_times.size(), FIGHT_MIN_DEATHS])
@@ -193,11 +198,16 @@ func _finish() -> void:
 	print("== 模拟结束：%s 分钟游戏时间，实际用时 %.1f 秒 ==" % [minutes, real_seconds])
 	print("  交战统计：友方进攻 %d 次、敌方进攻 %d 次；共死亡 %d 个单位；最大一场交战 %d 个单位死亡" % [
 		_bases["ally"]["army"].attack_count, _bases["enemy"]["army"].attack_count, _death_times.size(), biggest])
+	print("  首次进攻：友方 %s、敌方 %s" % [_first_attack_label("ally"), _first_attack_label("enemy")])
 	for failure in _failures:
 		print("  失败: %s" % failure)
 	print("SIM RESULT: %s" % ("PASS" if _failures.is_empty() else "FAIL"))
 	World.reset()
 	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
+func _first_attack_label(side: String) -> String:
+	return GameClock.format(_first_attack[side]) if _first_attack.has(side) else "未出击"
 
 
 func _check(condition: bool, message: String) -> void:
@@ -314,6 +324,16 @@ func _on_building_died(building, _killer) -> void:
 			return
 
 
+## 完工后即计入，即使建筑后来在战斗中被拆。
+func _on_building_completed(building: Node) -> void:
+	if building.stats.key not in ["hu_arcane_sanctum", "or_spirit_lodge"]:
+		return
+	for side in SIDES:
+		if building.player == _bases[side]["player"]:
+			_t2_buildings[side] = true
+			return
+
+
 ## 哪一方训练出了二本兵，记一笔（按累计算：打仗会死人，不能只看最后一刻还活着几个）
 func _on_unit_trained(_building: Node, unit: Node) -> void:
 	if unit.stats.kind != "unit" or unit.stats.requires_tier < 2:
@@ -333,6 +353,10 @@ func _parse_args() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--minutes="):
 			minutes = float(arg.trim_prefix("--minutes="))
+		elif arg.begins_with("--seed="):
+			var value := arg.trim_prefix("--seed=")
+			if value.is_valid_int():
+				sim_seed = int(value)
 		elif arg == "--verbose":
 			verbose = true
 		elif arg.begins_with("--level="):

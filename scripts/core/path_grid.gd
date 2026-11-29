@@ -99,23 +99,24 @@ func nearest_free_cell(c: Vector2i, max_radius: int = 16) -> Vector2i:
 
 ## 求一条从 from 到 to 的世界坐标路径（不含起点）。
 ## 起点或终点落在障碍里时，会先挪到最近的空闲格。
-## 两点之间不连通时返回空数组，调用方要自己兜底。
-func find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
-	var from_cell := to_cell(from)
-	var to_cell := to_cell(to)
-	if is_solid(from_cell):
-		from_cell = nearest_free_cell(from_cell)
-	if is_solid(to_cell):
-		to_cell = nearest_free_cell(to_cell)
-	var ids := _astar.get_id_path(from_cell, to_cell)
+## 普通寻路要求完整路径。移动指令可允许走到离目标最近的可达格。
+func find_path(from: Vector2, to: Vector2, allow_partial: bool = false) -> PackedVector2Array:
+	var start_cell := nearest_free_cell(to_cell(from))
+	var goal_cell := to_cell(to)
+	var target_cell := nearest_free_cell(goal_cell)
+	if is_solid(start_cell) or is_solid(target_cell):
+		return PackedVector2Array()
+	var ids := _astar.get_id_path(start_cell, target_cell, allow_partial)
+	if ids.is_empty():
+		return PackedVector2Array()
+	if ids.size() == 1 and ids[0] == start_cell and start_cell != target_cell:
+		return PackedVector2Array()
 	var points := PackedVector2Array()
 	for id in ids:
 		points.append(cell_center(id))
-	if points.is_empty():
-		return points
-	# 终点所在格空闲时，把最后一个点换成真实目标，走位更自然
-	if not is_solid(to_cell(to)):
-		points[points.size() - 1] = to
+	# 走到了所点的空闲格才使用精确坐标，不能把部分路径接到障碍另一端。
+	if ids[-1] == goal_cell:
+		points[-1] = to
 	return _smooth(from, points)
 
 

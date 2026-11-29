@@ -80,6 +80,8 @@ func _draw() -> void:
 		draw_circle(_to_map(camp.global_position), 4.0, Color(color.r, color.g, color.b, 0.9))
 	if camera != null and is_instance_valid(camera):
 		var half: Vector2 = camera.get_viewport().get_visible_rect().size * 0.5 / camera.zoom.x
-		var center := _to_map(camera.global_position)
-		draw_rect(Rect2(_to_map(camera.global_position - half), half * 2.0 * scale), Color(1, 1, 1, 0.7), false, 1.0)
+		var camera_box := Rect2(_to_map(camera.global_position - half), half * 2.0 * scale)
+		var visible_box := camera_box.intersection(Rect2(Vector2.ZERO, size))
+		if visible_box.has_area():
+			draw_rect(visible_box, Color(1, 1, 1, 0.7), false, 1.0)
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.5, 0.4, 0.22), false, 1.0)

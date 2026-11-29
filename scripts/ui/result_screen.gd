@@ -7,11 +7,13 @@ const UITheme := preload("res://scripts/ui/ui_theme.gd")
 signal next_requested
 signal retry_requested
 signal quit_requested
+signal save_requested
 
 var _title: Label
 var _lines: VBoxContainer
 var _merit_label: Label
 var _next_button: Button
+var _save_button: Button
 var next_level_key := ""
 
 
@@ -47,9 +49,18 @@ func _ready() -> void:
 	_lines = VBoxContainer.new()
 	_lines.add_theme_constant_override("separation", 4)
 	box.add_child(_lines)
+	var merit_row := HBoxContainer.new()
+	merit_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	merit_row.add_theme_constant_override("separation", 8)
+	box.add_child(merit_row)
 	_merit_label = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
 	_merit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_merit_label)
+	merit_row.add_child(_merit_label)
+	_save_button = UITheme.button("重试保存", UITheme.FONT_BODY, 120.0)
+	_save_button.name = "SaveButton"
+	_save_button.pressed.connect(func() -> void: save_requested.emit())
+	_save_button.hide()
+	merit_row.add_child(_save_button)
 	var buttons := HBoxContainer.new()
 	buttons.name = "Buttons"
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -77,11 +88,15 @@ func show_result(result: String, stats: Dictionary, merit_gain: int, level: Dict
 	_title.text = "胜 利" if victory else "失 败"
 	_title["theme_override_colors/font_color"] = UITheme.COLOR_GOOD if victory else UITheme.COLOR_BAD
 	for child in _lines.get_children():
+		_lines.remove_child(child)
 		child.queue_free()
 	_add_line("%s   用时 %s" % [String(level.get("name_cn", "")), UITheme.clock(float(stats.get("time", 0.0)))])
 	_add_line("英雄 %s  Lv%d   击杀 %d" % [String(stats.get("hero_name", "")), int(stats.get("hero_level", 1)), int(stats.get("kills", 0))])
 	_add_line("清掉的营地 %d / %d" % [int(stats.get("camps_cleared", 0)), int(stats.get("camps_total", 0))])
-	_merit_label.text = "功勋 +%d" % merit_gain
+	var saved := merit_gain >= 0
+	_merit_label.text = "功勋 +%d" % merit_gain if saved else "保存失败，离开将放弃本局进度"
+	_merit_label.add_theme_color_override("font_color", UITheme.COLOR_GOLD if saved else UITheme.COLOR_BAD)
+	_save_button.visible = not saved
 	_next_button.visible = victory and next_key != ""
 	visible = true
 

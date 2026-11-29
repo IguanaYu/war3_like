@@ -94,7 +94,9 @@ func _make_card(level: Dictionary) -> Control:
 	if not unlocked:
 		tag += "   " + LOCKED
 	elif not record.is_empty():
-		tag += "   已通关 · 最快 %s" % UITheme.clock(float(record.get("time", 0.0)))
+		tag += "   已通关"
+		if record.has("time"):
+			tag += " · 最快 %s" % UITheme.clock(float(record["time"]))
 	else:
 		tag += "   可挑战"
 	box.add_child(UITheme.label(tag, UITheme.FONT_SMALL, UITheme.COLOR_DIM if unlocked else UITheme.COLOR_BAD))

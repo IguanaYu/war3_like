@@ -88,7 +88,7 @@ func test_hud_tracks_hp_mana_xp_and_cooldowns() -> void:
 	near(hud.xp_bar.value, 100.0, 1.0, "经验条：这一级已经拿到的经验")
 	near(hud.xp_bar.max_value, 200.0, 0.01, "经验条上限：到下一级要多少")
 	eq(hud.skill_buttons[0].name_text(), "暴风雪", "第一个按钮")
-	eq(hud.skill_buttons[0].level_text(), "1 级", "按钮上显示技能等级")
+	ok(hud.skill_buttons[0].level_text().ends_with(" 秒"), "冷却时间使用等级文字的位置")
 	ok(hud.skill_buttons[0].cooldown_seconds() > 4.0, "按钮显示冷却剩余：%d" % hud.skill_buttons[0].cooldown_seconds())
 	eq(hud.skill_buttons[1].level_text(), "未学", "没学的技能")
 	# 倒下了：面板上写复活时间，技能按钮变灰

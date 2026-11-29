@@ -43,15 +43,15 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 
 ## 去采某个资源点。depot 留空时自动找最近的主基地
 func order_gather(node: Node, depot_node: BuildingScript = null, slot_index: int = -1) -> void:
-	if node == null or not is_instance_valid(node) or node.is_depleted():
+	_leave_site()
+	if not is_instance_valid(node) or node.is_depleted():
 		_go_idle()
 		return
-	_leave_site()
 	resource_node = node
 	resource_type = node.resource_kind()
-	if depot_node != null:
+	if is_instance_valid(depot_node) and not depot_node.dead and depot_node.is_constructed:
 		depot = depot_node
-	elif depot == null or not is_instance_valid(depot):
+	elif _depot_gone():
 		depot = World.nearest_depot(player, global_position)
 	if depot == null:
 		_go_idle()
@@ -59,14 +59,17 @@ func order_gather(node: Node, depot_node: BuildingScript = null, slot_index: int
 	if slot_index >= 0:
 		slot = slot_index
 	_approach_retries = 0
-	job = Job.TO_NODE
 	state = State.MOVE
-	_path_to(resource_node.harvest_point_near(global_position, slot), false)
+	if carry_amount > 0:
+		_head_home()
+	else:
+		job = Job.TO_NODE
+		_path_to(resource_node.harvest_point_near(global_position, slot), false)
 
 
 ## 去建某个建筑（已经放好的工地）
 func order_construct(building: BuildingScript) -> void:
-	if building == null or not is_instance_valid(building) or building.is_constructed:
+	if not is_instance_valid(building) or building.dead or building.is_constructed:
 		return
 	_leave_site()
 	site = building
@@ -87,9 +90,19 @@ func is_busy() -> bool:
 	return job != Job.NONE
 
 
-## 采集、送资源、建造时返回 true（正在工地路上也算）
+## 是否已经被派去工地，给经济脑分配工作时用。
 func is_constructing() -> bool:
 	return job == Job.TO_SITE or job == Job.CONSTRUCTING
+
+
+## 是否正在敲，给建筑计算施工速度时用。
+func is_actively_building() -> bool:
+	return job == Job.CONSTRUCTING and not dead and not is_stunned()
+
+
+func teleport_to(pos: Vector2) -> void:
+	cancel_job()
+	super.teleport_to(pos)
 
 
 func _go_idle() -> void:
@@ -266,8 +279,8 @@ func _retarget_node() -> bool:
 	var node = World.find_resource(resource_type, global_position, 2400.0)
 	if node == null:
 		return false
-	order_gather(node, depot, slot)
-	return true
+	order_gather(node, null if _depot_gone() else depot, slot)
+	return is_busy()
 
 
 ## 建造结束后回去接着采原来的资源

@@ -22,7 +22,7 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if unit.dead:
+	if unit.dead or unit.is_stunned():
 		return
 	_timer -= delta
 	if _timer > 0.0:
@@ -50,10 +50,10 @@ func _physics_process(delta: float) -> void:
 
 
 ## 射程内、和本单位同阵营、还活着的单位
-func _allies_in_range(range_px: float) -> Array:
+func _allies_in_range(range_px: float, include_self: bool = false) -> Array:
 	var result: Array = []
 	for u in UnitGrid.query(unit.global_position, range_px):
-		if u == unit or u.dead or u.player == null or u.player.team != unit.player.team:
+		if (u == unit and not include_self) or u.dead or u.player == null or u.player.team != unit.player.team:
 			continue
 		if u.global_position.distance_to(unit.global_position) <= range_px:
 			result.append(u)
@@ -75,7 +75,7 @@ func _heal(data) -> bool:
 	var range_px := float(data.get("range_px", 300.0))
 	var best = null
 	var best_ratio := float(data.get("hp_threshold", 0.85))
-	for u in _allies_in_range(range_px):
+	for u in _allies_in_range(range_px, true):
 		var ratio: float = u.hp / u.max_hp()
 		if ratio < best_ratio:
 			best_ratio = ratio

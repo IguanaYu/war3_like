@@ -29,7 +29,7 @@ var rally_point := Vector2.ZERO     # 新兵出来后去哪
 var queue: Array[String] = []       # 生产队列里排着的单位 key
 var researching: String = ""        # 正在研究的升级 key，"" = 没在研究
 var upgrading_to: String = ""       # 主基地正在升级成哪个建筑
-var builders: Array = []            # 正在参与建造的工人
+var builders: Array = []            # 领了建造任务的工人，包括在路上的
 
 var _train_left: float = 0.0
 var _train_total: float = 0.0
@@ -39,6 +39,7 @@ var _tower_target: Node = null       # 防御塔当前的目标
 var _tower_cooldown: float = 0.0
 var _acquire_timer: float = 0.0
 var _projectile_speed: float = 600.0
+var _overlay_frame: int = 0
 
 const ProjectileScript := preload("res://scripts/units/projectile.gd")
 
@@ -53,7 +54,8 @@ func setup(stats_key: String, owner_player: PlayerState, cell_rect: Rect2i, star
 	player = owner_player
 	cells = cell_rect
 	progress = clampf(start_progress, 0.0, 1.0)
-	hp = float(stats.hp) * (START_HP_RATIO + (1.0 - START_HP_RATIO) * progress)
+	hp = _construction_hp_limit()
+	_overlay_frame = posmod(cells.position.x + 3 * cells.position.y, 10)
 	position = PathGrid.cells_to_rect(cell_rect).position
 	var r := PathGrid.cells_to_rect(cell_rect)
 	rally_point = r.get_center() + Vector2(0.0, r.size.y * 0.5 + 96.0)
@@ -83,7 +85,9 @@ func _physics_process(delta: float) -> void:
 	_tick_production(delta)
 	_tick_research(delta)
 	_tick_tower(delta)
-	if Engine.get_physics_frames() % 10 == 0:
+	_overlay_frame += 1
+	if _overlay_frame >= 10:
+		_overlay_frame = 0
 		overlay.queue_redraw()
 
 
@@ -164,7 +168,10 @@ func center() -> Vector2:
 ## 离 from 最近的、位于占地矩形边缘外侧 margin 像素的点。
 ## 工人交付资源、走向工地、新兵出营都用它。
 func approach_point(from: Vector2, margin: float = 20.0) -> Vector2:
-	var r := rect()
+	return approach_rect(rect(), from, margin)
+
+
+static func approach_rect(r: Rect2, from: Vector2, margin: float) -> Vector2:
 	var nearest := from.clamp(r.position, r.end)
 	var dir := from - nearest
 	if dir.length_squared() < 0.01:
@@ -203,16 +210,26 @@ func unregister_builder(worker: Node) -> void:
 	builders.erase(worker)
 
 
-## 工人每帧调用。多个工人一起建会快一些，但收益递减
+func _construction_hp_limit() -> float:
+	return float(stats.hp) * (START_HP_RATIO + (1.0 - START_HP_RATIO) * progress)
+
+
+## 到场的工人每帧调用。多个工人一起建会快一些，但收益递减。
 func add_build_progress(delta: float) -> void:
 	if is_constructed or dead:
 		return
-	var count := maxi(1, builders.size())
+	var count := 0
+	for worker in builders:
+		if is_instance_valid(worker) and worker.is_actively_building():
+			count += 1
+	count = maxi(1, count)
 	var rate := 0.0
 	for i in count:
 		rate += pow(EXTRA_BUILDER_EFFICIENCY, i)
+	var prior_limit := _construction_hp_limit()
 	progress = minf(1.0, progress + delta * rate / float(count) / maxf(1.0, stats.build_time))
-	hp = float(stats.hp) * (START_HP_RATIO + (1.0 - START_HP_RATIO) * progress)
+	# 建造只增加新完工部分的血量，已有损伤保留到完工以后。
+	hp += _construction_hp_limit() - prior_limit
 	if progress >= 1.0:
 		_finish_construction()
 	overlay.queue_redraw()
@@ -223,7 +240,6 @@ func _finish_construction() -> void:
 		return
 	is_constructed = true
 	progress = 1.0
-	hp = float(stats.hp)
 	player.food_cap += stats.provides_food
 	if stats.provides_tier > player.tier:
 		_set_tier(stats.provides_tier)

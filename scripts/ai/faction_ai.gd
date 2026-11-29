@@ -66,6 +66,7 @@ var _cfg: Dictionary = {}
 var _rules: Array = []                 # 建造规则表
 var _timer: float = 1.0
 var _saving_for: String = ""           # 正在攒钱要买的东西（建筑 key 或 "tier2"）
+var _forest_rects: Array[Rect2i] = []
 
 
 ## 加入场景树之前调用
@@ -85,6 +86,9 @@ func _ready() -> void:
 	army_cap_t1 = int(c.get("army_cap_t1", 12))
 	army_cap_t2 = int(c.get("army_cap_t2", 24))
 	army_cap = army_cap_t1
+	for resource in World.resource_nodes:
+		if resource.resource_kind() == "lumber":
+			_forest_rects.append(resource.cells)
 	World.unit_trained.connect(_on_unit_trained)
 	EventBus.tier_changed.connect(_on_tier_changed)
 
@@ -141,18 +145,19 @@ func _tick_workers() -> void:
 			hall.queue_unit(_cfg["worker"])
 	# 分配采集：编号靠前的采金，其余伐木。已经在干该干的活的不打扰
 	var has_gold := World.find_resource("gold", hall.center(), 1600.0) != null
+	var has_lumber := World.find_resource("lumber", hall.center(), 1600.0) != null
 	for i in workers.size():
 		var w = workers[i]
 		if w.is_constructing() or w.job == WorkerScript.Job.TO_DEPOT:
 			continue
-		var want := "gold" if (has_gold and i < gold_workers) else "lumber"
+		var want := "gold" if has_gold and (i < gold_workers or not has_lumber) else "lumber"
 		if w.is_busy() and w.resource_type == want:
 			continue
 		_assign_gather(w, want, i)
 	# 建到一半没人管的建筑（建造者死了或被叫走）：再派一个
 	for b in World.buildings_of(player):
 		if not b.is_constructed and b.builders.is_empty():
-			var builder = _pick_builder(workers, b.center())
+			var builder = _pick_builder(workers, b.rect())
 			if builder != null:
 				builder.order_construct(b)
 
@@ -160,6 +165,9 @@ func _tick_workers() -> void:
 ## 按规则表从上往下找第一件该做且还没做的事
 func _tick_construction() -> void:
 	_saving_for = ""
+	var has_gold := World.find_resource("gold", hall.center(), 2400.0) != null
+	var has_lumber := World.find_resource("lumber", hall.center(), 2400.0) != null
+	var reserve := SAVING_BUFFER if has_gold else 0
 	for rule in _rules:
 		if not rule["when"].call():
 			continue
@@ -181,9 +189,11 @@ func _tick_construction() -> void:
 			var b := DataRegistry.get_building(key)
 			gold_cost = b.gold
 			lumber_cost = b.lumber
-		if not player.can_afford(gold_cost + SAVING_BUFFER, lumber_cost):
-			# 钱不够：开始攒钱。规则表里靠后的东西、生产和研究都先让路
-			if not rule.get("urgent", false):
+		if not player.can_afford(gold_cost + reserve, lumber_cost):
+			# 缺的资源已经采空时，先做手头买得起的事，等新的收入再看。
+			var shortage_is_final := (player.gold < gold_cost and not has_gold) \
+				or (player.lumber < lumber_cost and not has_lumber)
+			if not shortage_is_final and not rule.get("urgent", false):
 				_saving_for = key
 				return
 			continue
@@ -293,12 +303,15 @@ func _find_hall() -> BuildingScript:
 ## 给工人派采集任务。kind = "gold" / "lumber"
 func _assign_gather(w, kind: String, index: int) -> void:
 	var node = World.find_resource(kind, w.global_position, 2400.0)
-	if node != null:
+	if node == null:
+		var other := "lumber" if kind == "gold" else "gold"
+		node = World.find_resource(other, w.global_position, 2400.0)
+	if node != null and (not w.is_busy() or w.resource_type != node.resource_kind()):
 		w.order_gather(node, hall, index % 4)
 
 
-## 挑一个工人去干活：优先找伐木的、离 near 最近的，手里背着资源的不叫
-func _pick_builder(workers: Array, near: Vector2) -> Node:
+## 优先派能走到工地的伐木工，手里背着资源的不叫。
+func _pick_builder(workers: Array, site: Rect2) -> Node:
 	for round_index in range(2):
 		var best: Node = null
 		var best_dist := INF
@@ -308,8 +321,9 @@ func _pick_builder(workers: Array, near: Vector2) -> Node:
 			# 第一轮只找伐木的（采金的最好别动，保证金币收入），第二轮随便
 			if round_index == 0 and w.resource_type != "lumber":
 				continue
-			var d: float = w.global_position.distance_to(near)
-			if d < best_dist:
+			var approach := BuildingScript.approach_rect(site, w.global_position, 22.0)
+			var d: float = w.global_position.distance_squared_to(approach)
+			if d < best_dist and PathGrid.has_path(w.global_position, approach):
 				best_dist = d
 				best = w
 		if best != null:
@@ -340,12 +354,14 @@ func _pick_unit(b: BuildingScript) -> String:
 func _start_building(key: String) -> bool:
 	var cost := DataRegistry.get_building(key)
 	var workers := _workers()
-	var builder = _pick_builder(workers, hall.center())
-	if builder == null:
+	if workers.is_empty():
 		return false
 	var site := _find_site(cost.size)
 	if site == Rect2i():
 		report.emit("%s 找不到地方建 %s" % [faction, cost.name_cn])
+		return false
+	var builder = _pick_builder(workers, PathGrid.cells_to_rect(site))
+	if builder == null:
 		return false
 	if not player.spend(cost.gold, cost.lumber):
 		return false
@@ -373,6 +389,10 @@ func _find_site(size: Vector2i) -> Rect2i:
 func _site_ok(site: Rect2i, from: Vector2) -> bool:
 	if not PathGrid.is_rect_free(site, SITE_MARGIN):
 		return false
+	# 树被砍光后也给原来的林区留出通道。
+	for forest in _forest_rects:
+		if site.intersects(forest):
+			return false
 	var c := PathGrid.cells_to_rect(site).get_center()
 	if c.distance_to(hall.center()) > 520.0:
 		return false
@@ -410,7 +430,7 @@ func _upgrade_name(key: String) -> String:
 
 ## 新单位出营。工人马上派活，不用等下一个思考周期
 func _on_unit_trained(_building: Node, unit: Node) -> void:
-	if unit.player != player or unit.stats.kind != "worker":
+	if unit.player != player or unit.stats.kind != "worker" or not is_instance_valid(hall) or hall.dead:
 		return
 	var gold_count := 0
 	for w in _workers():

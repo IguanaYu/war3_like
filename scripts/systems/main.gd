@@ -62,7 +62,9 @@ func apply_meta() -> void:
 	hero.respawn_bonus_seconds = float(DataRegistry.get_talent("resilience").get("effect", {}).get("respawn", 0.0)) \
 		* SaveData.talent_level("resilience")
 	for key in SaveData.equipped:
-		var item: Dictionary = DataRegistry.get_item(String(key))
+		if not SaveData.owns_item(key):
+			continue
+		var item: Dictionary = DataRegistry.get_item(key)
 		var stats: Array = item.get("stats", [0, 0, 0])
 		hero.add_bonus_stats(float(stats[0]), float(stats[1]), float(stats[2]))
 		if float(item.get("hp", 0)) != 0.0:
@@ -83,7 +85,7 @@ func _process(_delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if ended:
+	if ended or is_queued_for_deletion():
 		return
 	_end_timer -= delta
 	if _end_timer <= 0.0:
@@ -115,10 +117,10 @@ func camps_cleared_by(team: PlayerState) -> int:
 
 ## 敌方主基地没了算赢，友方主基地没了算输。两边同一帧都没了算输（守好自己的基地优先）
 func _check_end() -> void:
-	if _hall_gone("enemy"):
-		_end("victory")
-	elif _hall_gone("ally"):
+	if _hall_gone("ally"):
 		_end("defeat")
+	elif _hall_gone("enemy"):
+		_end("victory")
 
 
 func _hall_gone(side_name: String) -> bool:

@@ -105,9 +105,10 @@ func test_attacks_when_army_reaches_threshold() -> void:
 
 func test_defends_base_when_enemy_comes() -> void:
 	var units := _squad(ally, "hu_footman", 3, ALLY_RALLY)
-	var invader = World.spawn_unit("hu_peasant", enemy, ally_hall.center() + Vector2(0, 420))
+	var invader = World.spawn_unit("or_grunt", enemy, ally_hall.center() + Vector2(0, -420))
+	invader.issue_attack(ally_hall)
 	await frames(2)
-	ok(await _wait_state(ally_brain, ArmyBrainScript.State.DEFEND, 120), "基地附近出现敌人，转防守")
+	ok(await _wait_state(ally_brain, ArmyBrainScript.State.DEFEND, 120), "敌兵袭击主基地，转防守")
 	ok(ally_brain.defend_point.distance_to(invader.global_position) < 60.0, "防守点跟着入侵者")
 	ok(await wait_until(func() -> bool: return invader.dead, 60 * 60), "部队把入侵者打死")
 	ok(await _wait_state(ally_brain, ArmyBrainScript.State.GATHER, 30 * 60), "威胁解除后又守了几秒，回到集结")
@@ -158,11 +159,12 @@ func test_signals_have_cooldown() -> void:
 	EventBus.ally_signal.emit("attack", Vector2(1300, 900))
 	eq(alerts.size(), 1, "第一个信号有回应")
 	EventBus.ally_signal.emit("defend", Vector2(900, 900))
-	eq(alerts.size(), 1, "4 秒冷却内的第二个信号不响应")
+	eq(alerts.size(), 2, "冷却内的第二个信号给出等待提示")
+	ok(String(alerts.back()[0]).contains("请等"), "玩家知道信号没有被接受")
 	eq(ally_brain.state, ArmyBrainScript.State.ATTACK, "状态没被第二个信号改掉")
 	await seconds(4.5)
 	EventBus.ally_signal.emit("defend", Vector2(900, 900))
-	eq(alerts.size(), 2, "冷却过了就响应")
+	eq(alerts.size(), 3, "冷却过了就响应")
 	eq(ally_brain.state, ArmyBrainScript.State.DEFEND, "改成防守")
 
 

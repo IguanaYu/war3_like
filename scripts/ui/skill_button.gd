@@ -85,16 +85,17 @@ func refresh() -> void:
 	var learned: int = _hero.skill_level(index)
 	var full: bool = learned >= data.level_count()
 	_name_label.text = data.name_cn
-	if data.target == "passive":
+	_cooldown_seconds = maxf(_hero.cooldown_left(index), 0.0)
+	if _cooldown_seconds > 0.0:
+		_level_label.text = "%d 秒" % ceili(_cooldown_seconds)
+	elif data.target == "passive":
 		_level_label.text = "被动" if learned > 0 else "未学"
 	elif full:
 		_level_label.text = "满级"
 	else:
 		_level_label.text = "未学" if learned == 0 else "%d 级" % learned
-	var cd: float = _hero.cooldown_left(index)
 	var total: float = data.cooldown(learned) if learned > 0 else 0.0
-	_cooldown_seconds = cd
-	_cooldown_fraction = clampf(cd / total, 0.0, 1.0) if total > 0.0 else 0.0
+	_cooldown_fraction = clampf(_cooldown_seconds / total, 0.0, 1.0) if total > 0.0 else 0.0
 	# 没学、或者死了：变灰
 	modulate = Color(1, 1, 1) if learned > 0 and not _hero.dead else Color(0.6, 0.6, 0.6)
 	queue_redraw()
@@ -118,5 +119,3 @@ func _draw() -> void:
 		return
 	var h: float = size.y * _cooldown_fraction
 	draw_rect(Rect2(Vector2(0.0, size.y - h), Vector2(size.x, h)), Color(0, 0, 0, 0.6))
-	draw_string(ThemeDB.fallback_font, Vector2(0.0, size.y * 0.5 + 8.0), "%d" % ceili(_cooldown_seconds),
-		HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, Color.WHITE)

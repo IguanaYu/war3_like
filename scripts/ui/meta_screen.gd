@@ -50,27 +50,31 @@ func _ready() -> void:
 	back.name = "BackButton"
 	back.pressed.connect(func() -> void: back_requested.emit())
 	header.add_child(back)
-	# 三列
+	# 简介换行或内容重建时，滚动区吸收高度变化，外层页面仍随窗口布局。
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(scroll)
 	var body := HBoxContainer.new()
 	body.name = "Body"
 	body.add_theme_constant_override("separation", 16)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(body)
-	_hero_box = _column(body, "英雄", 380.0)
-	_talent_box = _column(body, "天赋", 380.0)
-	var item_column := _column(body, "装备", 380.0)
+	scroll.add_child(body)
+	_hero_box = _column(body, "英雄")
+	_talent_box = _column(body, "天赋")
+	_item_box = _column(body, "装备")
 	_slot_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+	var item_column := _item_box.get_parent()
 	item_column.add_child(_slot_label)
-	_item_box = VBoxContainer.new()
+	item_column.move_child(_slot_label, _item_box.get_index())
 	_item_box.name = "Items"
-	_item_box.add_theme_constant_override("separation", 8)
-	item_column.add_child(_item_box)
 
 
 ## 一列：一个面板，标题在上，内容区在下面。返回内容区
-func _column(parent: Control, title: String, width: float) -> VBoxContainer:
+func _column(parent: Control, title: String) -> VBoxContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(width, 0.0)
+	panel.custom_minimum_size = Vector2(380.0, 0.0)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(panel)
@@ -78,7 +82,10 @@ func _column(parent: Control, title: String, width: float) -> VBoxContainer:
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
 	box.add_child(UITheme.label(title, UITheme.FONT_TITLE))
-	return box
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 8)
+	box.add_child(rows)
+	return rows
 
 
 ## 按存档重画三列
@@ -131,15 +138,13 @@ func _hero_rows() -> Array:
 		elif unlocked:
 			button.text = "选择"
 			button.pressed.connect(func() -> void:
-				SaveData.select_hero(key)
-				_after_change())
+				_after_change(SaveData.select_hero(key)))
 		else:
 			var cost := int(data.get("cost", 0))
 			button.text = "解锁（%d 功勋）" % cost
 			button.disabled = SaveData.merits < cost
 			button.pressed.connect(func() -> void:
-				if SaveData.unlock_hero(key):
-					_after_change())
+				_after_change(SaveData.unlock_hero(key)))
 		row.add_child(button)
 		rows.append(row)
 	return rows
@@ -177,8 +182,7 @@ func _talent_rows() -> Array:
 			button.text = ("升级（%d 功勋）" % cost) if SaveData.merits >= cost else ("功勋不够（要 %d）" % cost)
 			button.disabled = SaveData.merits < cost
 			button.pressed.connect(func() -> void:
-				if SaveData.buy_talent(key):
-					_after_change())
+				_after_change(SaveData.buy_talent(key)))
 		row.add_child(button)
 		rows.append(row)
 	return rows
@@ -209,27 +213,27 @@ func _item_rows() -> Array:
 			button.text = "购买 %d" % cost
 			button.disabled = SaveData.merits < cost
 			button.pressed.connect(func() -> void:
-				if SaveData.buy_item(key):
-					_after_change())
+				_after_change(SaveData.buy_item(key)))
 		elif SaveData.is_equipped(key):
 			button.text = "卸下"
 			button.pressed.connect(func() -> void:
-				SaveData.toggle_equip(key)
-				_after_change())
+				_after_change(SaveData.toggle_equip(key)))
 		else:
 			var full := SaveData.equipped.size() >= SaveData.equip_slot_count()
 			button.text = "格子满了" if full else "带上"
 			button.disabled = full
 			button.pressed.connect(func() -> void:
-				SaveData.toggle_equip(key)
-				_after_change())
+				_after_change(SaveData.toggle_equip(key)))
 		row.add_child(button)
 		rows.append(row)
 	return rows
 
 
 ## 买了东西之后：通知别人、重画
-func _after_change() -> void:
+func _after_change(saved: bool) -> void:
+	if not saved:
+		_merit_label.text = "功勋 %d　保存失败，请重试" % SaveData.merits
+		return
 	changed.emit()
 	refresh()
 

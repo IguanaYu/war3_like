@@ -162,11 +162,14 @@ func test_two_builders_are_faster() -> void:
 	var duo = World.spawn_building("hu_barracks", player, Rect2i(14, 14, 3, 3), 0.0)
 	var w2 = World.spawn_worker("hu_peasant", player, Vector2(520, 500))
 	var w3 = World.spawn_worker("hu_peasant", player, Vector2(560, 500))
-	duo.register_builder(w2)
-	duo.register_builder(w3)
+	w2.order_construct(duo)
+	w3.order_construct(duo)
+	await wait_until(func() -> bool: return w2.is_actively_building() and w3.is_actively_building(), 180)
+	ok(w2.is_actively_building() and w3.is_actively_building(), "两位工人都到了工地开始建造")
+	var before: float = duo.progress
 	for i in 300:
 		duo.add_build_progress(0.1)
 		duo.add_build_progress(0.1)
 	# 两个工人效率是 1.6 倍：30 秒建了 48 秒的量
-	near(duo.progress, 48.0 / 60.0, 0.05, "两个工人建 30 秒，进度八成")
+	near(duo.progress - before, 48.0 / 60.0, 0.05, "两个工人建 30 秒，增加八成进度")
 	ok(duo.progress > solo.progress, "两个工人比一个快")

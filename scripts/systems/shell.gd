@@ -20,6 +20,7 @@ var title_screen
 var select_screen
 var result_screen
 var meta_screen
+var _pending_result := {}
 var _screen_before_meta = null     # 从哪个画面进的养成，返回时就回哪
 
 @onready var game_host: Node = $GameHost
@@ -46,6 +47,7 @@ func _ready() -> void:
 	result_screen.retry_requested.connect(func() -> void: start_level(current_level_key))
 	result_screen.next_requested.connect(_on_next_level)
 	result_screen.quit_requested.connect(_quit_to_menu)
+	result_screen.save_requested.connect(_retry_result_save)
 	meta_screen.back_requested.connect(_back_from_meta)
 	# 养成里买了东西：选关画面上的功勋和英雄名要跟着变
 	meta_screen.changed.connect(func() -> void: select_screen.refresh())
@@ -62,8 +64,8 @@ func _all_screens() -> Array:
 ## 打开养成画面。from 是进来之前的画面，返回时回到它
 func show_meta(from) -> void:
 	_screen_before_meta = from
-	meta_screen.refresh()
 	_show(meta_screen)
+	meta_screen.refresh()
 
 
 func _back_from_meta() -> void:
@@ -87,19 +89,36 @@ func start_level(level_key: String) -> void:
 
 ## 关卡结束了：记功勋和解锁，等两秒，停住战场，弹结算
 func _on_level_ended(result: String) -> void:
-	if game == null or not is_instance_valid(game):
+	if not is_instance_valid(game) or not _pending_result.is_empty():
 		return
-	var stats: Dictionary = game.get_result_stats()
-	var level: Dictionary = game.level
-	var gain: int = SaveData.record_result(level, result == "victory", float(stats.get("time", 0.0)), int(stats.get("camps_cleared", 0)))
-	var next_key := _next_level_key(level)
+	var game_id: int = game.get_instance_id()
+	_pending_result = {"outcome": result, "stats": game.get_result_stats(), "level": game.level}
+	_save_result()
 	await get_tree().create_timer(RESULT_DELAY, true, false, true).timeout
-	# 等待的这两秒里玩家可能已经退回了菜单
-	if game == null or not is_instance_valid(game):
+	# 旧关卡的计时器可能在重开或切关之后触发。
+	if not is_instance_valid(game) or game.get_instance_id() != game_id:
 		return
 	get_tree().paused = true
-	result_screen.show_result(result, stats, gain, level, next_key)
-	result_screen.visible = true
+	_show_result()
+
+
+func _save_result() -> void:
+	var stats: Dictionary = _pending_result["stats"]
+	_pending_result["gain"] = SaveData.record_result(_pending_result["level"],
+		_pending_result["outcome"] == "victory", float(stats.get("time", 0.0)), int(stats.get("camps_cleared", 0)))
+
+
+func _show_result() -> void:
+	var level: Dictionary = _pending_result["level"]
+	result_screen.show_result(_pending_result["outcome"], _pending_result["stats"],
+		_pending_result["gain"], level, _next_level_key(level))
+
+
+func _retry_result_save() -> void:
+	if _pending_result.is_empty() or not result_screen.visible or int(_pending_result["gain"]) >= 0:
+		return
+	_save_result()
+	_show_result()
 
 
 func _restart() -> void:
@@ -128,6 +147,7 @@ func _show(screen) -> void:
 
 
 func _clear_game() -> void:
+	_pending_result.clear()
 	if game != null and is_instance_valid(game):
 		game.queue_free()
 	game = null

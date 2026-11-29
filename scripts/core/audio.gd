@@ -26,6 +26,7 @@ var _virtual_until: Dictionary = {}
 func _ready() -> void:
 	# 暂停菜单按按钮也要有声
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	GameClock.clock_reset.connect(_on_clock_reset)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -50,20 +51,24 @@ func play(key: String) -> bool:
 	var stream = _stream(key)
 	if stream == null:
 		return false
+	if _headless:
+		_virtual_until[key] = now + stream.get_length()
+	else:
+		var voice: AudioStreamPlayer = null
+		for player in _players:
+			if not player.playing:
+				voice = player
+				break
+		if voice == null:
+			return false
+		voice.stream = stream
+		voice.play()
 	_last_played[key] = now
 	last_key = key
 	history.append(key)
 	if history.size() > 50:
 		history.pop_front()
-	if _headless:
-		_virtual_until[key] = now + stream.get_length()
-		return true
-	for p in _players:
-		if not p.playing:
-			p.stream = stream
-			p.play()
-			return true
-	return false
+	return true
 
 
 ## 文件在第一次用到时才加载。没有这个文件就记一次，以后不再找
@@ -104,6 +109,15 @@ func is_playing_any() -> bool:
 		if p.playing:
 			return true
 	return false
+
+
+## 关卡重开时清掉上一局的播放时间，保留静音设置。
+func _on_clock_reset() -> void:
+	reset_throttle()
+	last_key = ""
+	_virtual_until.clear()
+	for player in _players:
+		player.stop()
 
 
 ## 忘掉节流记录（测试用）

@@ -39,7 +39,7 @@ func _open_shell():
 func _press(button_name: String) -> void:
 	var b: Button = shell.meta_screen.find_button(button_name)
 	ok(b != null, "找到按钮 %s" % button_name)
-	if b != null:
+	if b != null and not b.disabled:
 		b.pressed.emit()
 	await frames(2)
 
@@ -101,7 +101,7 @@ func test_pressing_buttons_buys_and_updates_the_screen() -> void:
 	await _press("Item_boots")
 	ok(SaveData.owns_item("boots") and not SaveData.is_equipped("boots"), "第三件买得到、带不上")
 	ok(shell.meta_screen.find_button("Item_boots").disabled, "按钮显示格子满了")
-	eq(changes.size(), 7, "每买一次 / 带一次都通知一声")
+	eq(changes.size(), 6, "只为成功的购买或装备发通知")
 	eq(SaveData.merits, 500 - 80 - 60 - 60 - 60, "一共花的功勋")
 
 
