@@ -13,6 +13,7 @@ signal respawned(hero: Node)
 
 const SkillRuntimeScript := preload("res://scripts/skills/skill_runtime.gd")
 const SkillEffectsScript := preload("res://scripts/skills/skill_effects.gd")
+const Fx := preload("res://scripts/fx/fx.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
 
 const FOLLOW_DISTANCE := 200.0      # 召唤物离英雄超过这么远就跟上来
@@ -128,6 +129,9 @@ func _level_up() -> void:
 	_refresh_bases()
 	# 升级长出来的那部分血量直接回满
 	hp = minf(max_hp(), hp + hp_gain)
+	# 金圈扩散 + 一行"升级！"（PR9）
+	Fx.ring(global_position, 72.0, Fx.HOLY, 0.6)
+	Fx.text(global_position + Vector2(0.0, -64.0), "升级！", Fx.HOLY)
 	EventBus.hero_leveled_up.emit(self, level)
 
 
@@ -396,6 +400,7 @@ func die(killer) -> void:
 	_channels.clear()
 	_mark_dead(killer)
 	visible = false
+	Fx.burst(global_position, Fx.BLOOD, 12, 0.6, 70.0)
 	var rules: Dictionary = DataRegistry.hero_rules
 	respawn_seconds = float(rules.get("respawn_base_seconds", 15)) \
 		+ float(rules.get("respawn_seconds_per_level", 2)) * float(level) + respawn_bonus_seconds
@@ -428,6 +433,8 @@ func _respawn() -> void:
 	teleport_to(World.find_free_spot(_respawn_point(), stats.radius))
 	_respawn_left = -1.0
 	World.register_unit(self)
+	Fx.ring(global_position, 70.0, Fx.HOLY, 0.6)
+	Fx.burst(global_position, Fx.HOLY, 12, 0.5, 60.0)
 	respawned.emit(self)
 	EventBus.alert.emit("%s 复活了" % stats.name_cn, global_position)
 

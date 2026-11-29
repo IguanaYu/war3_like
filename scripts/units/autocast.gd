@@ -6,6 +6,8 @@ extends Node
 ##   bloodlust  萨满：给射程内一个还没有嗜血的战斗单位加嗜血
 ## 每 SCAN_INTERVAL 秒找一次目标；法力不够就不放。参数在 data/skills.json 的 autocast 里。
 
+const Fx := preload("res://scripts/fx/fx.gd")
+
 const SCAN_INTERVAL := 0.5
 
 var unit
@@ -81,6 +83,9 @@ func _heal(data) -> bool:
 	if best == null:
 		return false
 	best.heal(float(data.get("amount", 60.0)))
+	# 绿色的加号和几点绿光（PR9），只是画面
+	Fx.text(best.global_position + Vector2(0.0, -46.0), "+%d" % int(float(data.get("amount", 60.0))), Fx.HEAL)
+	Fx.burst(best.global_position, Fx.HEAL, 6, 0.4, 30.0)
 	return true
 
 
@@ -90,6 +95,7 @@ func _slow(data) -> bool:
 		if u.is_slowed():
 			continue
 		u.apply_slow(float(data.get("slow", 0.5)), float(data.get("duration", 20.0)))
+		Fx.burst(u.global_position, Fx.SLOW, 8, 0.45, 36.0)
 		return true
 	return false
 
@@ -105,5 +111,6 @@ func _bloodlust(data) -> bool:
 			continue
 		u.add_timed_modifier("bloodlust", "attack_cooldown", 0.0, 1.0 / float(data.get("attack_speed", 1.4)), duration)
 		u.add_timed_modifier("bloodlust", "move_speed", 0.0, float(data.get("move_speed", 1.25)), duration)
+		Fx.burst(u.global_position, Fx.BLOOD, 8, 0.45, 36.0)
 		return true
 	return false

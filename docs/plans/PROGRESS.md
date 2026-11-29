@@ -15,7 +15,7 @@
 | PR6 中立营地 | [PR6_中立营地.md](PR6_中立营地.md) | 已完成 | 见回执 7 |
 | PR7 关卡与 HUD | [PR7_关卡与HUD.md](PR7_关卡与HUD.md) | 已完成 | 见回执 8 |
 | PR8 局外养成 | [PR8_局外养成.md](PR8_局外养成.md) | 已完成 | 见回执 9 |
-| PR9 美术与反馈 | [PR9_美术与反馈.md](PR9_美术与反馈.md) | 待执行（依赖 PR8；先生成音效、复制贴图） | — |
+| PR9 美术与反馈 | [PR9_美术与反馈.md](PR9_美术与反馈.md) | 已完成 | 见回执 10 |
 | PR10 数值与节奏 | 制作中 | — | — |
 
 状态只有四种：**待执行**、**进行中**（写上执行者和开始日期）、**已完成**（验收清单全部打勾并写了回执）、**有问题**（在"待用户确认"里说明）。
@@ -145,3 +145,14 @@
   - `assets/frontier_2d/` 仍是上轮遗留的未跟踪目录（PR7 回执里提过），本次同样没有纳入提交，保持未跟踪。
   - 本次新增了工作区记忆目录 `.workbuddy/`（执行 AI 的会话日志），未纳入 git 提交（和 `.zcode/` 一样属于本地会话数据）。如果计划作者希望把 `.workbuddy/` 也纳入版本管理，请补充到 `.gitignore` 或明确要求。
   - 存档升到 2 版：PR7 的 1 版存档读进来功勋和进度不丢、养成从零开始；版本号大于 2 的也当新存档。默认英雄永远可用、带的装备超过格子数时多的丢掉，这两条兜底都由 test_meta 的 test_version_one_save_is_upgraded 覆盖。
+
+### PR9 美术与反馈 · 已完成 · 2026-11-29 · 执行者：ZCode（GLM）
+
+- 验证输出：tools\verify.bat -> ALL PASSED（脚本 77 / 测试 202 / 检查 2277，三个数字与规格逐字一致；第 4 步界面检查 6 画面全过）。tools\verify.bat pr9 -> 11 测试 / 90 检查全过。三关 12 分钟模拟全部 SIM RESULT: PASS，统计与 PR7 完全一致（standard 死亡 63 最大交战 7；tutorial 9:36 拆敌方主基地 死亡 45；boss 死亡 72 最大交战 8）。所有正式输出都没有 SCRIPT ERROR 或 ERROR:。
+- 关键数字与规格对照：`复制了 39 张图；缺少 0 张`（第 6 节第 2 步预期一致）；`assets\sprites` 下 units 18 张 PNG、buildings 16 张（共 34 张）；`assets\sfx` 下 12 个 WAV。
+- 录入方式：同前。17 个文件（5 新建 + 12 整文件替换）用一次性 Python 脚本从规格代码块原样抽进工程，行数逐一与规格标注一致（audio 152、effect 66、fx 63、make_sfx 125、test_fx_audio 233、project.godot 153、camps 82、skills 167、skill_effects 126、camp 246、main 175、ui_theme 105、autocast 116、hero 468、unit 901、unit_overlay 70、copy_assets 83），脚本用完已删。音效用 `python -I tools/make_sfx.py` 生成（12 个 WAV），贴图用 `copy_assets.gd` 复制（39 张，6 张新图 + 营地装饰）。
+- 人工检查：7.2 大部分确认。带窗口自驱动脚本 + 引擎内部截图（第一次镜头没对准英雄、特效不在视野里，改对准英雄后重截），截图在 C:\temp\war3_pr9\：team_rings（友方单位脚下蓝色阵营环）、boss_camp_prop（紫色深渊领主 + 土黄食人魔 + 泉水装饰 + 营地名在圈上方）、blizzard_wave1/2（冰蓝圈 + 蓝色点 + "-40"飘字）、water_elemental（蓝色幽灵状水元素 + 紫色召唤圈）。阵营色环、首领贴图、暴风雪、水元素、伤害飘字都看到了。走路晃动、出手顿一下、音效（12 个 WAV 文件齐全 + 事件到声音对应）、清营绿圈、山丘之王技能特效由 test_fx_audio.gd 的 11 项测试覆盖。绿色选中圈是 PR1 就有的旧功能，截图里与阵营色环太近视觉模型没认出来，逻辑有 test_hud 的 `is_selected` 覆盖，非本次改动。
+- 和规格不一致的地方：无（代码与规格逐字一致，17 个文件行数全部对上）。一处规格文字出入供计划作者参考：make_sfx.py 的 docstring 写"13 个音效"，实际是 12 个（sounds 字典 12 项，第 6/7 节和测试 SFX_KEYS 都按 12 算），代码以 12 为准。
+- 留给后面的问题：
+  - `assets/frontier_2d/` 之外，又出现了 `assets/frontier_2d_v2/`（美术 AI 并行产出的一套 2D 重绘贴图的第二版）。两者都不在 PR9 规格内（PR9 明确"野怪还是染色顶替、没有新美术资源"，贴图是从参考资料自动复制的已有渲染图），本次都没有纳入提交，保持未跟踪，留给美术那条线处理。
+  - PR9 起工程多了 autoload `Audio`（排在 UIBoundsValidator 之后），贴图、音效资源都就位。`--script` 模式下 autoload 全局名（World、EventBus、Audio 等）不可直接引用，要 `root.get_node(...)` 拿——这是自检脚本第三次踩到同一条（PR7/PR8 回执都记过），建议记进总纲方便后续自检。

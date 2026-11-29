@@ -33,6 +33,23 @@ func _initialize() -> void:
 	for key in roster.get("buildings", {}):
 		if _copy_one(src_dir, BUILDINGS_DIR, String(key), missing):
 			copied += 1
+	# 野怪、援军、召唤物（camps.json / skills.json）和营地中间的装饰图（camps.json 的 prop，PR9）。
+	# 这些单位多半是借别的图染色的，所以要按 sprite 字段里的文件名去复制，不是按 key
+	for doc_path in ["res://data/camps.json", "res://data/skills.json"]:
+		var doc := _read_json(doc_path)
+		for table in ["creeps", "units", "summons"]:
+			for key in doc.get(table, {}):
+				if String(key).begins_with("_"):
+					continue
+				var sprite: String = String(doc[table][key].get("sprite", ""))
+				if sprite != "" and _copy_one(src_dir, UNITS_DIR, sprite.get_file().get_basename(), missing):
+					copied += 1
+		for key in doc.get("camps", {}):
+			if String(key).begins_with("_"):
+				continue
+			var prop: String = String(doc["camps"][key].get("prop", ""))
+			if prop != "" and _copy_one(src_dir, UNITS_DIR, prop.get_file().get_basename(), missing):
+				copied += 1
 	print("复制了 %d 张图；缺少 %d 张" % [copied, missing.size()])
 	for key in missing:
 		print("  缺少: %s.png" % key)

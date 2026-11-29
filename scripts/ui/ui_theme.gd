@@ -81,6 +81,8 @@ static func button(text: String, font_size: int = FONT_BODY, min_width: float = 
 		b.custom_minimum_size = Vector2(min_width, 36.0)
 	else:
 		b.custom_minimum_size = Vector2(0.0, 36.0)
+	# 所有用这里建的按钮点下去都有声（PR9）。静音时 Audio.play 自己会拦住
+	b.pressed.connect(func() -> void: Audio.play("click"))
 	return b
 
 

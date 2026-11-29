@@ -30,6 +30,20 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, radius * 1.15, Color(0, 0, 0, 0.28))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var color: Color = TEAM_COLORS.get(unit.player.team if unit.player != null else 2, Color.GRAY)
+	# 阵营色环（PR9）：友方蓝、敌方红、野怪黄，一眼分清是谁的人。
+	# 被减速时变浅蓝并加粗、被嗜血时变红、天神下凡时变金：脚下的环就是状态提示
+	var ring_color := color
+	var ring_width := 2.0
+	if unit.is_slowed():
+		ring_color = Color(0.55, 0.8, 1.0)
+		ring_width = 3.0
+	if unit.has_timed_modifier("bloodlust", "attack_cooldown"):
+		ring_color = Color(1.0, 0.4, 0.3)
+		ring_width = 3.0
+	if unit.has_timed_modifier("avatar", "armor"):
+		ring_color = Color(1.0, 0.85, 0.35)
+		ring_width = 3.5
+	draw_arc(Vector2(0, 2), radius + 3.0, 0.0, TAU, 32, Color(ring_color.r, ring_color.g, ring_color.b, 0.8), ring_width)
 	# 没有贴图时用阵营色圆点占位
 	if unit.body_sprite.texture == null:
 		draw_circle(Vector2.ZERO, radius, color)

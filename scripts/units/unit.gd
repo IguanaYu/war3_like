@@ -96,6 +96,7 @@ var _slow_until: float = -1.0       # 减速到什么时候
 var _slow_value: float = 1.0        # 当前减速的倍率
 var _slow_mult: float = 1.0
 var _attack_flash_time: float = 0.0
+var _walk_phase: float = 0.0         # 走路晃动的相位
 var _base_modulate := Color.WHITE    # 贴图的本色（数据里的 tint），攻击闪白之后要恢复成它
 # 限时效果（PR5）：到点自动消失的属性加成、召唤物的存活时间
 var _timed_modifiers: Array = []    # 每项 {"source": 来源, "stat": 属性, "until": 到期时间}
@@ -182,6 +183,14 @@ func _tick_common(delta: float) -> void:
 		_attack_flash_time -= delta
 		if _attack_flash_time <= 0.0:
 			body_sprite.modulate = _base_modulate
+			body_sprite.position.x = 0.0
+	# 走路时上下轻晃（PR9 的程序动效，没有走路动画就用这个顶一下）
+	if velocity.length_squared() > 1.0:
+		_walk_phase += delta * 14.0
+		body_sprite.position.y = -absf(sin(_walk_phase)) * 3.0
+	else:
+		_walk_phase = 0.0
+		body_sprite.position.y = 0.0
 	_slow_mult = _slow_value if GameClock.now < _slow_until else 1.0
 	if max_mana() > 0.0 and mana < max_mana():
 		mana = minf(max_mana(), mana + modifiers.get_value("mana_regen") * delta)
@@ -661,9 +670,11 @@ func _perform_attack() -> void:
 	_cooldown_left = modifiers.get_value("attack_cooldown")
 	var dmg := attack_damage_roll()
 	var target := attack_target
-	# 出手时闪一下白，表示在攻击（PR9 换成攻击动画）
+	# 出手时闪一下白、朝目标顿一下，表示在攻击
 	body_sprite.modulate = Color(_base_modulate.r * 1.6, _base_modulate.g * 1.6, _base_modulate.b * 1.6)
 	_attack_flash_time = 0.12
+	if target != null and is_instance_valid(target):
+		body_sprite.position.x = signf(target.hit_point(global_position).x - global_position.x) * 6.0
 	if stats.attack_range_px > MELEE_RANGE_MAX:
 		var p: ProjectileScript = ProjectileScript.new()
 		p.setup(global_position + Vector2(0, -14), target, dmg, stats.attack_type, self, projectile_speed)

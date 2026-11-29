@@ -6,6 +6,7 @@ extends Node2D
 const HeroScript := preload("res://scripts/units/hero.gd")
 const HeroCommandScript := preload("res://scripts/systems/hero_command.gd")
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
+const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
 const END_CHECK_SECONDS := 0.5
@@ -44,6 +45,8 @@ func _ready() -> void:
 	ground.queue_redraw()
 	hud.setup(self)
 	World.unit_died.connect(_on_unit_died)
+	World.unit_damaged.connect(_on_unit_damaged)
+	Audio.play("level_start")
 
 
 ## 把局外养成应用到这一局：天赋加到英雄或队友身上，带着的装备开局就生效。
@@ -148,6 +151,23 @@ func get_result_stats() -> Dictionary:
 func _on_unit_died(_unit, killer) -> void:
 	if killer == hero:
 		_kills_by_hero += 1
+
+
+## 伤害数字（PR9）：只显示和英雄有关的——英雄打出去的白色，英雄挨的红色。
+## 全场都飘字太乱，而且一场会战几十个单位每秒都挨打
+func _on_unit_damaged(unit, amount: float, source) -> void:
+	if not is_instance_valid(unit) or amount < 1.0:
+		return
+	var hero_dealt: bool = source == hero
+	# 英雄召唤的水元素打的也算英雄打的
+	if not hero_dealt and source != null and is_instance_valid(source) \
+			and source.get("stats") != null and source.stats is UnitStats \
+			and source.stats.kind == "summon" and source.player == ally_player():
+		hero_dealt = true
+	if unit == hero:
+		Fx.text(unit.global_position + Vector2(0.0, -unit.sprite_height() - 26.0), "-%d" % int(amount), Fx.BLOOD)
+	elif hero_dealt:
+		Fx.text(unit.global_position + Vector2(0.0, -unit.sprite_height() - 22.0), "-%d" % int(amount), Fx.DAMAGE)
 
 
 func _unhandled_input(event: InputEvent) -> void:

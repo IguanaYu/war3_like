@@ -2,20 +2,27 @@ extends Node2D
 ## 中立营地：地图上一群守卫（野怪）加一份奖励。谁清掉守卫，奖励就归谁那一方。
 ## 生成用 World.spawn_camp(营地 key, 位置)。
 ##
-## 守卫：中立阵营，见谁都打，但只在营地附近转（单位自带的索敌范围和追击距离），
-##       待命时回血。守卫的行为全在 unit.gd 里，这里只负责摆人和数人头。
+## 守卫：中立阵营，只主动打英雄和召唤物（AI 的部队不主动打野怪，野怪也不主动打它们，
+##       被打了会还手），只在营地附近转（单位自带的索敌范围和追击距离），待命时回血。
+##       玩家把进攻信号点在营地上时守卫会被"点名"（provoke），之后和谁都打。
+##       守卫的行为全在 unit.gd 里，这里只负责摆人和数人头。
 ## 奖励类型（data/camps.json 里每个营地的 kind）：
 ##   economy   立刻给清营一方金和木，之后采集收入提高
 ##   reinforce 每隔一段时间派几个援军到清营一方的主基地
 ##   tech      清营一方的主基地立刻免费升二本（已二本则免费研究）
 ##   boss      大额金币 + 清营一方英雄三围提升
 ## 不刷新。一个营地只能被清一次。清掉时发 EventBus.camp_captured。
+## 营地中间有一张装饰图（camps.json 的 prop，PR9）：帐篷、泉水之类，不占格子、不能被打。
 
 signal captured(camp: Node)
+
+const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 守卫站位的圈：第一个 60 像素，之后每多一个远 22 像素
 const GUARD_RING_START := 60.0
 const GUARD_RING_STEP := 22.0
+## 营地装饰图缩放到多大（原图 512 像素）
+const PROP_SCALE := 0.2
 const KIND_COLORS := {
 	"economy": Color(0.95, 0.8, 0.25),
 	"reinforce": Color(0.75, 0.5, 1.0),
@@ -49,8 +56,25 @@ func setup(camp_data: Dictionary, world_pos: Vector2) -> void:
 
 func _ready() -> void:
 	_spawn_guards()
+	_spawn_prop()
 	World.unit_died.connect(_on_unit_died)
 	World.register_camp(self)
+
+
+## 营地中间的装饰图：压在圈上面、单位下面
+func _spawn_prop() -> void:
+	var path: String = String(data.get("prop", ""))
+	if path == "" or not ResourceLoader.exists(path):
+		return
+	var prop := Sprite2D.new()
+	prop.name = "Prop"
+	prop.texture = load(path)
+	prop.scale = Vector2(PROP_SCALE, PROP_SCALE)
+	# 图的底边对齐营地中心，看起来营地的圈是围着它画的
+	prop.offset = Vector2(0.0, -prop.texture.get_height() * 0.42)
+	prop.z_index = 1
+	prop.modulate = Color(1, 1, 1, 0.92)
+	add_child(prop)
 
 
 ## 在营地周围的圈上摆守卫
@@ -92,6 +116,9 @@ func _capture(killer: Node) -> void:
 			team = null       # 野怪自己人打死了最后一个，没人领奖
 	captured_by = team
 	queue_redraw()
+	# 清营的反馈：绿圈扩散、绿光四散（PR9）
+	Fx.ring(global_position, 120.0, CAPTURED_COLOR, 0.8)
+	Fx.burst(global_position, CAPTURED_COLOR, 18, 0.7, 90.0)
 	if team != null:
 		_apply_reward(team)
 		_give_xp(team)
@@ -215,4 +242,5 @@ func _draw() -> void:
 		text += "（已清）"
 	draw_arc(Vector2.ZERO, 96.0, 0.0, TAU, 64, Color(color.r, color.g, color.b, 0.35), 3.0)
 	draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, Color(color.r, color.g, color.b, 0.5), 2.0)
-	draw_string(ThemeDB.fallback_font, Vector2(-70.0, -108.0), text, HORIZONTAL_ALIGNMENT_LEFT, 160, 13, color)
+	# 名字写在圈的上方、居中：营地里有了装饰图（PR9）之后，写在圈里会被图和守卫挡住
+	draw_string(ThemeDB.fallback_font, Vector2(-80.0, -138.0), text, HORIZONTAL_ALIGNMENT_CENTER, 160, 13, color)

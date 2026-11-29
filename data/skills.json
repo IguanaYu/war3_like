@@ -159,8 +159,9 @@
    "requires_tier": 1,
    "requires_buildings": [],
    "abilities": [],
-   "sprite": "",
-   "sprite_scale": 0.12
+   "sprite": "res://assets/sprites/units/un_shade.png",
+   "sprite_scale": 0.14,
+   "tint": "#6cc4ff"
   }
  }
 }

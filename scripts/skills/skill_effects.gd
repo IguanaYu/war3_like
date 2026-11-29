@@ -4,8 +4,10 @@ extends RefCounted
 ##
 ## 约定：法术伤害一律调 take_damage(伤害, 来源, "spell", true)——
 ## 吃"法术对护甲类型"的克制倍率（对英雄是 70%），但不吃护甲值的减免。
+## 每个技能放的时候顺带调一次 Fx（PR9）：只是画面，不影响结算和测试。
 
 const BuildingScript := preload("res://scripts/buildings/building.gd")
+const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 施放一个技能。target_pos 是地面点，target 是选中的单位或建筑，用哪个看 data.target
 static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target) -> void:
@@ -37,6 +39,9 @@ static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2) ->
 		if u.global_position.distance_to(center) > data.radius_px:
 			continue
 		u.take_damage(damage, hero, "spell", true)
+	# 一波冰雨：圈里炸开一圈蓝色的点
+	Fx.burst(center, Fx.ICE, 16, 0.35, data.radius_px)
+	Fx.ring(center, data.radius_px, Fx.ICE, 0.4)
 
 
 static func _summon(hero, data: SkillData, p: Dictionary) -> void:
@@ -53,11 +58,16 @@ static func _summon(hero, data: SkillData, p: Dictionary) -> void:
 		unit.modifiers.set_base("attack_damage", (unit.stats.damage_min + unit.stats.damage_max) * 0.5 * damage_scale)
 		unit.apply_timed_life(float(p.get("duration", 60.0)))
 		hero.summons.append(unit)
+		Fx.burst(pos, Fx.TELEPORT, 10, 0.5, 50.0)
+	Fx.ring(hero.global_position, 110.0, Fx.TELEPORT, 0.5)
 
 
 static func _storm_bolt(hero, p: Dictionary, target) -> void:
 	if target == null or not is_instance_valid(target) or target.dead:
 		return
+	# 一道金光飞过去，到了再炸开。伤害是即时结算的，光只是给人看的
+	Fx.bolt(hero.global_position + Vector2(0.0, -24.0), target.global_position, Fx.HOLY, 0.15)
+	Fx.burst(target.global_position, Fx.HOLY, 8, 0.3, 40.0)
 	target.take_damage(float(p.get("damage", 0.0)), hero, "spell", true)
 	# 目标可能被这一锤打死了
 	if is_instance_valid(target) and not target.dead:
@@ -66,6 +76,8 @@ static func _storm_bolt(hero, p: Dictionary, target) -> void:
 
 static func _thunder_clap(hero, data: SkillData, p: Dictionary) -> void:
 	var center: Vector2 = hero.global_position
+	Fx.ring(center, data.radius_px, Fx.SLOW, 0.45)
+	Fx.burst(center, Fx.SLOW, 14, 0.4, data.radius_px * 0.8)
 	for u in UnitGrid.query(center, data.radius_px):
 		if not _is_enemy_of(hero, u):
 			continue
@@ -82,12 +94,16 @@ static func _avatar(hero, p: Dictionary) -> void:
 	hero.add_timed_modifier("avatar", "armor", float(p.get("armor", 0.0)), 1.0, duration)
 	hero.add_timed_modifier("avatar", "attack_damage", float(p.get("damage", 0.0)), 1.0, duration)
 	hero.heal(float(p.get("hp", 0.0)))
+	Fx.ring(hero.global_position, 90.0, Fx.HOLY, 0.6)
+	Fx.text(hero.global_position + Vector2(0.0, -70.0), "天神下凡", Fx.HOLY)
 
 
 static func _mass_teleport(hero, data: SkillData, target) -> void:
 	if target == null or not is_instance_valid(target) or target.dead:
 		return
 	var dest: Vector2 = target.center() if target is BuildingScript else target.global_position
+	var source: Vector2 = hero.global_position
+	Fx.ring(source, data.radius_px, Fx.TELEPORT, 0.5)
 	var movers: Array = [hero]
 	for u in UnitGrid.query(hero.global_position, data.radius_px):
 		if not _is_ally_of(hero, u):
@@ -97,6 +113,7 @@ static func _mass_teleport(hero, data: SkillData, target) -> void:
 	for i in movers.size():
 		var offset := Vector2.from_angle(TAU * float(i) / float(movers.size())) * 70.0
 		movers[i].teleport_to(World.find_free_spot(dest + offset, movers[i].stats.radius))
+	Fx.ring(dest, 100.0, Fx.TELEPORT, 0.5)
 
 
 static func _is_enemy_of(hero, u) -> bool:
