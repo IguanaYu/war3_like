@@ -1,0 +1,41 @@
+{
+ "_note": "局外养成（PR8）：用功勋买的天赋、装备，以及英雄解锁。数值是自己定的，PR10 校准。存在 user:// 的存档里，跨关卡保留",
+ "heroes": [
+  {
+   "key": "hu_archmage", "cost": 0, "name_cn": "大法师",
+   "desc": "远程法系：暴风雪、召唤水元素、辉煌光环、群体传送"
+  },
+  {
+   "key": "hu_mountain_king", "cost": 300, "name_cn": "山丘之王",
+   "desc": "近战坦克：风暴之锤、雷霆一击、重击、天神下凡"
+  }
+ ],
+ "talents": [
+  {
+   "key": "might", "name_cn": "勇武", "max_level": 3, "costs": [80, 160, 280],
+   "effect": {"stats": 2},
+   "desc": "英雄的力量、敏捷、智力各 +2（每级）"
+  },
+  {
+   "key": "logistics", "name_cn": "统御", "max_level": 3, "costs": [80, 160, 280],
+   "effect": {"income": 0.1},
+   "desc": "AI 队友的采集收入 +10%（每级）"
+  },
+  {
+   "key": "resilience", "name_cn": "坚韧", "max_level": 3, "costs": [60, 120, 200],
+   "effect": {"respawn": -3},
+   "desc": "英雄的复活时间 -3 秒（每级）"
+  }
+ ],
+ "_talent_note": "每系三级。costs 是升到第 1、2、3 级各要多少功勋；effect 是每一级的效果，main.gd 的 apply_meta 按它加到英雄或队友身上",
+ "items": [
+  {"key": "amulet", "name_cn": "力量护符", "cost": 60, "stats": [6, 0, 0], "desc": "力量 +6"},
+  {"key": "tome", "name_cn": "智慧之书", "cost": 60, "stats": [0, 0, 6], "desc": "智力 +6"},
+  {"key": "boots", "name_cn": "敏捷之靴", "cost": 60, "stats": [0, 6, 0], "desc": "敏捷 +6"},
+  {"key": "ring", "name_cn": "生命戒指", "cost": 60, "hp": 150, "desc": "血上限 +150"},
+  {"key": "sapphire", "name_cn": "蓝宝石", "cost": 60, "mana": 150, "desc": "法力上限 +150"},
+  {"key": "blade", "name_cn": "淬毒之刃", "cost": 80, "damage": 6, "desc": "攻击 +6"}
+ ],
+ "equip_slots": 2,
+ "_item_note": "装备用功勋买一次就永久拥有；每局最多带 equip_slots 件，开局就生效。stats 是 [力量, 敏捷, 智力]"
+}

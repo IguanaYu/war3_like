@@ -3,10 +3,12 @@ extends Node
 ## 关卡场景挂在本节点的 GameHost 下面；各画面画在 Screens 这个 CanvasLayer 上（关卡里的 HUD 在更低的层）。
 ## 结算和暂停时暂停整棵场景树，所以 Screens 和它的子节点都是 ALWAYS 处理。
 ## 本场景是工程的启动场景（project.godot 的 run/main_scene）。
+## PR8：标题和选关都能进养成画面（meta_screen.gd），养成里选的英雄是下一局用的英雄。
 
 const TitleScreen := preload("res://scripts/ui/title_screen.gd")
 const LevelSelectScreen := preload("res://scripts/ui/level_select_screen.gd")
 const ResultScreen := preload("res://scripts/ui/result_screen.gd")
+const MetaScreen := preload("res://scripts/ui/meta_screen.gd")
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 
 ## 主基地倒下之后，让玩家看两秒再弹结算
@@ -17,6 +19,8 @@ var game = null
 var title_screen
 var select_screen
 var result_screen
+var meta_screen
+var _screen_before_meta = null     # 从哪个画面进的养成，返回时就回哪
 
 @onready var game_host: Node = $GameHost
 @onready var screens: CanvasLayer = $Screens
@@ -30,18 +34,43 @@ func _ready() -> void:
 	select_screen.name = "LevelSelectScreen"
 	result_screen = ResultScreen.new()
 	result_screen.name = "ResultScreen"
-	for screen in [title_screen, select_screen, result_screen]:
+	meta_screen = MetaScreen.new()
+	meta_screen.name = "MetaScreen"
+	for screen in _all_screens():
 		screens.add_child(screen)
 	title_screen.start_requested.connect(_go_to_level_select)
+	title_screen.meta_requested.connect(show_meta.bind(title_screen))
 	select_screen.level_chosen.connect(start_level)
 	select_screen.back_requested.connect(_show.bind(title_screen))
+	select_screen.meta_requested.connect(show_meta.bind(select_screen))
 	result_screen.retry_requested.connect(func() -> void: start_level(current_level_key))
 	result_screen.next_requested.connect(_on_next_level)
 	result_screen.quit_requested.connect(_quit_to_menu)
+	meta_screen.back_requested.connect(_back_from_meta)
+	# 养成里买了东西：选关画面上的功勋和英雄名要跟着变
+	meta_screen.changed.connect(func() -> void: select_screen.refresh())
 	EventBus.level_ended.connect(_on_level_ended)
 	EventBus.restart_requested.connect(_restart)
 	EventBus.return_to_menu_requested.connect(_quit_to_menu)
 	_show(title_screen)
+
+
+func _all_screens() -> Array:
+	return [title_screen, select_screen, result_screen, meta_screen]
+
+
+## 打开养成画面。from 是进来之前的画面，返回时回到它
+func show_meta(from) -> void:
+	_screen_before_meta = from
+	meta_screen.refresh()
+	_show(meta_screen)
+
+
+func _back_from_meta() -> void:
+	var target = _screen_before_meta if _screen_before_meta != null else title_screen
+	if target == select_screen:
+		select_screen.refresh()
+	_show(target)
 
 
 ## 开始一关：清掉上一关，摆新的，生成英雄。之后的胜负由 main.gd 监视并发 EventBus.level_ended
@@ -52,7 +81,7 @@ func start_level(level_key: String) -> void:
 	game = load("res://scenes/main.tscn").instantiate()
 	game.level_key = level_key
 	game_host.add_child(game)
-	for screen in [title_screen, select_screen, result_screen]:
+	for screen in _all_screens():
 		screen.visible = false
 
 
@@ -94,7 +123,7 @@ func _go_to_level_select() -> void:
 
 
 func _show(screen) -> void:
-	for s in [title_screen, select_screen, result_screen]:
+	for s in _all_screens():
 		s.visible = s == screen
 
 

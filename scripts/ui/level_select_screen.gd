@@ -8,6 +8,7 @@ const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 
 signal level_chosen(level_key: String)
 signal back_requested
+signal meta_requested         # PR8：去养成画面
 
 const CARD_WIDTH := 360.0
 const LOCKED := "未解锁"
@@ -49,6 +50,10 @@ func _ready() -> void:
 	_merit_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_merit_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_merit_label)
+	var meta := UITheme.button("养成", UITheme.FONT_BODY, 80.0)
+	meta.name = "MetaButton"
+	meta.pressed.connect(func() -> void: meta_requested.emit())
+	header.add_child(meta)
 	var back := UITheme.button("返回标题", UITheme.FONT_BODY, 120.0)
 	back.name = "BackButton"
 	back.pressed.connect(func() -> void: back_requested.emit())
@@ -66,7 +71,8 @@ func _ready() -> void:
 
 ## 按照 data/levels.json 和存档重画卡片
 func refresh() -> void:
-	_merit_label.text = "功勋 %d" % SaveData.merits
+	var hero_name := String(DataRegistry.get_hero_meta(SaveData.selected_hero).get("name_cn", SaveData.selected_hero))
+	_merit_label.text = "功勋 %d      下一局的英雄：%s" % [SaveData.merits, hero_name]
 	for child in _cards.get_children():
 		child.queue_free()
 	for key in LevelBuilder.level_keys():

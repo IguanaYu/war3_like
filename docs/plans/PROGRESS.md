@@ -14,7 +14,7 @@
 | PR5 英雄与技能 | [PR5_英雄与技能.md](PR5_英雄与技能.md) | 已完成 | 见回执 6 |
 | PR6 中立营地 | [PR6_中立营地.md](PR6_中立营地.md) | 已完成 | 见回执 7 |
 | PR7 关卡与 HUD | [PR7_关卡与HUD.md](PR7_关卡与HUD.md) | 已完成 | 见回执 8 |
-| PR8 局外养成 | [PR8_局外养成.md](PR8_局外养成.md) | 待执行（依赖 PR7） | — |
+| PR8 局外养成 | [PR8_局外养成.md](PR8_局外养成.md) | 已完成 | 见回执 9 |
 | PR9 美术与反馈 | [PR9_美术与反馈.md](PR9_美术与反馈.md) | 待执行（依赖 PR8；先生成音效、复制贴图） | — |
 | PR10 数值与节奏 | 制作中 | — | — |
 
@@ -134,3 +134,14 @@
   - 工作区里有一个未跟踪的 `assets/frontier_2d/` 目录（一批 PNG 贴图 + preview.png + prompts.md + README.md），时间戳是 22:33，正好是本次 PR 跑验证/截图的时间段，但**不在 PR7 规格里**，疑似是并行流程或用户放置的美术素材（可能是 PR9 方向）。我没有把它纳入本次提交，保持未跟踪，留给它的归属流程处理。后面接手的人如果确认它是 PR9 该用的素材，再单独提交。
   - PR7 起启动场景是 shell.tscn（标题画面），关卡场景是 main.tscn；`--script` 模式下 autoload 的全局名不可直接引用，要 `root.get_node("EventBus")` 这样拿（自检脚本一开始在这上面报了一次编译错，已改）。这条和 PR5/PR6 回执里"带窗口自检"的经验一样，供后续自检复用。
   - `SaveData` 和 `UIBoundsValidator` 两个新 autoload 排在 PathGrid 之后，项目已能正常启动（导入时日志里能看到 "UIBoundsValidator autoload registered"）。
+
+### PR8 局外养成 · 已完成 · 2026-11-29 · 执行者：ZCode（GLM）
+
+- 验证输出：tools\verify.bat -> ALL PASSED（脚本 73 / 测试 191 / 检查 2187，三个数字与规格逐字一致；第 4 步界面检查 6 个画面全过：title / level select / meta screen / game hud / pause menu / result）。tools\verify.bat pr8 -> 19 测试 / 131 检查全过。12 分钟模拟 -> SIM RESULT: PASS，统计与 PR7 完全一致（友方进攻 1 次 / 敌方 0 次，死亡 63，最大交战 7，营地 8 清 0）。两份正式输出都没有 SCRIPT ERROR 或 ERROR:。
+- 录入方式：同前。12 个文件（4 新建 + 8 整文件替换）用一次性 Python 脚本从规格代码块原样抽进工程，行数逐一与规格标注一致（meta.json 41、meta_screen.gd 250、test_meta.gd 224、test_meta_screen.gd 162、save_data.gd 249、data_registry.gd 235、main.gd 155、shell.gd 144、level_select_screen.gd 124、title_screen.gd 71、hero.gd 461、check_ui.gd 75），脚本用完已删。
+- 人工检查：7.2 八条全部确认。用临时 --script 自驱动脚本（带窗口加速跑 + 引擎内部截图），截图 4 张在 C:\temp\war3_pr8\：01 标题画面多出"养成"按钮（开始/养成/退出）；02 养成初始态（功勋 0，三列齐全，山丘之王"未解锁"+解锁 300 灰着，三个天赋"功勋不够（要 80/60）"灰着，六件装备"购买"灰着）；03 给 2000 功勋后点勇武升级 + 买戒指带上 + 解锁选山丘之王（勇武 1/3 级、按钮变"升级（160）"、戒指变"卸下"、山丘之王"已选择"、大法师变"选择"、功勋 2000->1560）；04 返回选关（顶栏"功勋 1560　下一局的英雄：山丘之王"，三张卡片正常）。养成画面越界/重叠由 test_meta_screen 和 check_ui 的"meta screen"覆盖。
+- 和规格不一致的地方：无（代码与规格逐字一致，12 个文件行数全部对上）。
+- 留给后面的问题：
+  - `assets/frontier_2d/` 仍是上轮遗留的未跟踪目录（PR7 回执里提过），本次同样没有纳入提交，保持未跟踪。
+  - 本次新增了工作区记忆目录 `.workbuddy/`（执行 AI 的会话日志），未纳入 git 提交（和 `.zcode/` 一样属于本地会话数据）。如果计划作者希望把 `.workbuddy/` 也纳入版本管理，请补充到 `.gitignore` 或明确要求。
+  - 存档升到 2 版：PR7 的 1 版存档读进来功勋和进度不丢、养成从零开始；版本号大于 2 的也当新存档。默认英雄永远可用、带的装备超过格子数时多的丢掉，这两条兜底都由 test_meta 的 test_version_one_save_is_upgraded 覆盖。

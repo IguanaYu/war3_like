@@ -1,10 +1,11 @@
 extends Control
-## 标题画面（PR7）：左边一张英雄图，右边标题、一句话介绍、开始 / 退出。
-## PR8 会在这里加"养成"入口。
+## 标题画面（PR7）：左边一张英雄图，右边标题、一句话介绍、开始 / 养成 / 退出。
+## 养成入口是 PR8 加的。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 
 signal start_requested
+signal meta_requested         # PR8：去养成画面
 
 
 func _init() -> void:
@@ -60,6 +61,10 @@ func _ready() -> void:
 	spacer1.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(spacer1)
 	box.add_child(start)
+	var meta := UITheme.button("养成", UITheme.FONT_BODY, 240.0)
+	meta.name = "MetaButton"
+	meta.pressed.connect(func() -> void: meta_requested.emit())
+	box.add_child(meta)
 	var quit := UITheme.button("退出", UITheme.FONT_BODY, 240.0)
 	quit.name = "QuitButton"
 	quit.pressed.connect(func() -> void: get_tree().quit())

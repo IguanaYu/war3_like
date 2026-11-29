@@ -16,6 +16,7 @@ const SkillEffectsScript := preload("res://scripts/skills/skill_effects.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
 
 const FOLLOW_DISTANCE := 200.0      # 召唤物离英雄超过这么远就跟上来
+const MIN_RESPAWN_SECONDS := 3.0    # 复活时间最短这么多（天赋减不到比它更短）
 
 var hero_stats: HeroStats
 var level: int = 1
@@ -27,6 +28,7 @@ var intelligence: float = 0.0
 var skills: Array = []              # 四个 SkillRuntime，顺序对应 Q W E R
 var summons: Array = []             # 自己召唤出来、还活着的单位
 var respawn_seconds: float = 0.0    # 这次要等多久
+var respawn_bonus_seconds: float = 0.0   # 局外天赋对复活时间的修正（负数 = 更快），main.gd 开局设置
 
 var _respawn_left: float = -1.0
 var _channels: Array = []           # 正在引导的技能（暴风雪的几波）
@@ -396,7 +398,9 @@ func die(killer) -> void:
 	visible = false
 	var rules: Dictionary = DataRegistry.hero_rules
 	respawn_seconds = float(rules.get("respawn_base_seconds", 15)) \
-		+ float(rules.get("respawn_seconds_per_level", 2)) * float(level)
+		+ float(rules.get("respawn_seconds_per_level", 2)) * float(level) + respawn_bonus_seconds
+	# 天赋最多把复活时间减到 3 秒
+	respawn_seconds = maxf(MIN_RESPAWN_SECONDS, respawn_seconds)
 	_respawn_left = respawn_seconds
 	EventBus.alert.emit("%s 倒下了，%.0f 秒后复活" % [stats.name_cn, respawn_seconds], global_position)
 

@@ -2,7 +2,8 @@ extends Node
 ## 数据注册表（autoload：DataRegistry）。启动时把 data/ 下的 JSON 读成内存对象。
 ## 改数值的流程：改 tools/import_wc3_data.py 里的名单（兵种 / 建筑数值），
 ## 或 data/constants.json（规则参数）、data/heroes.json 和 data/skills.json（英雄与技能）、
-## data/camps.json（中立营地）、data/levels.json（关卡），然后重跑导入脚本（只有兵种建筑数值需要）、重启游戏。
+## data/camps.json（中立营地）、data/levels.json（关卡）、data/meta.json（局外养成），
+## 然后重跑导入脚本（只有兵种建筑数值需要）、重启游戏。
 
 var units: Dictionary = {}        # key -> UnitStats（含召唤物）
 var buildings: Dictionary = {}    # key -> BuildingStats
@@ -13,6 +14,10 @@ var hero_rules: Dictionary = {}   # heroes.json 里的 rules
 var camps: Dictionary = {}        # key -> camps.json 里的营地定义（原始字典）
 var maps: Dictionary = {}         # key -> levels.json 里的地图（原始字典）
 var levels: Dictionary = {}       # key -> levels.json 里的关卡（原始字典）
+var meta: Dictionary = {}         # meta.json 整份
+var talents: Dictionary = {}      # key -> 天赋定义
+var items: Dictionary = {}        # key -> 装备定义
+var meta_heroes: Dictionary = {}  # key -> 英雄在养成里的定义（价钱、介绍）
 var constants: Dictionary = {}
 var load_errors: PackedStringArray = PackedStringArray()
 
@@ -30,6 +35,10 @@ func reload_all() -> void:
 	camps.clear()
 	maps.clear()
 	levels.clear()
+	meta.clear()
+	talents.clear()
+	items.clear()
+	meta_heroes.clear()
 	load_errors = PackedStringArray()
 	constants = _read_json("constants.json")
 	DamageTable.load_table(_read_json("damage_table.json"))
@@ -60,6 +69,9 @@ func reload_all() -> void:
 	var level_doc := _read_json("levels.json")
 	maps = level_doc.get("maps", {})
 	levels = level_doc.get("levels", {})
+	# 局外养成（PR8）：整份原样存着，再整理成三张表
+	meta = _read_json("meta.json")
+	_index_meta()
 
 
 func get_unit(key: String) -> UnitStats:
@@ -124,6 +136,50 @@ func level_keys() -> Array:
 	for item in ordered:
 		keys.append(item[1])
 	return keys
+
+
+# ---------------------------------------------------------------------------
+# 局外养成（meta.json）
+# ---------------------------------------------------------------------------
+
+## 一条天赋的定义。key 不存在返回 {}
+func get_talent(talent_key: String) -> Dictionary:
+	var data: Dictionary = talents.get(talent_key, {})
+	if data.is_empty():
+		push_error("DataRegistry: 未知的天赋 key: %s" % talent_key)
+	return data
+
+
+## 一件装备的定义。key 不存在返回 {}
+func get_item(item_key: String) -> Dictionary:
+	var data: Dictionary = items.get(item_key, {})
+	if data.is_empty():
+		push_error("DataRegistry: 未知的装备 key: %s" % item_key)
+	return data
+
+
+## 一个英雄在养成里的定义（价钱、介绍）。key 不存在返回 {}
+func get_hero_meta(hero_key: String) -> Dictionary:
+	var data: Dictionary = meta_heroes.get(hero_key, {})
+	if data.is_empty():
+		push_error("DataRegistry: 未知的英雄 key: %s" % hero_key)
+	return data
+
+
+## 把 meta.json 的三个列表整理成 key -> 定义
+func _index_meta() -> void:
+	talents = _index_by_key(meta.get("talents", []))
+	items = _index_by_key(meta.get("items", []))
+	meta_heroes = _index_by_key(meta.get("heroes", []))
+
+
+## [{"key": ..., ...}, ...] -> {key: 那一项, ...}，没有 key 的项跳过
+static func _index_by_key(list) -> Dictionary:
+	var result: Dictionary = {}
+	for entry in list:
+		if entry is Dictionary and entry.has("key"):
+			result[String(entry["key"])] = entry
+	return result
 
 
 ## 某势力的战斗单位 key（不含工人、英雄、召唤物），按 key 排序

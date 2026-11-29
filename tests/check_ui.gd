@@ -1,6 +1,6 @@
 extends SceneTree
 ## 界面越界 / 重叠检查（PR7 起，verify.bat 的第 4 步）。用 ui_safety 插件的校验器把每个画面扫一遍：
-## 标题、选关、关卡里的 HUD、暂停菜单、结算。在工程根目录运行：
+## 标题、选关、养成、关卡里的 HUD、暂停菜单、结算。在工程根目录运行：
 ##   godot --headless --path . --script res://tests/check_ui.gd
 ## 退出码：0 = 全部画面没有问题，1 = 有越界或重叠（详情看输出），2 = 校验器没加载上。
 ## 改了任何界面（HUD、菜单、按钮）之后都要跑。热键 F3 能在窗口里把所有控件的框画出来。
@@ -33,6 +33,13 @@ func _run() -> void:
 	problems += await _check(validator, "title")
 	shell._go_to_level_select()
 	problems += await _check(validator, "level select")
+	# 养成画面：先给够功勋并把第二英雄、几件装备买上，让三种按钮状态都出现
+	save.merits = 2000
+	shell.show_meta(shell.select_screen)
+	await physics_frame
+	problems += await _check(validator, "meta screen")
+	shell._back_from_meta()
+	await physics_frame
 	shell.start_level(TUTORIAL)
 	problems += await _check(validator, "game hud")
 	shell.game.hud.toggle_pause()

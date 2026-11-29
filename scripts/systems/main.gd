@@ -13,6 +13,9 @@ const END_CHECK_SECONDS := 0.5
 ## 要加载哪一关（data/levels.json 的 key）。空 = standard
 @export var level_key := ""
 
+## 用哪个英雄（data/heroes.json 的 key）。空 = 存档里选的英雄
+@export var hero_key := ""
+
 var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
 var hero: HeroScript
@@ -30,13 +33,44 @@ func _ready() -> void:
 	var key := level_key if level_key != "" else LevelBuilder.DEFAULT_LEVEL
 	_bases = LevelBuilder.build_level(key)
 	level = _bases["level"]
-	hero = World.spawn_unit("hu_archmage", ally_player(), _bases["hero_spawn"])
+	var chosen_hero := hero_key if hero_key != "" else SaveData.selected_hero
+	if not SaveData.is_hero_unlocked(chosen_hero):
+		chosen_hero = SaveData.DEFAULT_HERO
+	hero = World.spawn_unit(chosen_hero, ally_player(), _bases["hero_spawn"])
+	apply_meta()
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
 	ground.map_rect = World.map_rect
 	ground.queue_redraw()
 	hud.setup(self)
 	World.unit_died.connect(_on_unit_died)
+
+
+## 把局外养成应用到这一局：天赋加到英雄或队友身上，带着的装备开局就生效。
+## 每一样都按 meta.json 里的 effect / 数值算，这里不写死数字
+func apply_meta() -> void:
+	var might := SaveData.talent_level("might")
+	if might > 0:
+		var per_level := float(DataRegistry.get_talent("might").get("effect", {}).get("stats", 0))
+		hero.add_bonus_stats(per_level * might, per_level * might, per_level * might)
+	var logistics := SaveData.talent_level("logistics")
+	if logistics > 0:
+		ally_player().income_mult += float(DataRegistry.get_talent("logistics").get("effect", {}).get("income", 0.0)) * logistics
+	hero.respawn_bonus_seconds = float(DataRegistry.get_talent("resilience").get("effect", {}).get("respawn", 0.0)) \
+		* SaveData.talent_level("resilience")
+	for key in SaveData.equipped:
+		var item: Dictionary = DataRegistry.get_item(String(key))
+		var stats: Array = item.get("stats", [0, 0, 0])
+		hero.add_bonus_stats(float(stats[0]), float(stats[1]), float(stats[2]))
+		if float(item.get("hp", 0)) != 0.0:
+			hero.modifiers.add_modifier("meta", "max_hp", float(item["hp"]), 1.0)
+		if float(item.get("mana", 0)) != 0.0:
+			hero.modifiers.add_modifier("meta", "max_mana", float(item["mana"]), 1.0)
+		if float(item.get("damage", 0)) != 0.0:
+			hero.modifiers.add_modifier("meta", "attack_damage", float(item["damage"]), 1.0)
+	# 装备是开局就戴着的：加完之后回满
+	hero.hp = hero.max_hp()
+	hero.mana = hero.max_mana()
 
 
 func _process(_delta: float) -> void:
