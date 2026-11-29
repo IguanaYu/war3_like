@@ -1,0 +1,53 @@
+extends RefCounted
+## 测试用例基类。测试文件用路径继承它：
+##   extends "res://tests/support/test_case.gd"
+## 每个以 test_ 开头的方法是一个测试，运行器会逐个调用；方法里可以 await frames(n) / seconds(s)。
+
+var tree: SceneTree
+var case_name: String = ""
+var failures: Array[String] = []
+var checks: int = 0
+
+
+## 每个测试开始前调用，可覆盖
+func setup() -> void:
+	pass
+
+
+## 每个测试结束后调用（无论成功失败），可覆盖
+func teardown() -> void:
+	pass
+
+
+## 断言条件成立
+func ok(condition: bool, message: String) -> void:
+	checks += 1
+	if not condition:
+		failures.append(message)
+		print("    x %s" % message)
+
+
+## 断言相等
+func eq(actual, expected, message: String) -> void:
+	ok(actual == expected, "%s（期望 %s，实际 %s）" % [message, str(expected), str(actual)])
+
+
+## 断言两个浮数相近
+func near(actual: float, expected: float, tolerance: float, message: String) -> void:
+	ok(absf(actual - expected) <= tolerance, "%s（期望 %.4f，误差不超过 %.4f，实际 %.4f）" % [message, expected, tolerance, actual])
+
+
+## 直接记一条失败
+func fail(message: String) -> void:
+	ok(false, message)
+
+
+## 等待 n 个物理帧（60 帧 = 1 秒游戏时间）
+func frames(n: int) -> void:
+	for i in n:
+		await tree.physics_frame
+
+
+## 等待 n 秒游戏时间
+func seconds(s: float) -> void:
+	await frames(int(ceil(s * 60.0)))

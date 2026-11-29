@@ -1,0 +1,52 @@
+{
+ "_note": "规则参数。改这个文件不用重跑导入脚本，重启游戏即可。数值在 PR10 用模拟校准。",
+ "economy": {
+  "start_gold": 500,
+  "start_lumber": 150,
+  "gold_per_trip": 10,
+  "lumber_per_trip": 10,
+  "mine_time": 1.0,
+  "chop_time": 4.0,
+  "tree_lumber": 40,
+  "mine_gold": 6000
+ },
+ "upgrades": {
+  "attack": {
+   "name_cn": "攻击升级",
+   "_source": "人族铁匠铺剑 / 火药升级的官方费用；兽族战争磨坊首版先用同一套，PR10 再分族",
+   "levels": [
+    {"gold": 100, "lumber": 50, "time": 60, "min_tier": 1, "damage_bonus": 1.5},
+    {"gold": 150, "lumber": 175, "time": 60, "min_tier": 2, "damage_bonus": 3.0}
+   ]
+  },
+  "armor": {
+   "name_cn": "护甲升级",
+   "_source": "人族铁匠铺护甲升级的官方费用",
+   "levels": [
+    {"gold": 100, "lumber": 50, "time": 60, "min_tier": 1, "armor_bonus": 2},
+    {"gold": 125, "lumber": 75, "time": 60, "min_tier": 2, "armor_bonus": 4}
+   ]
+  }
+ },
+ "unit": {
+  "acquire_range_px": 240,
+  "guard_leash_px": 320,
+  "acquire_interval": 0.3,
+  "repath_interval": 0.8,
+  "stuck_seconds": 0.8,
+  "give_up_seconds": 3.0,
+  "separation_radius": 44.0,
+  "separation_weight": 1.2,
+  "projectile_speed_px": 600.0,
+  "corpse_seconds": 0.6
+ },
+ "ai": {
+  "think_interval": 2.0,
+  "target_workers": 12,
+  "gold_workers": 5,
+  "start_workers": 5,
+  "tier2_minute": 3.0,
+  "food_margin": 6,
+  "army_cap_t1": 8
+ }
+}

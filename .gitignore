@@ -1,0 +1,7 @@
+# Godot 的导入缓存和编辑器状态，不上传
+.godot/
+
+# 系统垃圾文件
+Thumbs.db
+Desktop.ini
+*.tmp

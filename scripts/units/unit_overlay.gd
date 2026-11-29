@@ -1,0 +1,46 @@
+extends Node2D
+## 单位脚下的绘制：影子、选中圈、血条；没有贴图时画一个阵营色圆点占位。
+## 挂在 Unit 的 Overlay 子节点上，由 Unit 定期调用 queue_redraw()。
+
+const BAR_W := 30.0
+const BAR_H := 4.0
+
+## 三种阵营的占位颜色和选中圈颜色（PR9 换成正式阵营色配置）
+const TEAM_COLORS := {
+	0: Color(0.25, 0.55, 1.0),     # 友方：蓝
+	1: Color(1.0, 0.25, 0.2),      # 敌方：红
+	2: Color(0.85, 0.75, 0.3),     # 中立：黄
+}
+
+const UnitScript := preload("res://scripts/units/unit.gd")
+
+var unit: UnitScript
+
+
+func _ready() -> void:
+	unit = get_parent() as UnitScript
+
+
+func _draw() -> void:
+	if unit == null or unit.stats == null:
+		return
+	var radius: float = unit.stats.radius
+	# 影子（压扁的圆）
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.5))
+	draw_circle(Vector2.ZERO, radius * 1.15, Color(0, 0, 0, 0.28))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var color: Color = TEAM_COLORS.get(unit.player.team if unit.player != null else 2, Color.GRAY)
+	# 没有贴图时用阵营色圆点占位
+	if unit.body_sprite.texture == null:
+		draw_circle(Vector2.ZERO, radius, color)
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 20, color.darkened(0.5), 1.5)
+	# 选中圈
+	if unit.is_selected:
+		draw_arc(Vector2(0, 2), radius + 5.0, 0.0, TAU, 28, Color(0.3, 1.0, 0.45, 0.95), 1.6)
+	# 血条：选中或受伤时显示
+	if unit.hp < unit.max_hp() - 0.01 or unit.is_selected:
+		var ratio: float = clampf(unit.hp / unit.max_hp(), 0.0, 1.0)
+		var top: float = -unit.sprite_height() - 9.0
+		draw_rect(Rect2(-BAR_W * 0.5, top, BAR_W, BAR_H), Color(0, 0, 0, 0.75))
+		var fill := Color(0.2, 0.9, 0.25) if ratio > 0.35 else Color(0.95, 0.2, 0.15)
+		draw_rect(Rect2(-BAR_W * 0.5 + 1.0, top + 1.0, (BAR_W - 2.0) * ratio, BAR_H - 2.0), fill)

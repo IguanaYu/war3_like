@@ -1,0 +1,72 @@
+{
+ "_source": [
+  "https://classic.battle.net/war3/basics/armorandweapontypes.shtml",
+  "https://warcraft.wiki.gg/wiki/Warcraft_III_armor_and_attack_types"
+ ],
+ "armor_types": [
+  "light",
+  "medium",
+  "heavy",
+  "unarmored",
+  "fortified",
+  "hero"
+ ],
+ "table": {
+  "normal": {
+   "light": 100,
+   "medium": 150,
+   "heavy": 100,
+   "unarmored": 100,
+   "fortified": 70,
+   "hero": 100
+  },
+  "pierce": {
+   "light": 200,
+   "medium": 75,
+   "heavy": 100,
+   "unarmored": 150,
+   "fortified": 35,
+   "hero": 50
+  },
+  "siege": {
+   "light": 100,
+   "medium": 50,
+   "heavy": 100,
+   "unarmored": 150,
+   "fortified": 150,
+   "hero": 50
+  },
+  "magic": {
+   "light": 125,
+   "medium": 75,
+   "heavy": 200,
+   "unarmored": 100,
+   "fortified": 35,
+   "hero": 50
+  },
+  "hero": {
+   "light": 100,
+   "medium": 100,
+   "heavy": 100,
+   "unarmored": 100,
+   "fortified": 50,
+   "hero": 100
+  },
+  "chaos": {
+   "light": 100,
+   "medium": 100,
+   "heavy": 100,
+   "unarmored": 100,
+   "fortified": 100,
+   "hero": 100
+  },
+  "spell": {
+   "light": 100,
+   "medium": 100,
+   "heavy": 100,
+   "unarmored": 100,
+   "fortified": 100,
+   "hero": 70
+  }
+ }
+}

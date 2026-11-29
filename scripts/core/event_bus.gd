@@ -1,0 +1,22 @@
+extends Node
+## 游戏级事件总线（autoload：EventBus）。只放信号，不放逻辑。
+## HUD、音效、关卡管理这类"关心发生了什么但不参与逻辑"的模块监听这里，
+## 单位和建筑的生成 / 受伤 / 死亡信号在 World 上。
+
+## 一条需要给玩家看的提示（"友军基地遭受攻击"等）
+signal alert(message: String, world_pos: Vector2)
+
+## 玩家对 AI 队友发了信号。kind = "attack" / "defend"（PR4）
+signal ally_signal(kind: String, world_pos: Vector2)
+
+## 某势力升到新科技等级（PR2 起由建筑升级触发）
+signal tier_changed(player_id: int, tier: int)
+
+## 中立营地被清掉（PR6）
+signal camp_captured(camp)
+
+## 英雄升级（PR5）
+signal hero_leveled_up(hero, new_level: int)
+
+## 关卡结束。result = "victory" / "defeat"（PR7）
+signal level_ended(result: String)

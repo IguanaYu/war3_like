@@ -1,0 +1,42 @@
+@echo off
+rem verify.bat - one-shot verification: import -> script check -> all tests.
+rem Stops at the first failure and exits with a non-zero code.
+rem
+rem Usage (from any directory):
+rem     tools\verify.bat            in PowerShell / cmd
+rem     cmd //c tools\verify.bat    in Git Bash
+rem Optional argument: a filter word. Only test files whose path contains it
+rem are run, e.g.  tools\verify.bat pr2
+rem
+rem This does NOT run the AI-vs-AI simulation. From PR2 on, also run
+rem scenes/dev/sim_ai_vs_ai.tscn at the end of every PR (see the PR spec).
+rem
+rem Keep this file ASCII only: cmd.exe parses .bat files in the console code
+rem page (GBK on Chinese Windows) and UTF-8 Chinese comments break it.
+setlocal
+set GODOT=E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe
+cd /d "%~dp0.."
+
+if not exist "%GODOT%" (
+    echo [verify] Godot not found: %GODOT%
+    exit /b 2
+)
+
+echo [verify] 1/3 import
+"%GODOT%" --headless --path . --import --quit
+if errorlevel 1 goto :fail
+
+echo [verify] 2/3 script check
+"%GODOT%" --headless --path . --script res://tests/check_scripts.gd
+if errorlevel 1 goto :fail
+
+echo [verify] 3/3 tests
+"%GODOT%" --headless --fixed-fps 60 --path . --script res://tests/run_tests.gd -- %1
+if errorlevel 1 goto :fail
+
+echo [verify] ALL PASSED
+exit /b 0
+
+:fail
+echo [verify] FAILED - fix the topmost SCRIPT ERROR first; later ones are usually side effects.
+exit /b 1

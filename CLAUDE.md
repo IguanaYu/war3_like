@@ -1,0 +1,72 @@
+# war3_like：执行 AI 入口
+
+War3 风格的 2D 单机游戏，Godot 4.6.1。这个文件夹里的游戏代码由执行 AI（你）按 `docs/plans/` 的规格逐步实现。每份规格里的代码和测试都在一个临时工程里实际跑通过，照着做就能得到同样的结果。
+
+## 开工前按顺序读
+
+1. 本文件。
+2. `docs/plans/00_实施总纲.md`：架构、编码规范、工作流程、验证命令。**每条规范背后都有一次真实的报错**，不要跳过。
+3. 你领到的那份 PR 规格，以及 `docs/plans/PROGRESS.md` 里上一个 PR 的回执。
+4. 只有需要设计背景时才看：`docs/decisions/D1_首版范围.md`（范围是怎么定的）、`docs/research/War3玩法清单与取舍.md`（War3 的规则和数值）。
+
+PR0 到 PR6 的规格都已就绪，请按顺序做（每份规格的"修改的文件"是相对上一个 PR 的整文件替换）。**PR4 开头的 4.0 是对 PR0 一个显示问题的修复（地面盖住了所有单位），做到 PR4 时务必先做。**
+
+## 项目事实
+
+| 项 | 内容 |
+|---|---|
+| 引擎 | `E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe`（4.6.1 stable，带控制台输出，可以无头运行） |
+| 画面 | 纯 2D，`gl_compatibility`，1280×720，`canvas_items` 拉伸，逻辑每秒 60 个物理帧 |
+| 玩法 | 单机 PVE 关卡。玩家只控一个英雄；基地、经济、造兵归 AI 队友（人族）；敌方是兽族 AI |
+| 数值来源 | War3 官方数值，从 `E:\godot\blender\warcraft3\research` 导入（只读，不要改） |
+| 美术来源 | `E:\godot\blender\warcraft3\renders\singles` 里 512×512 的透明渲染图，首版当占位（只读，不要改） |
+| 旧工程 | `E:\godot\rts\godot_rts_start`：以前做的 RTS，只用来借鉴思路，不复制代码 |
+
+## 常用命令
+
+命令都在工程根目录 `E:\godot\war3_like` 下执行。下表的 `GODOT` 指 `E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe`。
+
+| 做什么 | PowerShell / cmd | Git Bash |
+|---|---|---|
+| 一键验证：导入、脚本检查、全部测试 | `tools\verify.bat` | `cmd //c "tools\verify.bat"` |
+| 只跑某个 PR 的测试 | `tools\verify.bat pr2` | `cmd //c "tools\verify.bat pr2"` |
+| 带窗口运行游戏 | `"GODOT" --path .` | `"/e/godot/tools/godot461/Godot_v4.6.1-stable_win64_console.exe" --path .` |
+| 12 分钟双 AI 模拟，加速跑（PR2 起） | `"GODOT" --headless --fixed-fps 60 --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12` | 同左，路径换成 Git Bash 写法 |
+| 带窗口观看模拟，真实速度 | `"GODOT" --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12` | 同上 |
+| 存一张截图（PR4 起；看画面用，不要加 `--headless`） | `"GODOT" --path . --script res://tools/screenshot.gd -- --out=C:/temp/x.png --seconds=3` | 同左 |
+| 只做导入 | `"GODOT" --headless --path . --import --quit` | 同上 |
+
+验证以**退出码**为准：0 是通过，非 0 是失败。PR4 起 `verify.bat` 的退出码已经包含"测试期间的引擎报错"；12 分钟模拟不抓报错，跑完要搜一下输出里有没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。模拟命令最好加超时：场景脚本有解析错误时它不会自己退出。
+
+## 硬规矩
+
+1. **每个 PR 结束时必须同时满足**：`tools\verify.bat` 全过；PR2 起还要跑一次 12 分钟模拟并得到 `SIM RESULT: PASS`；控制台里没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。
+2. **代码原样录入**。规格里的代码是验证过的。Tab 缩进、空行、标点都照抄。想改要有理由，并记进 `PROGRESS.md` 的"偏离"栏。
+3. **新增、删除、重命名脚本、贴图、场景之后，先跑一次导入**，再跑别的。否则 `class_name` 的类型找不到、贴图加载不了。
+4. **计时一律用 `GameClock.now`**，不要用 `Time.get_ticks_msec()` 或全局帧号。
+5. **测试要能复现**：`setup()` 里固定 `World.rng.seed`；低频逻辑用节点自己的帧计数，不用 `Engine.get_physics_frames()`。
+6. 不要动两个参考资料文件夹；不要 `git init`（除非用户要求）；提交信息不加 Co-Authored-By。
+7. 做界面之前先读总纲第 13 节的 UI 规则。
+8. 规格没写到的地方，选最简单的做法，并记进 `PROGRESS.md` 的"偏离与待定"，不要停下来等。
+9. **改了显示（贴图、颜色、图层、界面）必须存截图看**。无头测试对"东西被盖住了""跑到屏幕外了"一无所知。
+10. **不要改 `PROGRESS.md` 里别人写的回执**，只在文末追加自己的。
+
+## 完成一个 PR
+
+1. 读规格和上一个 PR 的回执。
+2. 按"文件清单"建文件或整文件替换。
+3. 按规格"操作步骤"和"验证"两节跑命令，对照预期输出。
+4. 做规格里"需要人眼确认"的部分：带窗口运行；看不了窗口就用截图工具存图，把图片路径报给用户。
+5. 逐条核对"验收清单"。
+6. 在 `docs/plans/PROGRESS.md` 追加回执：做了什么、验证输出、偏离、留给后面的问题。
+
+## 出问题时
+
+- 有 `SCRIPT ERROR`：先修**最上面**那个，后面的多半是它连带的。
+- 测试时过时不过：多半是随机性，检查种子和帧计数（硬规矩 5）。
+- 单位挤成一团不动：看 `scripts/units/unit.gd` 开头关于"卡住处理"的说明。
+- 模拟跑得极慢：几乎都是因为控制台在刷报错，先修报错。
+- 模拟一直不结束：`sim_ai_vs_ai.gd` 多半有解析错误，场景没了脚本就不会退出。先跑脚本检查。
+- 想看 AI 在干什么：模拟命令加 `--verbose`，会打印每次建造、研究、升级和军队的状态切换。
+- 看不到单位、或者东西被盖住了：存一张截图，先查 `z_index`（地面 -10、营地圈 -5、单位 0）。
+- 想知道更多调试手段：总纲第 12 节。
