@@ -8,3 +8,6 @@ Desktop.ini
 
 # ZCode 的会话状态（计划文件等），不属于工程
 .zcode/
+
+# WorkBuddy 的本地工作记忆，不进版本库
+.workbuddy/
