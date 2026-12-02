@@ -41,8 +41,7 @@ func _ready() -> void:
 	apply_meta()
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
-	ground.map_rect = World.map_rect
-	ground.queue_redraw()
+	ground.configure_terrain(World.map_rect, level)
 	hud.setup(self)
 	World.unit_died.connect(_on_unit_died)
 	World.unit_damaged.connect(_on_unit_damaged)
