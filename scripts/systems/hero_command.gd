@@ -19,6 +19,7 @@ const SKILL_ACTIONS := ["skill_1", "skill_2", "skill_3", "skill_4"]
 const SKILL_KEYS := ["Q", "W", "E", "R"]
 
 var hero: HeroScript
+var sustain: Node = null            # 补给系统（V2-02）
 var _pending_attack_move := false
 var _aiming := -1                  # 正在给第几个技能选目标（-1 = 没有）
 
@@ -27,6 +28,31 @@ var _aiming := -1                  # 正在给第几个技能选目标（-1 = �
 func bind_hero(unit: HeroScript) -> void:
 	hero = unit
 	hero.is_selected = true
+
+
+## 由 Main 注入补给系统（V2-02）
+func bind_sustain(node: Node) -> void:
+	sustain = node
+
+
+## 请求使用野外补给（物理键 1 和 HUD 按钮都走这里）。返回是否开始引导
+func request_use_field_supply() -> bool:
+	if sustain == null or not is_instance_valid(sustain):
+		return false
+	# 先清掉未提交的选点，再交给补给节点
+	if _aiming >= 0:
+		_cancel_aim()
+	if _pending_attack_move:
+		_pending_attack_move = false
+	if sustain.has_method("request_use_field_supply"):
+		return sustain.request_use_field_supply()
+	return false
+
+
+## 发出移动 / 攻击 / 停止 / 技能等指令时，取消正在进行的补给引导
+func _cancel_sustain_use() -> void:
+	if sustain != null and is_instance_valid(sustain) and sustain.has_method("cancel_field_supply_use"):
+		sustain.cancel_field_supply_use()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -62,6 +88,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if hero.dead:
 		return
+	if event.is_action_pressed("use_field_supply"):
+		request_use_field_supply()
+		return
 	if event.is_action_pressed("cmd_move"):
 		_pending_attack_move = false
 		# 点到敌人身上 = 攻击它，点空地 = 移动
@@ -71,15 +100,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			hero.issue_attack(target)
 		else:
 			hero.issue_move(click)
+		_cancel_sustain_use()
 	elif event.is_action_pressed("cmd_attack_move"):
 		_pending_attack_move = not _pending_attack_move
 	elif event.is_action_pressed("select_click") and _pending_attack_move:
 		_pending_attack_move = false
 		hero.issue_attack_move(hero.get_global_mouse_position())
+		_cancel_sustain_use()
 	elif event.is_action_pressed("cmd_stop"):
 		hero.stop()
+		_cancel_sustain_use()
 	elif event.is_action_pressed("cmd_hold"):
 		hero.hold_position()
+		_cancel_sustain_use()
 	elif event.is_action_pressed("hero_center"):
 		var cam := get_viewport().get_camera_2d()
 		if cam != null and cam.has_method("jump_to"):
@@ -134,6 +167,7 @@ func _learn(index: int) -> void:
 
 func _cast_or_say(index: int, target_pos: Vector2, target) -> void:
 	if hero.cast_skill(index, target_pos, target):
+		_cancel_sustain_use()
 		return
 	_say("%s：%s" % [hero.skill_data(index).name_cn, hero.cannot_cast_reason(index, target_pos, target)])
 

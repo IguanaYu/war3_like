@@ -15,6 +15,7 @@ const SkillButton := preload("res://scripts/ui/skill_button.gd")
 const Minimap := preload("res://scripts/ui/minimap.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const BattleFeedback := preload("res://scripts/ui/battle_feedback.gd")
+const SustainStrip := preload("res://scripts/ui/sustain_strip.gd")
 
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
@@ -40,6 +41,7 @@ var skill_buttons: Array = []        # 四个 SkillButton
 var minimap: Minimap
 var pause_menu: PauseMenu
 var battle_feedback: BattleFeedback
+var sustain_strip: SustainStrip
 
 var _alert_until: float = -1.0
 var _last_gold: int = -1
@@ -70,6 +72,8 @@ func setup(game: Node) -> void:
 	minimap.setup(game.camera)
 	minimap.clicked.connect(func(world_pos: Vector2) -> void: game.camera.jump_to(world_pos))
 	battle_feedback.setup(game)
+	if game.sustain != null and is_instance_valid(game.sustain):
+		sustain_strip.setup(game.sustain, game.hero_command)
 	var level: Dictionary = game.level
 	level_label.text = "第 %d 关 · %s" % [int(level.get("order", 0)), String(level.get("name_cn", ""))]
 	objective_label.text = "目标：%s" % String(level.get("objective", ""))
@@ -331,6 +335,11 @@ func _build() -> void:
 	battle_feedback = BattleFeedback.new()
 	battle_feedback.name = "BattleFeedback"
 	root.add_child(battle_feedback)
+
+	# 补给条（V2-02）：底中
+	sustain_strip = SustainStrip.new()
+	sustain_strip.name = "SustainStrip"
+	root.add_child(sustain_strip)
 
 	# 暂停菜单
 	pause_menu = PauseMenu.new()

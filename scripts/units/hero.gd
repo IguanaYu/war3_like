@@ -375,6 +375,7 @@ func cast_skill(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -
 	var s: SkillRuntimeScript = skills[index]
 	mana -= s.mana_cost()
 	s.start_cooldown()
+	note_combat()   # 成功施法（含发起引导技能）刷新脱战时间（V2-02）
 	SkillEffectsScript.apply(self, s.data, s.level, target_pos, target)
 	skill_cast.emit(index)
 	return true
@@ -504,6 +505,7 @@ func _respawn() -> void:
 	_drop_target()
 	_stun_until = -1.0
 	_slow_until = -1.0
+	last_combat_at = GameClock.now   # 复活当帧脱战起算时间重置（V2-02）
 	for m in _timed_modifiers:
 		modifiers.remove_modifier(m["source"], m["stat"])
 	_timed_modifiers.clear()

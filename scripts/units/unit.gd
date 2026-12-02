@@ -60,6 +60,7 @@ var path_goal := Vector2.ZERO      # 当前这条路径的终点：赶路时 = m
 var guard_pos := Vector2.ZERO      # 站岗点：自动索敌追出去超过 leash 就回到这里
 var attack_target: Node = null     # 正在攻击的单位或建筑
 var provoked: bool = false         # 野怪被玩家"点名"了（进攻信号点在营地上）：此后和谁都打（PR7）
+var last_combat_at: float = -INF   # 最近一次出手 / 受伤 / 施法的游戏时间（V2-02，脱战判定用）
 
 # 规则常量，setup() 时从 data/constants.json 读一次，避免热路径里查字典
 var acquire_range: float = 240.0
@@ -659,6 +660,11 @@ func _attack_range() -> float:
 	return stats.attack_range_px
 
 
+## 记录一次实际战斗（出手 / 受伤 / 施法），脱战判定用它（V2-02）
+func note_combat() -> void:
+	last_combat_at = GameClock.now
+
+
 ## 这一击的伤害：在最小值和最大值之间随机，再加上升级等加成
 func attack_damage_roll() -> float:
 	var base_avg := (stats.damage_min + stats.damage_max) * 0.5
@@ -675,6 +681,7 @@ func _perform_attack() -> void:
 	_attack_flash_time = 0.12
 	if target != null and is_instance_valid(target):
 		body_sprite.position.x = signf(target.hit_point(global_position).x - global_position.x) * 6.0
+		note_combat()   # 实际出手（近战命中帧 / 远程弹道发射帧），按 A、锁定、走向目标都不算
 	if stats.attack_range_px > MELEE_RANGE_MAX:
 		var p: ProjectileScript = ProjectileScript.new()
 		p.setup(global_position + Vector2(0, -14), target, dmg, stats.attack_type, self, projectile_speed)
@@ -690,6 +697,11 @@ func take_damage(amount: float, source: Node, attack_type: String = "normal", ig
 		return
 	var dealt := DamageTable.compute(amount, attack_type, 0.0 if ignore_armor else get_armor(), stats.armor_type)
 	hp -= dealt
+	# 先写时戳再发事件；零实际伤害不刷新脱战时间（V2-02）
+	if dealt > 0.0:
+		note_combat()
+		if source != null and is_instance_valid(source) and source.has_method("note_combat"):
+			source.note_combat()
 	World.unit_damaged.emit(self, dealt, source)
 	overlay.queue_redraw()
 	if hp <= 0.0:

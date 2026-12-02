@@ -102,6 +102,9 @@ func take_damage(amount: float, source: Node, attack_type: String = "normal", ig
 		return
 	var dealt := DamageTable.compute(amount, attack_type, 0.0 if ignore_armor else stats.armor, stats.armor_type)
 	hp -= dealt
+	# 打建筑也算出手：更新来源的脱战时间（V2-02）
+	if dealt > 0.0 and source != null and is_instance_valid(source) and source.has_method("note_combat"):
+		source.note_combat()
 	World.building_damaged.emit(self, dealt, source)
 	overlay.queue_redraw()
 	if hp <= 0.0:

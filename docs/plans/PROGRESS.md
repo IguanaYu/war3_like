@@ -175,3 +175,14 @@
   - 规格要求清营去掉旧的 `EventBus.alert` 重复文案，改用 `battle_feedback` 战报；据此把 `tests/cases/pr6/test_camps.gd` 里三处依赖旧 alert 的断言改成了监听 `battle_feedback`（清营战报标题 / 敌方受众 / 未归属战报）。这是规格变更的连带测试更新，不是逻辑偏离。
   - 装备的血/蓝/攻来源由原来的 `"meta"` 改成 `"meta:item:<key>"`（规格第 5 节明确要求），多件同属性装备可以相加。
 - 留给后面的问题：`assets/frontier_2d_v2/variants/` 仍是美术并行流程产出的未跟踪目录（PR7/PR9 回执里的 frontier_2d_v2 续作），不在 V2 规格内，未纳入本次提交，保持未跟踪。
+
+### V2-02 基地与野外补给 · 已完成 · 2026-12-02 · 执行者：WorkBuddy
+
+- 实现内容：`constants.json` 加 sustain 节点；`Unit.last_combat_at` + `note_combat()`（出手 / 实际受伤 / 成功施法 / 命中建筑都刷新脱战时间，零伤害不刷新）；新建 `level_sustain.gd`（英雄基地随身增益 30 秒恢复 40% 血蓝、60 秒冷却、阵亡清除增益冷却延续；普通友军脱战 6 秒后每秒 2% 回血回蓝到 80%；野外补给 camp_captured 发放 / 96 px 拾取 / 2 秒引导 / 25% 恢复，移动受击死亡取消保留库存）；新建 `sustain_strip.gd`（底中补给条 + 野外按钮）、`supply_overlay.gd`（基地范围圈 + 十字补给袋）；`hero_command.gd` 加 `use_field_supply` 键 1 与 `bind_sustain`；`project.godot` 注册键位。
+- 验证输出：`tools\verify.bat v2_02` -> 8 测试 / 35 检查全过；`tools\verify.bat` -> ALL PASSED（脚本 89 / 测试 245 / 检查 2528，界面检查 7 画面全过）。三关 12 分钟模拟全部 `SIM RESULT: PASS`。所有正式输出无 SCRIPT ERROR 或 ERROR:。
+- 人工检查：带窗口自驱动脚本截图 2 张在 C:\temp\war3_v202\（01 补给条「基地补给可用 + 野外补给按钮」、02 基地淡蓝绿圈 + 黄色十字补给袋 + 待领取提示）。补给条无越界无重叠，基地圈和补给袋正常。临时脚本用完已删。
+- 和规格不一致的地方：
+  - 测试没有直接起正式 Main（避免 AI 干扰补给结算），而是用内联 `GameMock`（提供 `ally_player()`）和 `MockCamp`（RefCounted，带 `field_supply` 奖励）配合真实 `LevelSustain` 节点做受控局面，与规格"用测试夹具注入 field_supply"一致。
+  - `LevelSustain._on_camp_captured` 的参数去掉了 `: Node` 类型标注——营地被销毁后节点已释放，带类型会触发"previously freed"类错误（总纲 9.7.22）。
+  - 补给条不可用原因用按钮 tooltip 显示（规格说"有物但不可用时给出原因"），未在按钮文字里拼接原因，避免按钮过宽。
+- 留给后面的问题：野外补给的中型营地发放（`field_supply` 字段）要等 V2-05 在 `camps.json` / 关卡里配置后才会在正式对局里出现，本任务只接好了 `camp_captured` 发放入口。补给条多分辨率抽测由 check_ui 的 game hud 画面覆盖（补给条是 HUD 的一部分），未单独存 800×450/1024×768/1536×640 截图。

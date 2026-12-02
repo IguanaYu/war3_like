@@ -6,6 +6,8 @@ extends Node2D
 const HeroScript := preload("res://scripts/units/hero.gd")
 const HeroCommandScript := preload("res://scripts/systems/hero_command.gd")
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
+const LevelSustain := preload("res://scripts/systems/level_sustain.gd")
+const SupplyOverlay := preload("res://scripts/systems/supply_overlay.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
@@ -20,6 +22,7 @@ const END_CHECK_SECONDS := 0.5
 var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
 var hero: HeroScript
+var sustain: Node = null           # 补给系统（V2-02）
 var _bases: Dictionary = {}
 var _kills_by_hero := 0
 var _end_timer: float = END_CHECK_SECONDS
@@ -40,6 +43,15 @@ func _ready() -> void:
 		chosen_hero = SaveData.DEFAULT_HERO
 	hero = World.spawn_unit(chosen_hero, ally_player(), _bases["hero_spawn"])
 	apply_meta()
+	sustain = LevelSustain.new()
+	sustain.name = "Sustain"
+	add_child(sustain)
+	sustain.setup(self, hero, _bases["ally"]["hall"])
+	hero_command.bind_sustain(sustain)
+	var overlay: Node2D = SupplyOverlay.new()
+	overlay.name = "SupplyOverlay"
+	add_child(overlay)
+	overlay.setup(sustain)
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)
@@ -190,6 +202,8 @@ func _hall_gone(side_name: String) -> bool:
 
 func _end(result: String) -> void:
 	ended = true
+	if sustain != null and is_instance_valid(sustain):
+		sustain.finish_match()
 	EventBus.level_ended.emit(result)
 
 

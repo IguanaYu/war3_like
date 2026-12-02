@@ -75,5 +75,26 @@
    "signal_hold_seconds": 20,
    "signal_cooldown": 4
   }
+ },
+ "sustain": {
+  "base_radius": 192.0,
+  "hero_out_of_combat": 4.0,
+  "hero_trigger_ratio": 0.8,
+  "hero_duration": 30.0,
+  "hero_hp_ratio": 0.4,
+  "hero_mana_ratio": 0.4,
+  "hero_cooldown": 60.0,
+  "army_out_of_combat": 6.0,
+  "army_hp_per_second": 0.02,
+  "army_mana_per_second": 0.02,
+  "army_restore_ceiling": 0.8,
+  "army_scan_interval": 0.25,
+  "field_pickup_radius": 96.0,
+  "field_stock_cap": 1,
+  "field_cast_time": 2.0,
+  "field_cancel_distance": 8.0,
+  "field_hp_ratio": 0.25,
+  "field_mana_ratio": 0.25,
+  "float_text_interval": 3.0
  }
 }
