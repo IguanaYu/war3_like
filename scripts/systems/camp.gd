@@ -35,6 +35,7 @@ var data: Dictionary                 # camps.json 里的这一项
 var camp_key := ""
 var kind := ""
 var name_cn := ""
+var camp_instance_id := ""           # 每局唯一的实例 ID（V2-05 填，用于战报来源和蓝图资格）
 var guards: Array = []               # 还活着的守卫
 var is_captured: bool = false
 var captured_by: PlayerState = null   # 清营的一方
@@ -108,6 +109,8 @@ func _on_unit_died(unit: Node, killer: Node) -> void:
 
 
 func _capture(killer: Node) -> void:
+	if is_captured:
+		return
 	is_captured = true
 	var team: PlayerState = null
 	if killer != null and is_instance_valid(killer) and killer.player != null:
@@ -120,48 +123,199 @@ func _capture(killer: Node) -> void:
 	Fx.ring(global_position, 120.0, CAPTURED_COLOR, 0.8)
 	Fx.burst(global_position, CAPTURED_COLOR, 18, 0.7, 90.0)
 	if team != null:
-		_apply_reward(team)
-		_give_xp(team)
-		EventBus.alert.emit("清掉了%s！%s" % [name_cn, reward_text()], global_position)
+		_capture_with_reward(team)
+	else:
+		_publish_capture("已占领%s" % name_cn, "system", [{"audience": "system", "label": "状态", "text": "营地已占领，未结算奖励"}])
 	captured.emit(self)
 	EventBus.camp_captured.emit(self)
 
 
-## 把奖励发给清营的一方
-func _apply_reward(team: PlayerState) -> void:
+## 有归属方时的清营：先快照，再发奖，最后把实际到账的差值发成一条战报（V2-01）
+func _capture_with_reward(team: PlayerState) -> void:
+	var audience := "ally" if team.team == World.TEAM_ALLY else "enemy"
+	var lines: Array = []
+	var hero_snaps := _snapshot_heroes(team)
+	_apply_reward(team, lines, audience)
+	_give_xp(team)
+	_hero_delta_lines(hero_snaps, lines)
+	_publish_capture("已占领%s" % name_cn, audience, lines)
+
+
+## 战报来源标识：优先用关卡给的实例 ID，没有就用营地 key + 位置（同类型营地也区分开）
+func feedback_source_id() -> String:
+	if camp_instance_id != "":
+		return "camp:%s" % camp_instance_id
+	return "camp:%s@%d,%d" % [camp_key, int(global_position.x), int(global_position.y)]
+
+
+## 记录清营一方所有有效英雄的当前经验、等级、属性和三围（清营奖励可能升级或改三围）
+func _snapshot_heroes(team: PlayerState) -> Array:
+	var snaps: Array = []
+	for u in World.units:
+		if is_instance_valid(u) and not u.dead and u.stats.kind == "hero" and u.player.team == team.team:
+			snaps.append({
+				"hero": u,
+				"xp": u.xp,
+				"level": u.level,
+				"skill_points": u.skill_points,
+				"max_hp": u.max_hp(),
+				"max_mana": u.max_mana(),
+				"attack": u.modifiers.get_value("attack_damage"),
+				"armor": u.get_armor(),
+				"strength": u.strength,
+				"agility": u.agility,
+				"intelligence": u.intelligence,
+			})
+	return snaps
+
+
+## 把清营引起的英雄经验、升级和三围变化写进战报行
+func _hero_delta_lines(snaps: Array, lines: Array) -> void:
+	for snap in snaps:
+		var hero = snap["hero"]
+		if not is_instance_valid(hero) or hero.dead:
+			continue
+		var xp_delta: float = hero.xp - float(snap["xp"])
+		if absf(xp_delta) > 0.0001:
+			lines.append({"audience": "hero", "label": "清营经验", "before": float(snap["xp"]), "after": float(hero.xp), "delta": xp_delta, "unit": "点"})
+		if hero.level != int(snap["level"]):
+			lines.append({"audience": "hero", "label": "等级", "before": float(snap["level"]), "after": float(hero.level), "delta": float(hero.level - int(snap["level"])), "unit": "级"})
+			lines.append({"audience": "hero", "label": "技能点", "before": float(snap["skill_points"]), "after": float(hero.skill_points), "delta": float(hero.skill_points - int(snap["skill_points"])), "unit": "点"})
+		if absf(hero.strength - float(snap["strength"])) > 0.0001:
+			lines.append({"audience": "hero", "label": "力量", "before": float(snap["strength"]), "after": hero.strength, "delta": hero.strength - float(snap["strength"]), "unit": ""})
+		if absf(hero.agility - float(snap["agility"])) > 0.0001:
+			lines.append({"audience": "hero", "label": "敏捷", "before": float(snap["agility"]), "after": hero.agility, "delta": hero.agility - float(snap["agility"]), "unit": ""})
+		if absf(hero.intelligence - float(snap["intelligence"])) > 0.0001:
+			lines.append({"audience": "hero", "label": "智力", "before": float(snap["intelligence"]), "after": hero.intelligence, "delta": hero.intelligence - float(snap["intelligence"]), "unit": ""})
+		var max_hp_now: float = hero.max_hp()
+		if absf(max_hp_now - float(snap["max_hp"])) > 0.0001:
+			lines.append({"audience": "hero", "label": "最大生命", "before": float(snap["max_hp"]), "after": max_hp_now, "delta": max_hp_now - float(snap["max_hp"]), "unit": ""})
+		var max_mana_now: float = hero.max_mana()
+		if absf(max_mana_now - float(snap["max_mana"])) > 0.0001:
+			lines.append({"audience": "hero", "label": "最大法力", "before": float(snap["max_mana"]), "after": max_mana_now, "delta": max_mana_now - float(snap["max_mana"]), "unit": ""})
+		var attack_now: float = hero.modifiers.get_value("attack_damage")
+		if absf(attack_now - float(snap["attack"])) > 0.0001:
+			lines.append({"audience": "hero", "label": "攻击", "before": float(snap["attack"]), "after": attack_now, "delta": attack_now - float(snap["attack"]), "unit": ""})
+		var armor_now: float = hero.get_armor()
+		if absf(armor_now - float(snap["armor"])) > 0.0001:
+			lines.append({"audience": "hero", "label": "护甲", "before": float(snap["armor"]), "after": armor_now, "delta": armor_now - float(snap["armor"]), "unit": ""})
+
+
+## 发布一条清营战报。lines 至少一条；没有行时用状态行兜底
+func _publish_capture(title: String, audience: String, lines: Array) -> void:
+	if lines.is_empty():
+		lines = [{"audience": audience, "label": "状态", "text": "营地已占领"}]
+	EventBus.battle_feedback.emit({
+		"kind": "camp_capture",
+		"title": title,
+		"source_id": feedback_source_id(),
+		"world_pos": global_position,
+		"lines": lines,
+		"focus_map": true,
+	})
+
+
+## 把奖励发给清营的一方，并把实际到账的收益写进 lines（V2-01）
+func _apply_reward(team: PlayerState, lines: Array, audience: String) -> void:
 	var reward: Dictionary = data.get("reward", {})
 	match kind:
 		"economy":
-			team.add_gold_flat(int(reward.get("gold", 0)))
-			team.add_lumber_flat(int(reward.get("lumber", 0)))
-			team.income_mult += float(reward.get("income_mult", 0.0))
+			var gold := int(reward.get("gold", 0))
+			var lumber := int(reward.get("lumber", 0))
+			var income := float(reward.get("income_mult", 0.0))
+			var income_before: float = team.income_mult
+			team.add_gold_flat(gold)
+			team.add_lumber_flat(lumber)
+			team.set_income_bonus(feedback_source_id(), "采集收入", income)
+			if gold != 0:
+				lines.append({"audience": audience, "label": "金币", "before": float(team.gold - gold), "after": float(team.gold), "delta": float(gold), "unit": ""})
+			if lumber != 0:
+				lines.append({"audience": audience, "label": "木头", "before": float(team.lumber - lumber), "after": float(team.lumber), "delta": float(lumber), "unit": ""})
+			if absf(income) > 0.000001:
+				lines.append({"audience": audience, "label": "采集收入", "before": income_before * 100.0, "after": team.income_mult * 100.0, "delta": (team.income_mult - income_before) * 100.0, "unit": "%"})
 		"reinforce":
 			_reinforce_timer = float(reward.get("interval", 45.0))   # 先等一个周期，再派第一波
+			lines.append({"audience": audience, "label": "援军计划", "text": "每 %d 秒 %d 个援军加入，最多同时 %d 个" % [
+				int(reward.get("interval", 0)), int(reward.get("count", 1)), int(reward.get("max_alive", 6))]})
 		"tech":
-			var hall = _main_hall_of(team)
-			if hall != null and team.tier < int(reward.get("tier", 2)):
-				hall.finish_upgrade_now()
-			else:
-				for key in ["attack", "armor"]:
-					if not team.is_upgrade_maxed(key):
-						team.upgrades[key] = team.upgrade_level(key) + 1
-				World.apply_upgrades(team)
+			_apply_tech_reward(team, lines, audience)
 		"boss":
-			team.add_gold_flat(int(reward.get("gold", 0)))
+			var gold := int(reward.get("gold", 0))
+			team.add_gold_flat(gold)
+			if gold != 0:
+				lines.append({"audience": audience, "label": "金币", "before": float(team.gold - gold), "after": float(team.gold), "delta": float(gold), "unit": ""})
 			var bonus := float(reward.get("hero_stats", 0.0))
 			for u in World.units:
 				if is_instance_valid(u) and not u.dead and u.stats.kind == "hero" and u.player.team == team.team:
 					u.add_bonus_stats(bonus, bonus, bonus)
 
 
-## 清营的额外经验，给清营一方的所有英雄
+## 科技营地的奖励：能免费升二本就升，否则对攻防两项分别检查并发放（V2-01）
+func _apply_tech_reward(team: PlayerState, lines: Array, audience: String) -> void:
+	var reward: Dictionary = data.get("reward", {})
+	var target_tier := int(reward.get("tier", 2))
+	var hall = _main_hall_of(team)
+	if hall != null and team.tier < target_tier:
+		if hall.can_upgrade_hall(true):
+			var tier_before: int = team.tier
+			hall.finish_upgrade_now(false)   # 由清营报告汇总，不单独发战报
+			lines.append({"audience": audience, "label": "主基地", "before": float(tier_before), "after": float(team.tier), "delta": float(team.tier - tier_before), "unit": "本"})
+		else:
+			lines.append({"audience": audience, "label": "主基地", "text": "主厅升级仍在进行"})
+			_apply_research_rewards(team, lines, audience)
+	else:
+		_apply_research_rewards(team, lines, audience)
+
+
+## 科技营地在无法升二本时，对攻击 / 护甲分别发放免费研究或替代资源（V2-01）
+func _apply_research_rewards(team: PlayerState, lines: Array, audience: String) -> void:
+	var changed := false
+	for key in ["attack", "armor"]:
+		var next_level := team.upgrade_level(key) + 1
+		var info := DataRegistry.upgrade_level_info(key, next_level)
+		var name := _research_name(key)
+		if info.is_empty():
+			team.add_gold_flat(50)
+			team.add_lumber_flat(25)
+			lines.append({"audience": audience, "label": name, "text": "%s已满级，改发 50 金、25 木" % name})
+			continue
+		if team.tier < int(info.get("min_tier", 1)):
+			team.add_gold_flat(50)
+			team.add_lumber_flat(25)
+			lines.append({"audience": audience, "label": name, "text": "%s需要%d本，改发 50 金、25 木" % [name, int(info.get("min_tier", 1))]})
+			continue
+		if _is_researching_level(team, key, next_level):
+			team.add_gold_flat(50)
+			team.add_lumber_flat(25)
+			lines.append({"audience": audience, "label": name, "text": "%s研究进行中，改发 50 金、25 木" % name})
+			continue
+		team.upgrades[key] = next_level
+		changed = true
+		lines.append({"audience": audience, "label": name, "before": float(next_level - 1), "after": float(next_level), "delta": 1.0, "unit": "级"})
+	if changed:
+		World.apply_upgrades(team)
+
+
+## 是否有同档付费研究正在进行（用于科技奖励的互斥检查）
+func _is_researching_level(team: PlayerState, key: String, target_level: int) -> bool:
+	for b in World.buildings_of(team):
+		if b.is_constructed and b.is_researching_level(key, target_level):
+			return true
+	return false
+
+
+func _research_name(key: String) -> String:
+	return String(DataRegistry.const_value("upgrades.%s.name_cn" % key, key))
+
+
+## 清营的额外经验，给清营一方的所有英雄。升级反馈由清营战报合并，这里抑制单独发送
 func _give_xp(team: PlayerState) -> void:
 	var amount := float(data.get("xp", 0.0))
 	if amount <= 0.0:
 		return
 	for u in World.units:
 		if is_instance_valid(u) and not u.dead and u.stats.kind == "hero" and u.player.team == team.team:
-			u.gain_xp(amount)
+			u.gain_xp(amount, true)
 
 
 ## 援军型营地：每隔 interval 秒派 count 个单位到清营一方的主基地，同时存在的援军不超过 max_alive
@@ -180,12 +334,41 @@ func _tick_reinforce(delta: float) -> void:
 	var hall = _main_hall_of(captured_by)
 	if hall == null:
 		return
+	var count_before := reinforcements.size()
 	for i in mini(int(reward.get("count", 1)), room):
 		var pos: Vector2 = hall.exit_point_toward(hall.rally_point) + Vector2(float(i) * 36.0, 0.0)
 		var unit = World.spawn_unit(String(reward.get("unit", "")), captured_by, pos)
 		# 援军出生后会去集结点，交给军队大脑管
 		unit.issue_move(hall.rally_point)
 		reinforcements.append(unit)
+	# 只为实际出生的一批发一次战报，不被上限挡住时静默（V2-01）
+	var actual := reinforcements.size() - count_before
+	if actual > 0:
+		var audience := "ally" if captured_by.team == World.TEAM_ALLY else "enemy"
+		EventBus.battle_feedback.emit({
+			"kind": "camp_reinforcement",
+			"title": "援军已加入",
+			"source_id": feedback_source_id(),
+			"world_pos": global_position,
+			"lines": [{"audience": audience, "label": "援军", "before": float(count_before), "after": float(reinforcements.size()), "delta": float(actual), "unit": "名"}],
+		})
+
+
+## 援军的当前状态（详情和战报用）：remaining 剩余秒数、count 存活数、cap 上限、state 状态
+func reinforcement_status() -> Dictionary:
+	if kind != "reinforce":
+		return {"remaining": 0.0, "count": 0, "cap": 0, "state": "none"}
+	_prune_reinforcements()
+	var reward: Dictionary = data.get("reward", {})
+	var cap := int(reward.get("max_alive", 6))
+	var count := reinforcements.size()
+	if captured_by == null:
+		return {"remaining": _reinforce_timer, "count": count, "cap": cap, "state": "none"}
+	if count >= cap:
+		return {"remaining": _reinforce_timer, "count": count, "cap": cap, "state": "at_cap"}
+	if _main_hall_of(captured_by) == null:
+		return {"remaining": _reinforce_timer, "count": count, "cap": cap, "state": "no_base"}
+	return {"remaining": _reinforce_timer, "count": count, "cap": cap, "state": "scheduled"}
 
 
 func _prune_reinforcements() -> void:
@@ -233,7 +416,7 @@ func provoke() -> void:
 			g.provoked = true
 
 
-## 地上画一个圈：没清时是营地类型的颜色，清了变绿
+## 地上画一个圈：没清时是营地类型的颜色，清了变绿；有归属时再画一面阵营旗（V2-01）
 func _draw() -> void:
 	var color: Color = KIND_COLORS.get(kind, Color.WHITE)
 	var text := name_cn
@@ -244,3 +427,20 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, Color(color.r, color.g, color.b, 0.5), 2.0)
 	# 名字写在圈的上方、居中：营地里有了装饰图（PR9）之后，写在圈里会被图和守卫挡住
 	draw_string(ThemeDB.fallback_font, Vector2(-80.0, -138.0), text, HORIZONTAL_ALIGNMENT_CENTER, 160, 13, color)
+	if is_captured and captured_by != null:
+		_draw_flag(_team_flag_color(captured_by.team))
+
+
+## 有归属的营地画一面常驻旗标：旗杆 24 px、旗面约 16×10 px，颜色用阵营色加轮廓
+func _draw_flag(flag_color: Color) -> void:
+	draw_line(Vector2(0.0, -36.0), Vector2(0.0, -60.0), flag_color, 2.0)
+	draw_rect(Rect2(Vector2(0.0, -60.0), Vector2(16.0, 10.0)), flag_color)
+	draw_rect(Rect2(Vector2(0.0, -60.0), Vector2(16.0, 10.0)), Color(0.0, 0.0, 0.0, 0.6), false, 1.0)
+
+
+func _team_flag_color(team: int) -> Color:
+	if team == World.TEAM_ALLY:
+		return Color(0.25, 0.55, 1.0)
+	if team == World.TEAM_ENEMY:
+		return Color(1.0, 0.25, 0.2)
+	return Color(0.85, 0.75, 0.3)

@@ -42,6 +42,21 @@ func _run() -> void:
 	await physics_frame
 	shell.start_level(TUTORIAL)
 	problems += await _check(validator, "game hud")
+	# 战报与详情面板（V2-01）：先发一条战报，再打开详情面板检查布局
+	bus.battle_feedback.emit({
+		"kind": "camp_capture",
+		"title": "已占领豺狼人营地",
+		"source_id": "camp:test",
+		"world_pos": Vector2(640, 520),
+		"lines": [
+			{"audience": "hero", "label": "清营经验", "before": 0.0, "after": 120.0, "delta": 120.0, "unit": "点"},
+			{"audience": "ally", "label": "采集收入", "before": 100.0, "after": 120.0, "delta": 20.0, "unit": "%"},
+		],
+	})
+	await physics_frame
+	shell.game.hud.battle_feedback._open_detail("report")
+	problems += await _check(validator, "feedback detail")
+	shell.game.hud.battle_feedback.close_detail()
 	shell.game.hud.toggle_pause()
 	problems += await _check(validator, "pause menu")
 	shell.game.hud.toggle_pause()

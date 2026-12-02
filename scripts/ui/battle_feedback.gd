@@ -1,0 +1,388 @@
+extends Control
+## 战报与反馈（V2-01）：挂在 HUD 的 Root 下，占据右侧工具栏区域。
+## 监听 EventBus.battle_feedback，维护最近战报历史（最多 30 条）和通知队列（最多 6 张），
+## 提供「友军」「战报」「英雄属性」三个按钮，以及通知卡和可展开的详情面板。
+## 只接收纯值数据，不存 Node / WeakRef / Callable，界面显示和定位不要求来源还活着。
+
+const UITheme := preload("res://scripts/ui/ui_theme.gd")
+
+const HISTORY_MAX := 30
+const QUEUE_MAX := 6
+const CARD_SECONDS := 3.6
+const NOTIFY_LINES_MAX := 4
+## 工具栏区域：宽 352、按钮行高 36、卡区高 184
+const TOOLBAR_WIDTH := 352.0
+const TOOLBAR_RIGHT := 8.0
+const BUTTONS_TOP := 120.0
+const CARD_TOP := 192.0
+const CARD_HEIGHT := 184.0
+
+## 各受众的文字颜色（颜色之外还有「英雄 / 友军 / 敌军」文字，不单靠颜色）
+const AUDIENCE_COLORS := {
+	"hero": Color(0.98, 0.82, 0.3),
+	"ally": Color(0.35, 0.65, 1.0),
+	"enemy": Color(1.0, 0.45, 0.4),
+	"system": Color(0.7, 0.68, 0.62),
+}
+
+var main: Node = null            # 关卡场景，取友军 / 英雄加成详情
+
+var _history: Array = []         # 最近战报（含 seq、time、payload）
+var _queue: Array = []           # 待播通知
+var _seq: int = 0
+var _card_until: float = -1.0    # 当前通知卡播到什么时候（游戏时间）
+var _current_card: Dictionary = {}
+var _detail_open: bool = false
+var _detail_mode: String = ""    # "report" / "ally" / "hero"
+
+var _ally_button: Button
+var _report_button: Button
+var _hero_button: Button
+var _card_panel: PanelContainer
+var _card_title: Label
+var _card_body: Label
+var _detail_panel: PanelContainer
+var _detail_title: Label
+var _detail_scroll: ScrollContainer
+var _detail_box: VBoxContainer
+
+
+func _init() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+
+
+func _ready() -> void:
+	_build()
+	EventBus.battle_feedback.connect(_on_battle_feedback)
+
+
+## HUD 准备好后调用，绑定关卡场景
+func setup(game: Node) -> void:
+	main = game
+
+
+func _build() -> void:
+	# 按钮行：右上，x=920–1272，y=120–156
+	var buttons := HBoxContainer.new()
+	buttons.name = "BattleToolbar"
+	buttons.add_theme_constant_override("separation", 4)
+	_pin_right(buttons, BUTTONS_TOP, 36.0)
+	buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(buttons)
+	_ally_button = UITheme.button("友军", UITheme.FONT_BODY)
+	_ally_button.name = "AllyButton"
+	_ally_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ally_button.pressed.connect(func() -> void: _open_detail("ally"))
+	buttons.add_child(_ally_button)
+	_report_button = UITheme.button("战报", UITheme.FONT_BODY)
+	_report_button.name = "ReportButton"
+	_report_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_report_button.pressed.connect(func() -> void: _open_detail("report"))
+	buttons.add_child(_report_button)
+	_hero_button = UITheme.button("英雄属性", UITheme.FONT_BODY)
+	_hero_button.name = "HeroButton"
+	_hero_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hero_button.pressed.connect(func() -> void: _open_detail("hero"))
+	buttons.add_child(_hero_button)
+
+	# 通知卡：和详情面板共用同一块区域
+	_card_panel = PanelContainer.new()
+	_card_panel.name = "FeedbackCard"
+	_pin_right(_card_panel, CARD_TOP, CARD_HEIGHT)
+	_card_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_card_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card_panel.visible = false
+	add_child(_card_panel)
+	var card_box := VBoxContainer.new()
+	card_box.add_theme_constant_override("separation", 4)
+	_card_panel.add_child(card_box)
+	_card_title = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
+	card_box.add_child(_card_title)
+	_card_body = UITheme.label("", UITheme.FONT_BODY)
+	_card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_body.custom_minimum_size = Vector2(TOOLBAR_WIDTH - 16.0, 0.0)
+	card_box.add_child(_card_body)
+
+	# 详情面板：打开时替换通知卡
+	_detail_panel = PanelContainer.new()
+	_detail_panel.name = "FeedbackDetail"
+	_pin_right(_detail_panel, CARD_TOP, CARD_HEIGHT)
+	_detail_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_detail_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_detail_panel.visible = false
+	add_child(_detail_panel)
+	var detail_box := VBoxContainer.new()
+	detail_box.add_theme_constant_override("separation", 4)
+	_detail_panel.add_child(detail_box)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 4)
+	detail_box.add_child(header)
+	_detail_title = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_GOLD)
+	_detail_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_detail_title)
+	var close := UITheme.button("关闭", UITheme.FONT_SMALL, 64.0)
+	close.name = "FeedbackCloseButton"
+	close.custom_minimum_size = Vector2(64.0, 24.0)
+	close.pressed.connect(func() -> void: close_detail())
+	header.add_child(close)
+	_detail_scroll = ScrollContainer.new()
+	_detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_box.add_child(_detail_scroll)
+	_detail_box = VBoxContainer.new()
+	_detail_box.add_theme_constant_override("separation", 6)
+	_detail_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_detail_scroll.add_child(_detail_box)
+
+
+## 把一个控件钉在父控件右上角：宽 TOOLBAR_WIDTH、右边距 TOOLBAR_RIGHT、顶部 top、高 height
+func _pin_right(control: Control, top: float, height: float) -> void:
+	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	control.anchor_left = 1.0
+	control.anchor_right = 1.0
+	control.anchor_top = 0.0
+	control.anchor_bottom = 0.0
+	control.offset_left = -TOOLBAR_WIDTH - TOOLBAR_RIGHT
+	control.offset_right = -TOOLBAR_RIGHT
+	control.offset_top = top
+	control.offset_bottom = top + height
+
+
+func _process(_delta: float) -> void:
+	if _detail_open:
+		return   # 详情打开时暂停通知卡计时
+	if _card_until > 0.0 and GameClock.now >= _card_until:
+		_card_until = -1.0
+		_current_card = {}
+		_card_panel.visible = false
+		if not _queue.is_empty():
+			_show_card(_queue.pop_front())
+
+
+# ---------------------------------------------------------------------------
+# 接收战报
+# ---------------------------------------------------------------------------
+
+func _on_battle_feedback(payload: Dictionary) -> void:
+	var cleaned := _clean_payload(payload)
+	if cleaned.is_empty():
+		return
+	_seq += 1
+	cleaned["seq"] = _seq
+	cleaned["time"] = GameClock.now
+	_history.append(cleaned)
+	if _history.size() > HISTORY_MAX:
+		_history.pop_front()
+	_enqueue(cleaned)
+
+
+## 过滤无效行，返回一份干净的 payload 副本；全部行无效时返回 {}
+func _clean_payload(payload: Dictionary) -> Dictionary:
+	var lines: Array = []
+	for line in payload.get("lines", []):
+		if _valid_line(line):
+			lines.append(line.duplicate())
+	if lines.is_empty():
+		return {}
+	var cleaned := payload.duplicate(true)
+	cleaned["lines"] = lines
+	return cleaned
+
+
+func _valid_line(line) -> bool:
+	if not (line is Dictionary):
+		return false
+	if String(line.get("audience", "")).is_empty() or String(line.get("label", "")).is_empty():
+		return false
+	if line.has("text"):
+		return true
+	return line.has("before") and line.has("after") and line.has("delta")
+
+
+## 加入通知队列。高优先级抢占当前卡；普通卡超容量时优先丢最早的普通待播卡
+func _enqueue(payload: Dictionary) -> void:
+	var priority := int(payload.get("priority", 0))
+	if priority >= 2:
+		if _card_until > GameClock.now and not _current_card.is_empty():
+			_queue.push_front(_current_card)
+		_show_card(payload)
+		return
+	_queue.append(payload)
+	while _queue.size() > QUEUE_MAX:
+		var dropped := false
+		for i in _queue.size():
+			if int(_queue[i].get("priority", 0)) < 2:
+				_queue.remove_at(i)
+				dropped = true
+				break
+		if not dropped:
+			_queue.pop_front()
+	if _card_until <= GameClock.now and not _queue.is_empty():
+		_show_card(_queue.pop_front())
+
+
+func _show_card(payload: Dictionary) -> void:
+	_current_card = payload
+	_card_until = GameClock.now + CARD_SECONDS
+	_card_title.text = String(payload.get("title", ""))
+	var lines: Array = payload.get("lines", [])
+	var body: Array[String] = []
+	for i in mini(lines.size(), NOTIFY_LINES_MAX):
+		body.append(_render_line(lines[i]))
+	if lines.size() > NOTIFY_LINES_MAX:
+		body.append("…")
+	_card_body.text = "\n".join(body)
+	_card_body.modulate = _audience_color(payload)
+	_card_panel.visible = true
+
+
+func _hide_card() -> void:
+	_card_panel.visible = false
+
+
+# ---------------------------------------------------------------------------
+# 详情面板
+# ---------------------------------------------------------------------------
+
+func _open_detail(mode: String) -> void:
+	_detail_mode = mode
+	_detail_open = true
+	_detail_panel.visible = true
+	_card_panel.visible = false
+	match mode:
+		"ally":
+			_detail_title.text = "友军状态"
+			_fill_detail(_ally_rows())
+		"hero":
+			_detail_title.text = "英雄属性"
+			_fill_detail(_hero_rows())
+		_:
+			_detail_title.text = "战报"
+			_fill_detail(_history_rows())
+
+
+## 关闭详情面板。返回是否有打开项（供 04 的 Esc 优先级使用）
+func close_detail() -> bool:
+	if not _detail_open:
+		return false
+	_detail_open = false
+	_detail_panel.visible = false
+	# 还没播完的通知卡继续播
+	if _card_until > GameClock.now and not _current_card.is_empty():
+		_card_panel.visible = true
+	return true
+
+
+func _fill_detail(rows: Array) -> void:
+	for child in _detail_box.get_children():
+		_detail_box.remove_child(child)
+		child.queue_free()
+	for row in rows:
+		_detail_box.add_child(_render_detail_row(row))
+
+
+func _render_detail_row(row) -> Control:
+	if row is String:
+		return UITheme.label(String(row), UITheme.FONT_SMALL)
+	if not (row is Dictionary):
+		return UITheme.label("", UITheme.FONT_SMALL)
+	var text := _render_line(row)
+	var label := UITheme.label(text, UITheme.FONT_SMALL, _line_color(row))
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return label
+
+
+func _ally_rows() -> Array:
+	if main == null or not is_instance_valid(main):
+		return ["友军信息暂不可用"]
+	var rows: Array = []
+	var got: Array = main.get_ally_bonus_rows()
+	if got.is_empty():
+		return ["本局暂无友军加成"]
+	for row in got:
+		rows.append(row)
+	return rows
+
+
+func _hero_rows() -> Array:
+	if main == null or not is_instance_valid(main):
+		return ["英雄信息暂不可用"]
+	var got: Array = main.get_hero_bonus_rows()
+	if got.is_empty():
+		return ["本局暂无英雄加成"]
+	return got
+
+
+func _history_rows() -> Array:
+	var rows: Array = []
+	for i in range(_history.size() - 1, -1, -1):
+		var entry: Dictionary = _history[i]
+		rows.append("%s  %s" % [UITheme.clock(float(entry.get("time", 0.0))), String(entry.get("title", ""))])
+		for line in entry.get("lines", []):
+			rows.append("  " + _render_line(line))
+	return rows
+
+
+# ---------------------------------------------------------------------------
+# 文案
+# ---------------------------------------------------------------------------
+
+func _render_line(line: Dictionary) -> String:
+	var audience := String(line.get("audience", ""))
+	var label := String(line.get("label", ""))
+	var tag := _audience_tag(audience)
+	if line.has("text"):
+		return "%s%s：%s" % [tag, label, String(line.get("text", ""))]
+	var before := _format_num(float(line.get("before", 0.0)))
+	var after := _format_num(float(line.get("after", 0.0)))
+	var delta := float(line.get("delta", 0.0))
+	var unit := String(line.get("unit", ""))
+	var sign := "+" if delta > 0.0 else ""
+	return "%s%s %s → %s（%s%s%s）" % [tag, label, before, after, sign, _format_num(delta), unit]
+
+
+func _audience_tag(audience: String) -> String:
+	match audience:
+		"hero":
+			return "[英雄] "
+		"ally":
+			return "[友军] "
+		"enemy":
+			return "[敌军] "
+		_:
+			return ""
+
+
+func _audience_color(payload: Dictionary) -> Color:
+	var lines: Array = payload.get("lines", [])
+	if lines.is_empty():
+		return Color.WHITE
+	return _line_color(lines[0])
+
+
+func _line_color(line: Dictionary) -> Color:
+	var audience := String(line.get("audience", ""))
+	return AUDIENCE_COLORS.get(audience, Color(0.93, 0.91, 0.84))
+
+
+## 圆整显示，去掉无意义的 .0
+func _format_num(value: float) -> String:
+	if absf(value - roundf(value)) < 0.0001:
+		return str(int(round(value)))
+	return str(value)
+
+
+## 测试用：当前历史条数、待播条数
+func history_count() -> int:
+	return _history.size()
+
+
+func queue_count() -> int:
+	return _queue.size()
+
+
+func is_detail_open() -> bool:
+	return _detail_open

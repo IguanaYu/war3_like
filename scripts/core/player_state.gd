@@ -13,6 +13,7 @@ var lumber: int = 0
 var tier: int = 1                  # 科技等级：1 = 一本，2 = 二本
 var upgrades: Dictionary = {}      # "attack" / "armor" -> 已研究等级
 var income_mult: float = 1.0       # 采集到的资源乘这个数：难度倍率，加上清掉经济营地的加成（PR6）
+var income_sources: Dictionary = {}  # 持续采集加成的来源表（V2-01）：source_id -> {"title", "addition"}
 var food_cap: int = 0              # 建筑提供的人口（建筑建成 / 被毁时增减）
 var food_used: int = 0             # 单位占用的人口（单位生成 / 死亡时增减）
 
@@ -67,3 +68,25 @@ func upgrade_level(key: String) -> int:
 func is_upgrade_maxed(key: String) -> bool:
 	var levels: Array = DataRegistry.const_value("upgrades.%s.levels" % key, [])
 	return upgrade_level(key) >= levels.size()
+
+
+## 设置一个持续采集加成来源（V2-01）。同一个来源再设置 = 用新旧差值修改收入倍率，
+## 来源表里始终只记这一项。addition 是相对难度倍率的加值（如 +0.20）。
+func set_income_bonus(source_id: String, title: String, addition: float) -> void:
+	var old: float = 0.0
+	if income_sources.has(source_id):
+		old = float(income_sources[source_id].get("addition", 0.0))
+	income_mult += addition - old
+	if absf(addition) < 0.000001:
+		income_sources.erase(source_id)
+	else:
+		income_sources[source_id] = {"title": title, "addition": addition}
+
+
+## 当前所有持续采集加成来源的行（供战报和详情展示）
+func income_bonus_rows() -> Array:
+	var rows: Array = []
+	for source_id in income_sources:
+		var src: Dictionary = income_sources[source_id]
+		rows.append({"source_id": source_id, "title": String(src.get("title", "")), "addition": float(src.get("addition", 0.0))})
+	return rows

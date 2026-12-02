@@ -155,13 +155,44 @@ func xp_to_next_level() -> float:
 	return maxf(0.0, xp_for_level(level + 1) - xp)
 
 
-func gain_xp(amount: float) -> void:
+func gain_xp(amount: float, suppress_level_feedback: bool = false) -> void:
 	if dead or amount <= 0.0 or level >= max_level():
 		return
+	var level_before: int = level
+	var skill_points_before: int = skill_points
+	var max_hp_before: float = max_hp()
+	var max_mana_before: float = max_mana()
+	var attack_before: float = modifiers.get_value("attack_damage")
+	var armor_before: float = get_armor()
 	xp += amount
 	xp_gained.emit(amount, xp)
 	while level < max_level() and xp >= xp_for_level(level + 1):
 		_level_up()
+	# 清营引起的一次性经验由营地事务合并（suppress_level_feedback = true），这里不重复发
+	if not suppress_level_feedback and level != level_before:
+		var lines: Array = [
+			{"audience": "hero", "label": "等级", "before": float(level_before), "after": float(level), "delta": float(level - level_before), "unit": "级"},
+			{"audience": "hero", "label": "技能点", "before": float(skill_points_before), "after": float(skill_points), "delta": float(skill_points - skill_points_before), "unit": "点"},
+		]
+		var max_hp_now: float = max_hp()
+		if absf(max_hp_now - max_hp_before) > 0.0001:
+			lines.append({"audience": "hero", "label": "最大生命", "before": max_hp_before, "after": max_hp_now, "delta": max_hp_now - max_hp_before, "unit": ""})
+		var max_mana_now: float = max_mana()
+		if absf(max_mana_now - max_mana_before) > 0.0001:
+			lines.append({"audience": "hero", "label": "最大法力", "before": max_mana_before, "after": max_mana_now, "delta": max_mana_now - max_mana_before, "unit": ""})
+		var attack_now: float = modifiers.get_value("attack_damage")
+		if absf(attack_now - attack_before) > 0.0001:
+			lines.append({"audience": "hero", "label": "攻击", "before": attack_before, "after": attack_now, "delta": attack_now - attack_before, "unit": ""})
+		var armor_now: float = get_armor()
+		if absf(armor_now - armor_before) > 0.0001:
+			lines.append({"audience": "hero", "label": "护甲", "before": armor_before, "after": armor_now, "delta": armor_now - armor_before, "unit": ""})
+		EventBus.battle_feedback.emit({
+			"kind": "hero_level",
+			"title": "%s 升到 %d 级" % [stats.name_cn, level],
+			"source_id": "hero:%s" % stats.key,
+			"world_pos": global_position,
+			"lines": lines,
+		})
 
 
 func _level_up() -> void:

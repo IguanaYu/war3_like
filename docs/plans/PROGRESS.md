@@ -165,3 +165,13 @@
 - 窗口人工检查使用隔离存档和脚本触发。养成页打开 30 次在 1280×720、800×450、1024×768、1536×640 都没有越界。确认底边可见、倒计时占用原等级行、只读结算可重试。实际混音抓到重开后首次受击音，静音和恢复正常。
 - 原仓库未提供 PR10 独立规格。依据总纲第 14 节、首版范围和已复现边界实现，并在 PR10 文档记录参数及对照结果。保留人口满时按时复活、局外养成价格和英雄超距施法提示的简单做法。二本建筑回归按实际完工事件计数。
 - 留给后面的事：12 分钟和 24 分钟是双 AI 模拟，真人通关时长与体验仍待试玩。首两分钟尚无新增免费守军，英雄对敌方工人的早期骚扰强度可以结合实际试玩继续观察。
+
+### V2-01 收益与战报反馈 · 已完成 · 2026-12-02 · 执行者：WorkBuddy
+
+- 实现内容：`EventBus.battle_feedback` 战报协议；清营前后快照、按实际到账发布事务结果（金木 / 采集 / 科技互斥 / 援军计划），占领后画阵营旗；援军实际出生才发 `camp_reinforcement`，`reinforcement_status()` 提供 at_cap / no_base 等状态；英雄升级发 `hero_level`（清营引起的升级由营地事务合并，`gain_xp` 加 `suppress_level_feedback`）；建筑攻防研究记录目标等级并互斥检查（`is_researching_level`），升二本发 `ally_tech`；`PlayerState.set_income_bonus` 来源表；装备用独立来源 `meta:item:<key>`；`LoadoutPreview.project` 只读投影；新建 `battle_feedback.gd`（通知队列 + 最近战报 + 友军/英雄详情），HUD 挂载 + 资源差值。
+- 验证输出：`tools\verify.bat v2_01` -> 7 测试 / 40 检查全过；`tools\verify.bat` -> ALL PASSED（脚本 85 / 测试 237 / 检查 2493，界面检查 7 个画面：title / level select / meta screen / game hud / feedback detail / pause menu / result）。三关 12 分钟模拟全部 `SIM RESULT: PASS`。所有正式输出无 SCRIPT ERROR 或 ERROR:。
+- 人工检查：带窗口自驱动脚本触发清营战报 + 打开战报详情 + 英雄属性详情，截图 3 张在 C:\temp\war3_v201\（01 通知卡、02 战报详情、03 英雄详情）。右上「友军 / 战报 / 英雄属性」按钮、通知卡、详情面板均正常，无越界无重叠；详情面板内容超出时由 ScrollContainer 滚动（属正常）。临时脚本用完已删。
+- 和规格不一致的地方：
+  - 规格要求清营去掉旧的 `EventBus.alert` 重复文案，改用 `battle_feedback` 战报；据此把 `tests/cases/pr6/test_camps.gd` 里三处依赖旧 alert 的断言改成了监听 `battle_feedback`（清营战报标题 / 敌方受众 / 未归属战报）。这是规格变更的连带测试更新，不是逻辑偏离。
+  - 装备的血/蓝/攻来源由原来的 `"meta"` 改成 `"meta:item:<key>"`（规格第 5 节明确要求），多件同属性装备可以相加。
+- 留给后面的问题：`assets/frontier_2d_v2/variants/` 仍是美术并行流程产出的未跟踪目录（PR7/PR9 回执里的 frontier_2d_v2 续作），不在 V2 规格内，未纳入本次提交，保持未跟踪。

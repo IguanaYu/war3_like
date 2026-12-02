@@ -23,6 +23,7 @@ var hero: HeroScript
 var _bases: Dictionary = {}
 var _kills_by_hero := 0
 var _end_timer: float = END_CHECK_SECONDS
+var _hero_bonus_sources: Array = []   # 开局天赋 / 装备的来源记录（V2-01，供英雄属性详情）
 
 @onready var ground: Node2D = $Ground
 @onready var camera: Camera2D = $Camera2D
@@ -43,21 +44,26 @@ func _ready() -> void:
 	camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)
 	hud.setup(self)
+	_publish_loadout_report()
 	World.unit_died.connect(_on_unit_died)
 	World.unit_damaged.connect(_on_unit_damaged)
 	Audio.play("level_start")
 
 
 ## 把局外养成应用到这一局：天赋加到英雄或队友身上，带着的装备开局就生效。
-## 每一样都按 meta.json 里的 effect / 数值算，这里不写死数字
+## 每一样都按 meta.json 里的 effect / 数值算，这里不写死数字。
+## 装备的血 / 蓝 / 攻用独立来源 meta:item:<key>，同属性多件装备可以相加（V2-01）
 func apply_meta() -> void:
+	_hero_bonus_sources = []
 	var might := SaveData.talent_level("might")
 	if might > 0:
 		var per_level := float(DataRegistry.get_talent("might").get("effect", {}).get("stats", 0))
 		hero.add_bonus_stats(per_level * might, per_level * might, per_level * might)
+		_hero_bonus_sources.append({"source_id": "meta:might", "title": "勇武天赋", "text": "力量/敏捷/智力 各 +%d" % int(per_level * might)})
 	var logistics := SaveData.talent_level("logistics")
 	if logistics > 0:
-		ally_player().income_mult += float(DataRegistry.get_talent("logistics").get("effect", {}).get("income", 0.0)) * logistics
+		ally_player().set_income_bonus("meta:logistics", "统御天赋",
+			float(DataRegistry.get_talent("logistics").get("effect", {}).get("income", 0.0)) * logistics)
 	hero.respawn_bonus_seconds = float(DataRegistry.get_talent("resilience").get("effect", {}).get("respawn", 0.0)) \
 		* SaveData.talent_level("resilience")
 	for key in SaveData.equipped:
@@ -66,15 +72,70 @@ func apply_meta() -> void:
 		var item: Dictionary = DataRegistry.get_item(key)
 		var stats: Array = item.get("stats", [0, 0, 0])
 		hero.add_bonus_stats(float(stats[0]), float(stats[1]), float(stats[2]))
+		var src := "meta:item:%s" % key
+		var parts: Array[String] = []
+		if float(stats[0]) != 0.0:
+			parts.append("力量 +%d" % int(stats[0]))
+		if float(stats[1]) != 0.0:
+			parts.append("敏捷 +%d" % int(stats[1]))
+		if float(stats[2]) != 0.0:
+			parts.append("智力 +%d" % int(stats[2]))
 		if float(item.get("hp", 0)) != 0.0:
-			hero.modifiers.add_modifier("meta", "max_hp", float(item["hp"]), 1.0)
+			hero.modifiers.add_modifier(src, "max_hp", float(item["hp"]), 1.0)
+			parts.append("最大生命 +%d" % int(item["hp"]))
 		if float(item.get("mana", 0)) != 0.0:
-			hero.modifiers.add_modifier("meta", "max_mana", float(item["mana"]), 1.0)
+			hero.modifiers.add_modifier(src, "max_mana", float(item["mana"]), 1.0)
+			parts.append("最大法力 +%d" % int(item["mana"]))
 		if float(item.get("damage", 0)) != 0.0:
-			hero.modifiers.add_modifier("meta", "attack_damage", float(item["damage"]), 1.0)
+			hero.modifiers.add_modifier(src, "attack_damage", float(item["damage"]), 1.0)
+			parts.append("攻击 +%d" % int(item["damage"]))
+		_hero_bonus_sources.append({"source_id": src, "title": String(item.get("name_cn", key)), "text": "、".join(parts)})
 	# 装备是开局就戴着的：加完之后回满
 	hero.hp = hero.max_hp()
 	hero.mana = hero.max_mana()
+
+
+## 开局装备 / 天赋已生效后发布一条战报（V2-01，必须在 hud.setup 之后，好让控件已接上信号）
+func _publish_loadout_report() -> void:
+	if _hero_bonus_sources.is_empty():
+		return
+	var lines: Array = []
+	for src in _hero_bonus_sources:
+		lines.append({"audience": "hero", "label": String(src.get("title", "")), "text": String(src.get("text", ""))})
+	EventBus.battle_feedback.emit({
+		"kind": "loadout",
+		"title": "本局装备与天赋",
+		"source_id": "meta:loadout",
+		"world_pos": hero.global_position if hero != null and is_instance_valid(hero) else Vector2.ZERO,
+		"lines": lines,
+	})
+
+
+## 英雄本局加成来源（开局装备 / 天赋 + 后续持续加成），供「英雄属性」详情（V2-01）
+func get_hero_bonus_rows() -> Array:
+	var rows: Array = []
+	for src in _hero_bonus_sources:
+		rows.append({"audience": "hero", "label": String(src.get("title", "")), "text": String(src.get("text", "")), "source_id": String(src.get("source_id", ""))})
+	return rows
+
+
+## 友军当前状态（采集来源、攻防档、持续援军），供「友军」详情（V2-01）
+func get_ally_bonus_rows() -> Array:
+	var rows: Array = []
+	var ally := ally_player()
+	var sources := ally.income_bonus_rows()
+	if sources.is_empty():
+		rows.append({"audience": "ally", "label": "采集收入", "text": "无额外加成（当前 %.0f%%）" % (ally.income_mult * 100.0)})
+	else:
+		for row in sources:
+			rows.append({"audience": "ally", "label": "采集收入", "text": "%s +%.0f%%" % [String(row.get("title", "")), float(row.get("addition", 0.0)) * 100.0], "source_id": String(row.get("source_id", ""))})
+	rows.append({"audience": "ally", "label": "攻击升级", "text": "%d 级" % ally.upgrade_level("attack")})
+	rows.append({"audience": "ally", "label": "护甲升级", "text": "%d 级" % ally.upgrade_level("armor")})
+	for camp in World.camps:
+		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == ally and camp.kind == "reinforce":
+			var st: Dictionary = camp.reinforcement_status()
+			rows.append({"audience": "ally", "label": "援军", "text": "存活 %d/%d" % [int(st.get("count", 0)), int(st.get("cap", 0))]})
+	return rows
 
 
 func _process(_delta: float) -> void:

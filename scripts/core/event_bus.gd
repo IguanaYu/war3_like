@@ -6,6 +6,10 @@ extends Node
 ## 一条需要给玩家看的提示（"友军基地遭受攻击"等）
 signal alert(message: String, world_pos: Vector2)
 
+## 收益或状态已实际发生（V2-01）：清营到账、英雄升级、装备属性、友军科技、援军出生等。
+## payload 结构见 docs/plans/v2/01_收益与战报反馈.md 第 3 节
+signal battle_feedback(payload: Dictionary)
+
 ## 玩家对 AI 队友发了信号。kind = "attack" / "defend"（PR4）
 signal ally_signal(kind: String, world_pos: Vector2)
 

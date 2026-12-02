@@ -4,6 +4,7 @@ extends Control
 ## 每次显示之前和每点一下按钮之后都 refresh()，重画一遍，数字和按钮状态才对。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
+const LoadoutPreview := preload("res://scripts/stats/loadout_preview.gd")
 
 signal back_requested
 signal changed              # 功勋或选择变了，别的画面上的数字要跟着改
@@ -201,8 +202,13 @@ func _item_rows() -> Array:
 		var name_label := UITheme.label(String(data.get("name_cn", key)), UITheme.FONT_BODY)
 		name_label.custom_minimum_size = Vector2(76.0, 0.0)
 		row.add_child(name_label)
-		var desc := UITheme.label(String(data.get("desc", "")), UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+		var desc_text := String(data.get("desc", ""))
+		var preview := _item_preview_text(key)
+		if preview != "":
+			desc_text += "\n" + preview
+		var desc := UITheme.label(desc_text, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
 		desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(desc)
 		var button := UITheme.button("", UITheme.FONT_SMALL, 108.0)
@@ -217,16 +223,70 @@ func _item_rows() -> Array:
 		elif SaveData.is_equipped(key):
 			button.text = "卸下"
 			button.pressed.connect(func() -> void:
-				_after_change(SaveData.toggle_equip(key)))
+				_after_equip_change(SaveData.toggle_equip(key), key, false))
 		else:
 			var full := SaveData.equipped.size() >= SaveData.equip_slot_count()
 			button.text = "格子满了" if full else "带上"
 			button.disabled = full
 			button.pressed.connect(func() -> void:
-				_after_change(SaveData.toggle_equip(key)))
+				_after_equip_change(SaveData.toggle_equip(key), key, true))
 		row.add_child(button)
 		rows.append(row)
 	return rows
+
+
+## 一件装备的最终属性变化预览（V2-01）：带上它相对空手的差值
+func _item_preview_text(key: String) -> String:
+	var base := LoadoutPreview.project(SaveData.selected_hero, [], SaveData.talent_level("might"))
+	var with_item := LoadoutPreview.project(SaveData.selected_hero, [key], SaveData.talent_level("might"))
+	if base.is_empty() or with_item.is_empty():
+		return ""
+	var parts: Array[String] = []
+	for stat in ["max_hp", "max_mana", "armor", "attack_damage", "strength", "agility", "intelligence"]:
+		var delta: float = float(with_item[stat]) - float(base[stat])
+		if absf(delta) > 0.0001:
+			parts.append("%s %s" % [_stat_name(stat), _fmt_delta(delta)])
+	return "带上后：" + "、".join(parts)
+
+
+func _stat_name(stat: String) -> String:
+	match stat:
+		"max_hp":
+			return "最大生命"
+		"max_mana":
+			return "最大法力"
+		"armor":
+			return "护甲"
+		"attack_damage":
+			return "攻击"
+		"strength":
+			return "力量"
+		"agility":
+			return "敏捷"
+		"intelligence":
+			return "智力"
+	return stat
+
+
+func _fmt_delta(delta: float) -> String:
+	if absf(delta - roundf(delta)) < 0.0001:
+		return "%+d" % int(round(delta))
+	return "%+.1f" % delta
+
+
+## 切换装备成功后，在顶栏就地显示实际差值（V2-01）
+func _after_equip_change(saved: bool, key: String, equipped_now: bool) -> void:
+	if not saved:
+		_merit_label.text = "功勋 %d　保存失败，请重试" % SaveData.merits
+		return
+	changed.emit()
+	refresh()
+	var data: Dictionary = DataRegistry.get_item(key)
+	if equipped_now:
+		var preview := _item_preview_text(key)
+		_merit_label.text = "功勋 %d　已带上 %s（%s）" % [SaveData.merits, String(data.get("name_cn", key)), preview]
+	else:
+		_merit_label.text = "功勋 %d　已卸下 %s" % [SaveData.merits, String(data.get("name_cn", key))]
 
 
 ## 买了东西之后：通知别人、重画

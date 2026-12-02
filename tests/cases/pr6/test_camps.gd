@@ -12,6 +12,7 @@ var ally: PlayerState
 var enemy: PlayerState
 var alerts: Array[String] = []
 var captured_camps: Array = []     # 每次清营时记下营地
+var feedbacks: Array = []          # 每次清营战报（V2-01）
 
 
 func setup() -> void:
@@ -22,10 +23,13 @@ func setup() -> void:
 	enemy = World.add_player(World.TEAM_ENEMY, "orc", 5000, 5000)
 	alerts = []
 	captured_camps = []
+	feedbacks = []
 	listen(EventBus.alert, func(message: String, _pos: Vector2) -> void:
 		alerts.append(message))
 	listen(EventBus.camp_captured, func(camp: Node) -> void:
 		captured_camps.append(camp))
+	listen(EventBus.battle_feedback, func(payload: Dictionary) -> void:
+		feedbacks.append(payload))
 
 
 ## 造一个营地，再造一个属于 killer_team 的步兵站在 500 像素外，杀守卫时当击杀者
@@ -169,7 +173,7 @@ func test_economy_camp_pays_once() -> void:
 	eq(ally.lumber, lumber_before + 100, "拿到 100 木")
 	near(ally.income_mult, 1.2, 0.001, "采集收入 +20%")
 	eq(captured_camps.size(), 1, "发了一次 camp_captured")
-	ok(alerts.size() >= 1 and alerts[alerts.size() - 1].contains("豺狼人营地"), "有提示：%s" % str(alerts))
+	ok(feedbacks.size() >= 1 and String(feedbacks[feedbacks.size() - 1].get("title", "")).contains("豺狼人营地"), "有清营战报：%s" % str(feedbacks))
 	await seconds(5.0)
 	eq(camp.guards.size(), 0, "营地不刷新守卫")
 	# 没有守卫之后再报死亡，不会重复给奖励
@@ -185,7 +189,12 @@ func test_reward_goes_to_the_side_that_cleared_it() -> void:
 	ok(made["camp"].captured_by == enemy, "敌方清的营")
 	eq(enemy.gold, 5000 + 300, "金归敌方")
 	eq(ally.gold, ally_gold, "友方一分没有")
-	ok(alerts.size() >= 1 and alerts[alerts.size() - 1].contains("敌方"), "提示里写的是敌方：%s" % str(alerts))
+	var last: Dictionary = feedbacks[feedbacks.size() - 1]
+	var has_enemy := false
+	for line in last.get("lines", []):
+		if String(line.get("audience", "")) == "enemy":
+			has_enemy = true
+	ok(feedbacks.size() >= 1 and has_enemy, "战报里写的是敌方：%s" % str(feedbacks))
 
 
 func test_no_reward_when_nobody_killed_the_last_guard() -> void:
@@ -199,7 +208,8 @@ func test_no_reward_when_nobody_killed_the_last_guard() -> void:
 	eq(ally.gold, 5000, "友方没有奖励")
 	eq(enemy.gold, 5000, "敌方也没有")
 	eq(captured_camps.size(), 1, "camp_captured 照样发（界面要更新）")
-	eq(alerts.size(), 0, "没有人领奖就不提示")
+	eq(feedbacks.size(), 1, "未归属营地也发一条战报")
+	eq(String(feedbacks[0].get("kind", "")), "camp_capture", "是清营战报")
 
 
 func test_camp_falls_only_when_every_guard_is_dead() -> void:

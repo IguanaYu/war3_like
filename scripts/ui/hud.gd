@@ -14,16 +14,19 @@ const StatBar := preload("res://scripts/ui/stat_bar.gd")
 const SkillButton := preload("res://scripts/ui/skill_button.gd")
 const Minimap := preload("res://scripts/ui/minimap.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
+const BattleFeedback := preload("res://scripts/ui/battle_feedback.gd")
 
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
 const KIND_NAMES := {"economy": "经济", "reinforce": "援军", "tech": "科技", "boss": "首领"}
+const RESOURCE_DELTA_SECONDS := 1.5
 
 var main: Node                       # 关卡场景（main.gd）
 var level_label: Label
 var objective_label: Label
 var alert_label: Label
 var resource_label: Label
+var resource_delta_label: Label
 var team_label: Label
 var camp_label: Label
 var time_label: Label
@@ -36,8 +39,15 @@ var xp_bar: StatBar
 var skill_buttons: Array = []        # 四个 SkillButton
 var minimap: Minimap
 var pause_menu: PauseMenu
+var battle_feedback: BattleFeedback
 
 var _alert_until: float = -1.0
+var _last_gold: int = -1
+var _last_lumber: int = -1
+var _gold_delta: int = 0
+var _lumber_delta: int = 0
+var _gold_delta_until: float = -1.0
+var _lumber_delta_until: float = -1.0
 
 
 func _ready() -> void:
@@ -59,6 +69,7 @@ func setup(game: Node) -> void:
 	portrait.texture = load(sprite) if ResourceLoader.exists(sprite) else null
 	minimap.setup(game.camera)
 	minimap.clicked.connect(func(world_pos: Vector2) -> void: game.camera.jump_to(world_pos))
+	battle_feedback.setup(game)
 	var level: Dictionary = game.level
 	level_label.text = "第 %d 关 · %s" % [int(level.get("order", 0)), String(level.get("name_cn", ""))]
 	objective_label.text = "目标：%s" % String(level.get("objective", ""))
@@ -87,6 +98,7 @@ func refresh() -> void:
 	var ally: PlayerState = main.ally_player()
 	var side: Dictionary = main.side("ally")
 	resource_label.text = "金 %d    木 %d    人口 %d / %d" % [ally.gold, ally.lumber, ally.food_used, ally.food_cap]
+	_refresh_resource_delta(ally)
 	# 退出关卡时世界先被清空、关卡场景帧末才释放：这一帧里军队大脑已经没了
 	var army = side.get("army")
 	team_label.text = "队友  " + (String(army.status_line()) if army != null and is_instance_valid(army) else "")
@@ -96,6 +108,40 @@ func refresh() -> void:
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
 		alert_label.text = ""
+
+
+## 右上资源差值：金 / 木的正增加保留 1.5 秒，短时间多个同类奖励合并（V2-01）
+func _refresh_resource_delta(ally: PlayerState) -> void:
+	var now := GameClock.now
+	if _last_gold >= 0:
+		if ally.gold > _last_gold:
+			_gold_delta += ally.gold - _last_gold
+			_gold_delta_until = now + RESOURCE_DELTA_SECONDS
+		elif ally.gold < _last_gold:
+			_gold_delta = maxi(0, _gold_delta - (_last_gold - ally.gold))
+		if ally.lumber > _last_lumber:
+			_lumber_delta += ally.lumber - _last_lumber
+			_lumber_delta_until = now + RESOURCE_DELTA_SECONDS
+		elif ally.lumber < _last_lumber:
+			_lumber_delta = maxi(0, _lumber_delta - (_last_lumber - ally.lumber))
+	_last_gold = ally.gold
+	_last_lumber = ally.lumber
+	var parts: Array[String] = []
+	if _gold_delta_until >= now and _gold_delta > 0:
+		parts.append("+金 %d" % _gold_delta)
+	if _lumber_delta_until >= now and _lumber_delta > 0:
+		parts.append("+木 %d" % _lumber_delta)
+	if _gold_delta_until < now:
+		_gold_delta = 0
+	if _lumber_delta_until < now:
+		_lumber_delta = 0
+	resource_delta_label.visible = not parts.is_empty()
+	resource_delta_label.text = "  ".join(parts)
+
+
+## 关闭已打开的战报详情面板，供 04 的 Esc 优先级使用。有打开项时返回 true
+func close_battle_feedback_panel() -> bool:
+	return battle_feedback.close_detail()
 
 
 func _refresh_hero(hero) -> void:
@@ -199,6 +245,8 @@ func _build() -> void:
 	top_right.alignment = BoxContainer.ALIGNMENT_BEGIN
 	root.add_child(top_right)
 	resource_label = _right_label(top_right, UITheme.FONT_BODY)
+	resource_delta_label = _right_label(top_right, UITheme.FONT_SMALL, UITheme.COLOR_GOOD)
+	resource_delta_label.visible = false
 	team_label = _right_label(top_right, UITheme.FONT_BODY)
 	camp_label = _right_label(top_right, UITheme.FONT_BODY)
 	time_label = _right_label(top_right, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
@@ -278,6 +326,11 @@ func _build() -> void:
 	help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	help.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	root.add_child(help)
+
+	# 战报与反馈（V2-01）：右上工具栏区域
+	battle_feedback = BattleFeedback.new()
+	battle_feedback.name = "BattleFeedback"
+	root.add_child(battle_feedback)
 
 	# 暂停菜单
 	pause_menu = PauseMenu.new()

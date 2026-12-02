@@ -28,6 +28,7 @@ var dead: bool = false
 var rally_point := Vector2.ZERO     # 新兵出来后去哪
 var queue: Array[String] = []       # 生产队列里排着的单位 key
 var researching: String = ""        # 正在研究的升级 key，"" = 没在研究
+var _research_target_level: int = 0  # 这次研究的目标等级（V2-01），开始时 = 当前等级 + 1
 var upgrading_to: String = ""       # 主基地正在升级成哪个建筑
 var builders: Array = []            # 领了建造任务的工人，包括在路上的
 
@@ -376,18 +377,44 @@ func start_research(key: String) -> bool:
 	var info := DataRegistry.upgrade_level_info(key, player.upgrade_level(key) + 1)
 	player.spend(int(info.get("gold", 0)), int(info.get("lumber", 0)))
 	researching = key
+	_research_target_level = player.upgrade_level(key) + 1
 	_research_total = maxf(0.1, float(info.get("time", 60.0)))
 	_research_left = _research_total
 	return true
 
 
+## 是否有某个目标等级的同档付费研究正在进行（V2-01，营地科技奖励的互斥检查用）
+func is_researching_level(key: String, target_level: int) -> bool:
+	return researching == key and _research_target_level == target_level
+
+
 func _finish_research() -> void:
 	var key := researching
+	var target_level := _research_target_level
 	researching = ""
-	player.upgrades[key] = player.upgrade_level(key) + 1
+	_research_target_level = 0
+	# 目标不存在（研究过程中被营地奖励抢先升过了）或已到目标，不重复发
+	if target_level <= player.upgrade_level(key):
+		return
+	if DataRegistry.upgrade_level_info(key, target_level).is_empty():
+		return
+	var before: int = player.upgrade_level(key)
+	player.upgrades[key] = target_level
 	# 已经在场的单位立刻吃到加成；之后生成的单位在自己 _ready 里取
 	World.apply_upgrades(player)
 	overlay.queue_redraw()
+	EventBus.battle_feedback.emit({
+		"kind": "ally_tech",
+		"title": "友军完成%s研究" % _research_label(key),
+		"source_id": "ally_tech:%s" % key,
+		"world_pos": center(),
+		"lines": [{"audience": "ally", "label": _research_label(key), "before": float(before), "after": float(target_level), "delta": float(target_level - before), "unit": "级"}],
+	})
+
+
+## 攻防升级的中文名（战报用）
+func _research_label(key: String) -> String:
+	return String(DataRegistry.const_value("upgrades.%s.name_cn" % key, key))
 
 
 ## 主基地能不能升二本（首版只到二本）
@@ -422,17 +449,19 @@ func _tick_research(delta: float) -> void:
 
 
 ## 立刻、免费地完成主基地升级（营地奖励用）。
+## emit_feedback = false 表示由营地报告汇总，这里不单独发战报。
 ## 返回 false = 现在不能升（没建好、已经在升、已经是二本）
-func finish_upgrade_now() -> bool:
+func finish_upgrade_now(emit_feedback: bool = true) -> bool:
 	if dead or not is_constructed or stats.upgrades_to == "" or player.tier >= 2:
 		return false
 	upgrading_to = stats.upgrades_to
-	_become(upgrading_to)
+	_become(upgrading_to, emit_feedback)
 	return true
 
 
 ## 主基地升级完成：换成新建筑的数据，血量按比例带过去
-func _become(key: String) -> void:
+func _become(key: String, emit_feedback: bool = true) -> void:
+	var tier_before: int = player.tier
 	var ratio := hp / float(stats.hp)
 	player.food_cap += DataRegistry.get_building(key).provides_food - stats.provides_food
 	stats = DataRegistry.get_building(key)
@@ -443,6 +472,14 @@ func _become(key: String) -> void:
 	overlay.queue_redraw()
 	completed.emit(self)
 	World.building_completed.emit(self)
+	if emit_feedback and player.tier > tier_before:
+		EventBus.battle_feedback.emit({
+			"kind": "ally_tech",
+			"title": "友军主基地升到%d本" % player.tier,
+			"source_id": "ally_tech:hall",
+			"world_pos": center(),
+			"lines": [{"audience": "ally", "label": "科技等级", "before": float(tier_before), "after": float(player.tier), "delta": float(player.tier - tier_before), "unit": "本"}],
+		})
 
 
 # ---------------------------------------------------------------------------
