@@ -61,9 +61,12 @@
    "key": "tutorial", "order": 1, "name_cn": "初到边境", "tag": "教学", "map": "field",
    "briefing": "你只控制英雄。右键移动，Q W E R 学和放技能。友军会自己采集、造兵、出击；Alt+左键 让它进攻某处，Alt+右键 让它回防。先清掉附近的营地给队友换好处，再一起推掉右上角的兽族主基地。",
    "objective": "和友军一起推掉右上角的兽族主基地",
+   "camp_layout": "explicit",
    "camps": [
-    {"key": "gnoll_camp", "pos": [640, 520]},
-    {"key": "ruin", "pos": [200, 700]}
+    {"id": "tutorial_scouts", "key": "v2_gnoll_scouts", "pos": [816, 1552],
+     "blueprint_pool": ["kobold_barracks", "armory", "hero_workshop", "recruiting_post", "field_infirmary", "siege_workshop"]},
+    {"id": "tutorial_trolls", "key": "v2_troll_watch", "pos": [560, 1008]},
+    {"id": "tutorial_ogres", "key": "v2_ogre_valley", "pos": [400, 592]}
    ],
    "sides": {
     "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"first_attack_after": 300, "attack_wave_seconds": 180, "attack_wave_limit_seconds": 360}},

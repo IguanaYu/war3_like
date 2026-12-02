@@ -101,28 +101,53 @@ func test_level_overrides_apply_to_both_ais() -> void:
 func test_camps_are_off_the_routes_in_every_level() -> void:
 	for key in LevelBuilder.level_keys():
 		var bases: Dictionary = LevelBuilder.build_level(key)
+		var level: Dictionary = bases["level"]
+		var layout: String = String(level.get("camp_layout", "legacy_mirror"))
 		var anchors := {
 			"ally_rally": bases["ally"]["army"].rally_point, "enemy_rally": bases["enemy"]["army"].rally_point,
 			"ally_hall": bases["ally"]["hall"].center(), "enemy_hall": bases["enemy"]["hall"].center(),
 		}
-		var names: Array = anchors.keys()
 		var routes: Array = []
-		for i in names.size():
-			for j in range(i + 1, names.size()):
-				var route: PackedVector2Array = PathGrid.find_path(anchors[names[i]], anchors[names[j]])
-				ok(route.size() >= 2, "%s：%s 到 %s 有路" % [key, names[i], names[j]])
+		if layout == "explicit":
+			# 3 条真实路线：双方大厅外侧→集结点、友方集结点→敌方大厅外侧（V2-05）
+			var ally_rally := _normalize_rally(anchors["ally_rally"])
+			var enemy_rally := _normalize_rally(anchors["enemy_rally"])
+			var ally_out: Vector2 = bases["ally"]["hall"].approach_point(ally_rally, 22.0)
+			var enemy_out: Vector2 = bases["enemy"]["hall"].approach_point(enemy_rally, 22.0)
+			for p in [[ally_out, ally_rally], [enemy_out, enemy_rally], [ally_rally, enemy_out]]:
+				var route: PackedVector2Array = PathGrid.find_path(p[0], p[1])
+				ok(route.size() >= 2, "%s：路线有路" % key)
 				routes.append(route)
+		else:
+			var names: Array = anchors.keys()
+			for i in names.size():
+				for j in range(i + 1, names.size()):
+					var route: PackedVector2Array = PathGrid.find_path(anchors[names[i]], anchors[names[j]])
+					ok(route.size() >= 2, "%s：%s 到 %s 有路" % [key, names[i], names[j]])
+					routes.append(route)
+		var margin := 32.0 if layout == "explicit" else ROUTE_MARGIN
 		for camp in World.camps:
 			var nearest := INF
 			for route in routes:
 				for i in route.size() - 1:
 					nearest = minf(nearest, camp.global_position.distance_to(
 						Geometry2D.get_closest_point_to_segment(camp.global_position, route[i], route[i + 1])))
-			ok(nearest >= ROUTE_MARGIN, "%s：%s 离行军路线 %.0f 像素" % [key, camp.name_cn, nearest])
+			ok(nearest >= margin, "%s：%s 离行军路线 %.0f 像素" % [key, camp.name_cn, nearest])
 			for other in World.camps:
 				if other != camp:
-					ok(camp.global_position.distance_to(other.global_position) >= ROUTE_MARGIN, "%s：%s 和 %s 隔得够远" % [key, camp.name_cn, other.name_cn])
+					var gap := margin if layout == "explicit" else ROUTE_MARGIN
+					if layout == "explicit":
+						gap = camp.arena_radius + other.arena_radius
+					ok(camp.global_position.distance_to(other.global_position) > gap, "%s：%s 和 %s 隔得够远" % [key, camp.name_cn, other.name_cn])
 		World.reset()
+
+
+## 集结锚若落在实心格，归一化到最近空格心（V2-05）
+func _normalize_rally(pos: Vector2) -> Vector2:
+	var cell := PathGrid.to_cell(pos)
+	if PathGrid.is_solid(cell):
+		cell = PathGrid.nearest_free_cell(cell)
+	return PathGrid.cell_center(cell)
 
 
 func _open_game(level_key: String):
@@ -137,13 +162,13 @@ func test_enemy_hall_falling_wins_the_level() -> void:
 	var game = await _open_game("tutorial")
 	ok(not game.ended, "刚开始没结束")
 	eq(game.level["key"], "tutorial", "按指定的关卡加载")
-	eq(World.camps.size(), 4, "教学关有 4 个营地")
+	eq(World.camps.size(), 3, "教学关有 3 个营地")
 	game.side("enemy")["hall"].destroy(game.hero)
 	await wait_until(func() -> bool: return endings.size() > 0, 120)
 	eq(endings, ["victory"], "敌方主基地被拆：胜利")
 	ok(game.ended, "关卡标记为已结束")
 	var stats: Dictionary = game.get_result_stats()
-	eq(int(stats["camps_total"]), 4, "结算里的营地总数")
+	eq(int(stats["camps_total"]), 3, "结算里的营地总数")
 	eq(int(stats["hero_level"]), 1, "结算里的英雄等级")
 	eq(String(stats["hero_name"]), "大法师", "结算里的英雄名字")
 	await seconds(1.0)
@@ -175,7 +200,7 @@ func test_result_counts_hero_kills() -> void:
 	other.take_damage(99999.0, null, "spell", true)
 	await frames(1)
 	eq(int(game.get_result_stats()["kills"]), 1, "不是英雄杀的不算")
-	eq(int(game.get_result_stats()["camps_total"]), 4, "营地总数")
+	eq(int(game.get_result_stats()["camps_total"]), 3, "营地总数")
 	game.free()
 	World.reset()
 

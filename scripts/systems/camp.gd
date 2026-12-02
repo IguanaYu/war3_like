@@ -17,6 +17,7 @@ extends Node2D
 signal captured(camp: Node)
 
 const Fx := preload("res://scripts/fx/fx.gd")
+const BuildingScript := preload("res://scripts/buildings/building.gd")
 
 ## 守卫站位的圈：第一个 60 像素，之后每多一个远 22 像素
 const GUARD_RING_START := 60.0
@@ -36,6 +37,9 @@ var camp_key := ""
 var kind := ""
 var name_cn := ""
 var camp_instance_id := ""           # 每局唯一的实例 ID（V2-05 填，用于战报来源和蓝图资格）
+var blueprint_pool: Array[String] = []   # 蓝图候选池（V2-03 消费）
+var arena_radius: float = 96.0      # 营地可见圈 / 索敌圈（V2-05，legacy 用 96 兜底）
+var leash_radius: float = 320.0     # 追击边界（V2-05，legacy 用 320 兜底）
 var guards: Array = []               # 还活着的守卫
 var is_captured: bool = false
 var captured_by: PlayerState = null   # 清营的一方
@@ -44,12 +48,18 @@ var reinforcements: Array = []        # 这个营地派出去、还活着的援�
 var _reinforce_timer: float = 0.0
 
 
-## 加入场景树之前调用
-func setup(camp_data: Dictionary, world_pos: Vector2) -> void:
+## 加入场景树之前调用。placement 是布局实例信息（id、blueprint_pool），缺省为 legacy
+func setup(camp_data: Dictionary, world_pos: Vector2, placement: Dictionary = {}) -> void:
 	data = camp_data
 	camp_key = String(data.get("key", ""))
 	kind = String(data.get("kind", ""))
 	name_cn = String(data.get("name_cn", camp_key))
+	camp_instance_id = String(placement.get("id", ""))
+	blueprint_pool = []
+	for pid in placement.get("blueprint_pool", []):
+		blueprint_pool.append(String(pid))
+	arena_radius = float(data.get("radius", 96.0))
+	leash_radius = float(data.get("leash_radius", 320.0))
 	global_position = world_pos
 	z_index = -5                  # 圈画在地面上面、单位和建筑下面
 
@@ -78,16 +88,29 @@ func _spawn_prop() -> void:
 	add_child(prop)
 
 
-## 在营地周围的圈上摆守卫
+## 在营地周围的圈上摆守卫。新营地（有 guard_offsets）用固定槽位并托管；legacy 用黄金角
 func _spawn_guards() -> void:
-	var index := 0
+	var offsets: Array = data.get("guard_offsets", [])
+	if offsets.is_empty():
+		var index := 0
+		for group in data.get("guards", []):
+			for i in int(group.get("count", 0)):
+				var angle := TAU * float(index) * 0.618          # 黄金角：错开站，不排成一条线
+				var radius := GUARD_RING_START + GUARD_RING_STEP * float(index / 3)
+				var pos := global_position + Vector2.from_angle(angle) * radius
+				guards.append(World.spawn_unit(String(group.get("key", "")), World.neutral_player(), pos))
+				index += 1
+		return
+	var offset_index := 0
 	for group in data.get("guards", []):
 		for i in int(group.get("count", 0)):
-			var angle := TAU * float(index) * 0.618          # 黄金角：错开站，不排成一条线
-			var radius := GUARD_RING_START + GUARD_RING_STEP * float(index / 3)
-			var pos := global_position + Vector2.from_angle(angle) * radius
-			guards.append(World.spawn_unit(String(group.get("key", "")), World.neutral_player(), pos))
-			index += 1
+			var off: Array = offsets[offset_index] if offset_index < offsets.size() else [0, 0]
+			var pos: Vector2 = global_position + Vector2(float(off[0]), float(off[1]))
+			var guard = World.spawn_unit(String(group.get("key", "")), World.neutral_player(), pos)
+			if guard.has_method("bind_camp_guard"):
+				guard.bind_camp_guard(self, pos)
+			guards.append(guard)
+			offset_index += 1
 
 
 func _physics_process(delta: float) -> void:
@@ -416,19 +439,41 @@ func provoke() -> void:
 			g.provoked = true
 
 
-## 地上画一个圈：没清时是营地类型的颜色，清了变绿；有归属时再画一面阵营旗（V2-01）
+## 地上画一个圈：没清时按分级绿/橙/红，清了变绿；有归属时再画一面阵营旗（V2-05）
 func _draw() -> void:
+	var tier := String(data.get("tier", ""))
 	var color: Color = KIND_COLORS.get(kind, Color.WHITE)
+	match tier:
+		"light":
+			color = Color(0.35, 1.0, 0.5)
+		"medium":
+			color = Color(1.0, 0.7, 0.25)
+		"heavy":
+			color = Color(1.0, 0.35, 0.25)
 	var text := name_cn
+	if tier != "":
+		var tier_label: String = {"light": "轻型", "medium": "中型", "heavy": "大型"}.get(tier, "中立")
+		text = "%s · %s" % [tier_label, name_cn]
 	if is_captured:
 		color = CAPTURED_COLOR
 		text += "（已清）"
-	draw_arc(Vector2.ZERO, 96.0, 0.0, TAU, 64, Color(color.r, color.g, color.b, 0.35), 3.0)
+	var r: float = arena_radius if tier != "" else 96.0
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 64, Color(color.r, color.g, color.b, 0.35), 3.0)
 	draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, Color(color.r, color.g, color.b, 0.5), 2.0)
+	# 交战时额外画外追击虚线（V2-05）
+	if not is_captured and _any_guard_in_combat():
+		draw_arc(Vector2.ZERO, leash_radius, 0.0, TAU, 64, Color(color.r, color.g, color.b, 0.22), 1.0)
 	# 名字写在圈的上方、居中：营地里有了装饰图（PR9）之后，写在圈里会被图和守卫挡住
-	draw_string(ThemeDB.fallback_font, Vector2(-80.0, -138.0), text, HORIZONTAL_ALIGNMENT_CENTER, 160, 13, color)
+	draw_string(ThemeDB.fallback_font, Vector2(-80.0, -r - 42.0), text, HORIZONTAL_ALIGNMENT_CENTER, 160, 13, color)
 	if is_captured and captured_by != null:
 		_draw_flag(_team_flag_color(captured_by.team))
+
+
+func _any_guard_in_combat() -> bool:
+	for g in guards:
+		if is_instance_valid(g) and not g.dead and g.get("camp_guard_combat") == true:
+			return true
+	return false
 
 
 ## 有归属的营地画一面常驻旗标：旗杆 24 px、旗面约 16×10 px，颜色用阵营色加轮廓
@@ -444,3 +489,132 @@ func _team_flag_color(team: int) -> Color:
 	if team == World.TEAM_ENEMY:
 		return Color(1.0, 0.25, 0.2)
 	return Color(0.85, 0.75, 0.3)
+
+
+## 点名的信号半径：新营地用可见圈，legacy 用 320（V2-05，04 的 _find_signal_camp 用）
+func signal_radius() -> float:
+	return arena_radius if String(data.get("tier", "")) != "" else 320.0
+
+
+## 点选命中半径：新营地用可见圈，legacy 用 96（V2-05，04 的 pick_inspectable_at 用）
+func inspect_radius() -> float:
+	return arena_radius if String(data.get("tier", "")) != "" else 96.0
+
+
+## 该目标是否在营地追击边界内、敌对，且（主动索敌时）是英雄 / 召唤物 / 点名后
+func is_guard_target_allowed(target, for_acquire: bool) -> bool:
+	if target == null or not is_instance_valid(target) or target.dead:
+		return false
+	if target.player == null or not World.is_hostile(World.neutral_player(), target.player):
+		return false
+	var pos: Vector2 = target.global_position
+	if target is BuildingScript:
+		pos = target.hit_point(global_position)
+	if pos.distance_to(global_position) > leash_radius:
+		return false
+	if for_acquire:
+		var kind := ""
+		if target.get("stats") != null and target.stats is UnitStats:
+			kind = String(target.stats.kind)
+		if kind != "hero" and kind != "summon" and target.get("provoked") != true:
+			return false
+	return true
+
+
+## 该伤害来源能否对守卫造成伤害（圈外射入、回巢中的伤害不扣血）
+func can_damage_guard(guard, source) -> bool:
+	if source == null or not is_instance_valid(source) or source.dead:
+		return false
+	if source.player == null or not World.is_hostile(World.neutral_player(), source.player):
+		return false
+	var pos: Vector2 = source.global_position
+	if source is BuildingScript:
+		pos = source.hit_point(global_position)
+	return pos.distance_to(global_position) <= leash_radius
+
+
+## 守卫成功受击：通知营地，让附近守卫共享最近攻击者位置
+func note_guard_damage(guard, source) -> void:
+	if source == null or not is_instance_valid(source):
+		return
+	for g in guards:
+		if is_instance_valid(g) and not g.dead and g.has_method("note_camp_attacker"):
+			g.note_camp_attacker(source.global_position)
+
+
+## 该营地是否已与某阵营交战（V2-05，塔目标筛选用）
+func is_engaged_with(team: int) -> bool:
+	for g in guards:
+		if is_instance_valid(g) and not g.dead and g.has_method("camp_engaged_team"):
+			if int(g.camp_engaged_team()) == team:
+				return true
+	return false
+
+
+## 只读查看详情（V2-05，04 的检查卡用）。不更新游戏状态
+func get_inspect_details() -> Dictionary:
+	var tier := String(data.get("tier", ""))
+	var tier_label := "中立营地"
+	match tier:
+		"light":
+			tier_label = "轻型"
+		"medium":
+			tier_label = "中型"
+		"heavy":
+			tier_label = "大型"
+	var status := "neutral"
+	if is_captured:
+		if captured_by == null:
+			status = "empty"
+		elif captured_by.team == World.TEAM_ALLY:
+			status = "ally"
+		else:
+			status = "enemy"
+	var guard_list: Array = []
+	var order: Array = []
+	for group in data.get("guards", []):
+		order.append(String(group.get("key", "")))
+	for key in order:
+		var alive := 0
+		var total := 0
+		for g in guards:
+			if is_instance_valid(g) and not g.dead and g.stats.key == key:
+				alive += 1
+		for group in data.get("guards", []):
+			if String(group.get("key", "")) == key:
+				total = int(group.get("count", 0))
+		guard_list.append({"key": key, "name": DataRegistry.get_unit(key).name_cn, "alive": alive, "total": total})
+	var reward_lines: Array = _inspect_reward_lines()
+	return {
+		"id": camp_instance_id, "name": name_cn, "tier": tier if tier != "" else "legacy", "tier_label": tier_label,
+		"recommendation": String(data.get("recommendation", "")),
+		"guard_count": alive_guard_count(), "guard_total": guards_total(),
+		"guards": guard_list, "radius": arena_radius, "leash_radius": leash_radius,
+		"status": status, "reward_lines": reward_lines,
+	}
+
+
+func guards_total() -> int:
+	var total := 0
+	for group in data.get("guards", []):
+		total += int(group.get("count", 0))
+	return total
+
+
+func _inspect_reward_lines() -> Array:
+	var lines: Array = []
+	var reward: Dictionary = data.get("reward", {})
+	if kind == "economy":
+		var income := float(reward.get("income_mult", 0.0))
+		lines.append("友军：+%d 金、+%d 木，采集倍率 +%d 个百分点" % [int(reward.get("gold", 0)), int(reward.get("lumber", 0)), roundi(income * 100.0)])
+	elif kind == "boss":
+		lines.append("友军：+%d 金" % int(reward.get("gold", 0)))
+		lines.append("英雄：三围各 +%d" % int(reward.get("hero_stats", 0)))
+	if int(reward.get("field_supply", 0)) > 0:
+		lines.append("英雄：野战补给 ×1")
+	var xp := float(data.get("xp", 0.0))
+	if xp > 0.0:
+		lines.append("英雄：+%d 占领经验，击杀经验另计" % int(xp))
+	if not blueprint_pool.is_empty():
+		lines.append("友军：解锁一次三选一建设")
+	return lines

@@ -73,7 +73,7 @@ func _distance_to_route(pos: Vector2, route: PackedVector2Array) -> float:
 
 func test_camp_data_loads() -> void:
 	eq(DataRegistry.load_errors.size(), 0, "数据文件都存在且能解析")
-	eq(DataRegistry.camp_keys(), ["boss_camp", "gnoll_camp", "ruin", "troll_tribe"], "四个营地")
+	eq(DataRegistry.camp_keys(), ["boss_camp", "gnoll_camp", "ruin", "troll_tribe", "v2_gnoll_scouts", "v2_ogre_valley", "v2_troll_watch"], "七个营地")
 	for key in ["nt_gnoll", "nt_gnoll_warden", "nt_troll", "nt_ogre", "nt_ogre_lord"]:
 		eq(DataRegistry.get_unit(key).kind, "creep", "%s 是野怪" % key)
 	eq(DataRegistry.get_unit(TROLL_KIND).kind, "unit", "巨魔援军算部队")

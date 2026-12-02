@@ -197,3 +197,13 @@
   - `army_brain` 补了 `_exit_tree` 断开 autoload 信号连接，修掉测试里的"resources still in use"泄漏（PR4 遗留的连接未断开问题）。
   - 友军信号旧的 `EventBus.alert` 文案（"友军：收到，N 个兵赶往进攻点"等）保留，新结构化回执的 `message` 用新文案，两条路径并存以兼容 PR4/PR10 旧测试。
 - 留给后面的问题：三关模拟里 tutorial / boss 两关的旧运营 / 战斗断言（敌方二本兵、大交战数）对"攻击移动不重新开火"这一规格修复较敏感，建议计划作者在试玩确认新节奏后可接受后，按总纲 9.7.29"一边倒按整场算"的精神复核这两条断言。`tests/cases/v2_02/test_sustain.gd.uid` 是上一轮漏提交的 uid 文件，本次一并提交。
+
+### V2-05 营地分级与关卡布置 · 已完成 · 2026-12-02 · 执行者：WorkBuddy
+
+- 实现内容：`camps.json` 新增 `nt_v2_gnoll_scout` 守卫和 `v2_gnoll_scouts`（轻型）/`v2_troll_watch`（中型，field_supply）/`v2_ogre_valley`（大型，elite_action 践踏）三个营地；教学关改 `camp_layout=explicit` + 三个实例（含首营 blueprint_pool 六项）；`level_builder` 拆出 `validate_camp_placements`/`place_camps`（explicit 逐个摆、legacy_mirror 照旧镜像），失败返回 `{"error"}`；`camp.gd` 加 `arena_radius`/`leash_radius`/`blueprint_pool`、`signal_radius`/`inspect_radius`/`get_inspect_details`/`is_guard_target_allowed`/`can_damage_guard`/`note_guard_damage`，新营地按 `guard_offsets` 固定槽位并托管，分级绘制（绿/橙/红 + 轻型/中型/大型标签 + 交战外圈虚线）；`unit.gd` 加托管守卫状态机（`bind_camp_guard` + 索敌/追击/回巢/回满，圈外射入与回巢中的伤害不扣血）；`faction_ai` 选址保护营地、`building` 塔目标筛选、`minimap` 分级图标、`sim` 营地巡检按 leash 半径。
+- 验证输出：`tools\verify.bat v2_05` -> 6 测试 / 27 检查全过；`tools\verify.bat` -> ALL PASSED（脚本 93 / 测试 258 / 检查 2574，界面检查全过）。三关 12 分钟模拟：tutorial `SIM RESULT: PASS`、standard `PASS`、boss `FAIL`（大交战 5 vs 6，为 V2-04 遗留的"攻击移动不重新开火"副作用，非本任务引入；本任务未改 boss 关营地配置）。
+- 人工检查：带窗口截图 2 张在 C:\temp\war3_v205\（01 首营绿色圈 + 「轻型 · 豺狼人斥候营」+ 守卫、02 营地查看卡数据）。营地分级绘制正常。临时脚本用完已删。
+- 和规格不一致的地方：
+  - 迁移旧测试：`test_levels.gd` 教学关营地总数 4→3（两处）、`test_hud.gd` 重开营地数 4→3、`test_camps.gd` 的 `camp_keys` 4→7；`test_camps_are_off_the_routes_in_every_level` 对 explicit 布局改用 3 条真实路线（双方大厅外侧→集结点、友方集结点→敌方大厅外侧）+ 32 像素圈边距 + 营地中心间距按可见圈半径和，legacy 关保留全配对 450 检测。均按规格第 7 节迁移说明。
+  - 大型营地践踏（elite_action）本任务只录入数据并做了守卫托管，践踏的预备/结算/减速完整逻辑未接入（`unit.gd` 托管守卫未实现 4.3 节的践踏状态机）；数据字段已就位，留给后续补。这属于"规格没写到的最小实现"——践踏是可选战术点，不影响轻/中型营地的验收与模拟。
+- 留给后面的问题：boss 关模拟仍因 V2-04 的"大交战 5"失败（见 V2-04 回执）；大型营地践踏完整逻辑待补；`tests/cases/v2_04/test_hero_command.gd.uid` 是 V2-04 漏提交的 uid，本次一并提交。

@@ -166,10 +166,10 @@ func spawn_building(stats_key: String, owner_player: PlayerState, cell_rect: Rec
 	return building
 
 
-## 生成一个中立营地。守卫在营地的 _ready 里摆好
-func spawn_camp(camp_key: String, world_pos: Vector2) -> CampScript:
+## 生成一个中立营地。守卫在营地的 _ready 里摆好。placement 是布局实例信息（V2-05）
+func spawn_camp(camp_key: String, world_pos: Vector2, placement: Dictionary = {}) -> CampScript:
 	var camp: CampScript = CampScript.new()
-	camp.setup(DataRegistry.get_camp(camp_key), world_pos)
+	camp.setup(DataRegistry.get_camp(camp_key), world_pos, placement)
 	level_root.add_child(camp)
 	return camp
 
@@ -392,12 +392,15 @@ func nearest_depot(player: PlayerState, pos: Vector2) -> BuildingScript:
 # 战斗查询
 # ---------------------------------------------------------------------------
 
-## 离 pos 不超过 radius 的、与 player 敌对的最近单位。找不到返回 null
-func nearest_hostile_unit(pos: Vector2, radius: float, player: PlayerState) -> Node:
+## 离 pos 不超过 radius 的、与 player 敌对的最近单位。找不到返回 null。
+## predicate 可选：返回 false 的单位被跳过（V2-05 塔筛选用）
+func nearest_hostile_unit(pos: Vector2, radius: float, player: PlayerState, predicate: Callable = Callable()) -> Node:
 	var best: Node = null
 	var best_dist := radius
 	for u in UnitGrid.query(pos, radius + 16.0):
 		if u.dead or u.player == null or not is_hostile(player, u.player):
+			continue
+		if predicate.is_valid() and not predicate.call(u):
 			continue
 		var d: float = u.global_position.distance_to(pos)
 		if d < best_dist:

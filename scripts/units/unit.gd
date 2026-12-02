@@ -61,6 +61,14 @@ var guard_pos := Vector2.ZERO      # 站岗点：自动索敌追出去超过 lea
 var attack_target: Node = null     # 正在攻击的单位或建筑
 var provoked: bool = false         # 野怪被玩家"点名"了（进攻信号点在营地上）：此后和谁都打（PR7）
 var last_combat_at: float = -INF   # 最近一次出手 / 受伤 / 施法的游戏时间（V2-02，脱战判定用）
+# 托管营地守卫（V2-05）：新营地（tier light/medium/heavy）的守卫不走旧自动索敌
+var camp_guard: Node = null
+var camp_guard_slot_pos := Vector2.ZERO
+var camp_guard_returning := false
+var camp_guard_combat := false
+var camp_guard_engaged_team := -1
+var camp_guard_attacker_pos := Vector2.ZERO
+var camp_guard_attacker_valid := false
 
 # 规则常量，setup() 时从 data/constants.json 读一次，避免热路径里查字典
 var acquire_range: float = 240.0
@@ -201,6 +209,9 @@ func _tick_common(delta: float) -> void:
 
 ## 按状态推进。工人覆盖了它来接管行为；英雄（PR5）在 super 之前处理技能
 func _tick_state(delta: float) -> void:
+	if camp_guard != null and is_instance_valid(camp_guard):
+		_tick_camp_guard(delta)
+		return
 	match state:
 		State.MOVE, State.RETURN:
 			if _follow_path(delta):
@@ -672,6 +683,133 @@ func note_combat() -> void:
 	last_combat_at = GameClock.now
 
 
+# ---------------------------------------------------------------------------
+# 托管营地守卫（V2-05）：只在新营地（tier light/medium/heavy）启用
+# ---------------------------------------------------------------------------
+
+## 绑定到营地，站到指定槽位
+func bind_camp_guard(camp: Node, slot_pos: Vector2) -> void:
+	camp_guard = camp
+	camp_guard_slot_pos = slot_pos
+	guard_pos = slot_pos
+
+
+## 营地守卫收到攻击者位置（受击共享追踪）
+func note_camp_attacker(pos: Vector2) -> void:
+	camp_guard_attacker_pos = pos
+	camp_guard_attacker_valid = true
+
+
+func camp_engaged_team() -> int:
+	return camp_guard_engaged_team
+
+
+func _tick_camp_guard(delta: float) -> void:
+	if camp_guard.is_captured:
+		velocity = Vector2.ZERO
+		return
+	if camp_guard_returning:
+		_tick_camp_guard_return(delta)
+		return
+	# 有目标：追击
+	if _target_valid(attack_target):
+		camp_guard_combat = true
+		if attack_target.player != null:
+			camp_guard_engaged_team = attack_target.player.team
+		# 超出追击边界：回巢
+		if global_position.distance_to(camp_guard.global_position) > camp_guard.leash_radius \
+				or attack_target.hit_point(camp_guard.global_position).distance_to(camp_guard.global_position) > camp_guard.leash_radius:
+			_start_camp_guard_return()
+			return
+		_engage(delta, true)
+		return
+	# 无目标：索敌
+	attack_target = null
+	camp_guard_combat = false
+	camp_guard_engaged_team = -1
+	if _acquire_timer <= 0.0:
+		_acquire_timer = acquire_interval
+		var target = _find_camp_guard_target()
+		if target != null:
+			_begin_attack(target, true)
+			return
+	# 偏离槽位：回巢
+	if global_position.distance_to(camp_guard_slot_pos) > 24.0:
+		_start_camp_guard_return()
+		return
+	velocity = Vector2.ZERO
+
+
+func _find_camp_guard_target():
+	if camp_guard == null or not is_instance_valid(camp_guard):
+		return null
+	# 受击追踪：共享最近攻击者位置
+	if camp_guard_attacker_valid and camp_guard_attacker_pos.distance_to(camp_guard.global_position) <= camp_guard.leash_radius:
+		camp_guard_attacker_valid = false
+		var nearest = World.nearest_hostile_unit(camp_guard_attacker_pos, 80.0, player)
+		if nearest != null and camp_guard.is_guard_target_allowed(nearest, false):
+			return nearest
+	# 营地圈内索敌
+	var best = null
+	var best_dist := INF
+	for u in UnitGrid.query(camp_guard.global_position, camp_guard.arena_radius + 16.0):
+		if u.dead or u.player == null:
+			continue
+		if not camp_guard.is_guard_target_allowed(u, true):
+			continue
+		var d: float = u.global_position.distance_to(global_position)
+		if d < best_dist:
+			best_dist = d
+			best = u
+	return best
+
+
+func _start_camp_guard_return() -> void:
+	camp_guard_returning = true
+	_drop_target()
+
+
+func _tick_camp_guard_return(delta: float) -> void:
+	velocity = Vector2.ZERO
+	var dist: float = global_position.distance_to(camp_guard_slot_pos)
+	if dist <= 20.0:
+		camp_guard_returning = false
+		hp = max_hp()   # 回满
+		guard_pos = camp_guard_slot_pos
+		return
+	# 走回槽位
+	var path := PathGrid.find_path(global_position, camp_guard_slot_pos, false)
+	if path.is_empty():
+		# 槽位被堵：找附近可达格
+		var fallback := _camp_guard_fallback_slot()
+		if fallback != Vector2.ZERO:
+			path = PathGrid.find_path(global_position, fallback, false)
+	if path.is_empty():
+		return
+	var dir := (path[0] - global_position).normalized()
+	velocity = dir * modifiers.get_value("move_speed")
+	move_and_slide()
+	_update_facing()
+
+
+func _camp_guard_fallback_slot() -> Vector2:
+	if camp_guard == null or not is_instance_valid(camp_guard):
+		return Vector2.ZERO
+	var slot_cell := PathGrid.to_cell(camp_guard_slot_pos)
+	for r in range(1, 3):
+		for dx in range(-r, r + 1):
+			for dy in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var cell := Vector2i(slot_cell.x + dx, slot_cell.y + dy)
+				if PathGrid.is_solid(cell):
+					continue
+				var cand: Vector2 = PathGrid.cell_center(cell)
+				if cand.distance_to(camp_guard.global_position) <= camp_guard.arena_radius:
+					return cand
+	return Vector2.ZERO
+
+
 ## 这一击的伤害：在最小值和最大值之间随机，再加上升级等加成
 func attack_damage_roll() -> float:
 	var base_avg := (stats.damage_min + stats.damage_max) * 0.5
@@ -702,6 +840,10 @@ func _perform_attack() -> void:
 func take_damage(amount: float, source: Node, attack_type: String = "normal", ignore_armor: bool = false) -> void:
 	if dead:
 		return
+	# 托管守卫：圈外射入、回巢中的进一步伤害不扣血（V2-05）
+	if camp_guard != null and is_instance_valid(camp_guard):
+		if camp_guard_returning or not camp_guard.can_damage_guard(self, source):
+			return
 	var dealt := DamageTable.compute(amount, attack_type, 0.0 if ignore_armor else get_armor(), stats.armor_type)
 	hp -= dealt
 	# 先写时戳再发事件；零实际伤害不刷新脱战时间（V2-02）
@@ -709,6 +851,8 @@ func take_damage(amount: float, source: Node, attack_type: String = "normal", ig
 		note_combat()
 		if source != null and is_instance_valid(source) and source.has_method("note_combat"):
 			source.note_combat()
+		if camp_guard != null and is_instance_valid(camp_guard):
+			camp_guard.note_guard_damage(self, source)
 	World.unit_damaged.emit(self, dealt, source)
 	overlay.queue_redraw()
 	if hp <= 0.0:

@@ -190,7 +190,8 @@ func _finish() -> void:
 		if camp.is_captured:
 			captured += 1
 		for g in camp.guards:
-			if is_instance_valid(g) and not g.dead and g.global_position.distance_to(camp.global_position) > CAMP_LEASH:
+			var leash: float = camp.leash_radius + 12.0 if String(camp.data.get("tier", "")) != "" else CAMP_LEASH
+			if is_instance_valid(g) and not g.dead and g.global_position.distance_to(camp.global_position) > leash:
 				strayed += 1
 	_check(strayed == 0, "野怪都守在营地 %d 像素以内（跑远 %d 个）" % [CAMP_LEASH, strayed])
 	print("  营地：%d 个，被清掉 %d 个" % [World.camps.size(), captured])

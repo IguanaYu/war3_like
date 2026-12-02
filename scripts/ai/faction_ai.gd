@@ -396,6 +396,16 @@ func _site_ok(site: Rect2i, from: Vector2) -> bool:
 	var c := PathGrid.cells_to_rect(site).get_center()
 	if c.distance_to(hall.center()) > 520.0:
 		return false
+	# 保护未清的显式营地：工地最近点离营地中心小于 arena_radius + 32 就拒绝（V2-05）
+	var site_rect: Rect2 = PathGrid.cells_to_rect(site)
+	for camp in World.camps:
+		if not is_instance_valid(camp) or camp.is_captured:
+			continue
+		if String(camp.data.get("tier", "")) == "":
+			continue
+		var nearest: Vector2 = site_rect.position + (camp.global_position - site_rect.position).clamp(Vector2.ZERO, site_rect.size)
+		if nearest.distance_to(camp.global_position) < camp.arena_radius + 32.0:
+			return false
 	# 放下去之前先确认主基地到它门口有路（放下去它自己就是障碍了）
 	var entry := c + (hall.center() - c).normalized() * (maxf(site.size.x, site.size.y) * 16.0 + 24.0)
 	return PathGrid.has_path(from, entry)

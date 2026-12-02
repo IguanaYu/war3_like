@@ -213,7 +213,7 @@ func test_restart_from_pause_menu_rebuilds_the_level() -> void:
 	await frames(3)
 	ok(not tree.paused, "重开时解除暂停")
 	ok(shell.game != first and is_instance_valid(shell.game), "换了一个新的关卡场景")
-	eq(World.camps.size(), 4, "营地重新摆过")
+	eq(World.camps.size(), 3, "营地重新摆过")
 	eq(shell.current_level_key, TUTORIAL, "还是同一关")
 
 

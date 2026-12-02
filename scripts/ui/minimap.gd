@@ -97,8 +97,25 @@ func _draw() -> void:
 	for camp in World.camps:
 		if not is_instance_valid(camp):
 			continue
-		var color: Color = Color(0.35, 1.0, 0.5) if camp.is_captured else camp.KIND_COLORS.get(camp.kind, Color.WHITE)
-		draw_circle(_to_map(camp.global_position), 4.0, Color(color.r, color.g, color.b, 0.9))
+		var tier := String(camp.data.get("tier", ""))
+		var color: Color = camp.KIND_COLORS.get(camp.kind, Color.WHITE)
+		var dot := 4.0
+		match tier:
+			"light":
+				color = Color(0.35, 1.0, 0.5)
+				dot = 4.0
+			"medium":
+				color = Color(1.0, 0.7, 0.25)
+				dot = 5.0
+			"heavy":
+				color = Color(1.0, 0.35, 0.25)
+				dot = 6.0
+		if camp.is_captured:
+			if camp.captured_by != null:
+				color = TEAM_COLORS.get(camp.captured_by.team, Color(0.85, 0.75, 0.3))
+			else:
+				color = Color(0.6, 0.6, 0.6)
+		draw_circle(_to_map(camp.global_position), dot, Color(color.r, color.g, color.b, 0.9))
 	if camera != null and is_instance_valid(camera):
 		var half: Vector2 = camera.get_viewport().get_visible_rect().size * 0.5 / camera.zoom.x
 		var camera_box := Rect2(_to_map(camera.global_position - half), half * 2.0 * scale)

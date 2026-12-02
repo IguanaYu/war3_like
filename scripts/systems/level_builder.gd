@@ -64,14 +64,69 @@ static func build_level(level_key: String) -> Dictionary:
 		sides[side] = place_base(SIDE_FACTIONS[side], SIDE_TEAMS[side], hall_cells, mine_cells, trees, rally,
 			int(options.get("start_gold", 500)), int(options.get("start_lumber", 150)),
 			float(options.get("income_mult", 1.0)), options.get("ai", {}), options.get("army", {}))
-	# 中立营地：友方这一侧摆一份，再摆旋转 180 度的镜像
+	# 中立营地：先校验布局，再显式摆放（V2-05：explicit / legacy_mirror）
+	var camp_errors := validate_camp_placements(level)
+	if not camp_errors.is_empty():
+		World.reset()
+		return {"error": "、".join(camp_errors)}
+	var camps: Array = place_camps(level)
+	return {"ally": sides["ally"], "enemy": sides["enemy"], "camps": camps, "level": level,
+		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0]))}
+
+
+## 校验关卡的营地布局（V2-05）。返回错误列表，空 = 通过
+static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	var level_key := String(level.get("key", ""))
+	var layout: String = String(level.get("camp_layout", "legacy_mirror"))
+	if layout != "explicit" and layout != "legacy_mirror":
+		errors.append("关卡 %s：未知 camp_layout %s" % [level_key, layout])
+		return errors
+	if layout == "legacy_mirror":
+		return errors
+	var ids := {}
+	for c in level.get("camps", []):
+		var id := String(c.get("id", ""))
+		if id == "":
+			errors.append("关卡 %s：营地缺 id" % level_key)
+		elif ids.has(id):
+			errors.append("关卡 %s：营地 id 重复 %s" % [level_key, id])
+		else:
+			ids[id] = true
+		var camp_def: Dictionary = DataRegistry.get_camp(String(c.get("key", "")))
+		var tier := String(camp_def.get("tier", ""))
+		if tier != "" and tier != "light" and tier != "medium" and tier != "heavy":
+			errors.append("关卡 %s 营地 %s：非法 tier %s" % [level_key, id, tier])
+		var radius := float(camp_def.get("radius", 0.0))
+		var leash := float(camp_def.get("leash_radius", 0.0))
+		if tier != "" and (radius <= 0.0 or leash <= radius):
+			errors.append("关卡 %s 营地 %s：radius/leash_radius 非法" % [level_key, id])
+		var pool: Array = c.get("blueprint_pool", [])
+		if not pool.is_empty():
+			if pool.size() != 6:
+				errors.append("关卡 %s 营地 %s：blueprint_pool 必须是 6 项" % [level_key, id])
+			var uniq := {}
+			for pid in pool:
+				if String(pid) == "" or uniq.has(pid):
+					errors.append("关卡 %s 营地 %s：blueprint_pool 项重复或为空" % [level_key, id])
+				uniq[pid] = true
+	return errors
+
+
+## 摆放一关的营地（V2-05）。explicit 只摆给出实例一次；legacy_mirror 摆一份 + 镜像
+static func place_camps(level: Dictionary) -> Array:
 	var camps: Array = []
+	var layout: String = String(level.get("camp_layout", "legacy_mirror"))
+	if layout == "explicit":
+		for c in level.get("camps", []):
+			camps.append(World.spawn_camp(String(c["key"]), _vec2(c["pos"]), c))
+		return camps
+	var rect: Rect2 = World.map_rect
 	for c in level.get("camps", []):
 		var pos := _vec2(c["pos"])
 		camps.append(World.spawn_camp(String(c["key"]), pos))
 		camps.append(World.spawn_camp(String(c["key"]), Vector2(rect.size.x, rect.size.y) - pos))
-	return {"ally": sides["ally"], "enemy": sides["enemy"], "camps": camps, "level": level,
-		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0]))}
+	return camps
 
 
 ## 兼容旧测试的名字：开发地图就是 standard 这一关

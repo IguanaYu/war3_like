@@ -143,7 +143,8 @@ func _tick_tower(delta: float) -> void:
 	_acquire_timer -= delta
 	if _tower_target == null and _acquire_timer <= 0.0:
 		_acquire_timer = 0.3
-		_tower_target = World.nearest_hostile_unit(center(), stats.tower_range_px, player)
+		# 托管营地守卫：未与本塔所属一方交战的不主动盯（V2-05）
+		_tower_target = World.nearest_hostile_unit(center(), stats.tower_range_px, player, _tower_predicate)
 	if _tower_target == null or _tower_cooldown > 0.0:
 		return
 	if center().distance_to(_tower_target.global_position) > stats.tower_range_px + _tower_target.stats.radius:
@@ -154,6 +155,14 @@ func _tick_tower(delta: float) -> void:
 	var dmg := World.rng.randf_range(stats.tower_damage_min, stats.tower_damage_max)
 	p.setup(global_position + Vector2(rect().size.x * 0.5, -8.0), _tower_target, dmg, stats.tower_attack_type, self, _projectile_speed)
 	World.add_effect(p)
+
+
+## 塔的自动目标筛选：托管营地守卫未与本塔所属一方交战时不主动盯上（V2-05）
+func _tower_predicate(u) -> bool:
+	if u.get("camp_guard") != null and is_instance_valid(u.camp_guard):
+		if u.get("camp_guard_engaged_team") != player.team:
+			return false
+	return true
 
 
 # ---------------------------------------------------------------------------

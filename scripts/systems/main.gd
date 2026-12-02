@@ -24,6 +24,7 @@ var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
 var hero: HeroScript
 var sustain: Node = null           # 补给系统（V2-02）
+var load_error: String = ""        # 关卡数据加载失败原因（V2-05）
 var _bases: Dictionary = {}
 var _kills_by_hero := 0
 var _end_timer: float = END_CHECK_SECONDS
@@ -38,6 +39,11 @@ var _hero_bonus_sources: Array = []   # 开局天赋 / 装备的来源记录（V
 func _ready() -> void:
 	var key := level_key if level_key != "" else LevelBuilder.DEFAULT_LEVEL
 	_bases = LevelBuilder.build_level(key)
+	if _bases.has("error"):
+		load_error = String(_bases["error"])
+		set_process(false)
+		set_physics_process(false)
+		return
 	level = _bases["level"]
 	var chosen_hero := hero_key if hero_key != "" else SaveData.selected_hero
 	if not SaveData.is_hero_unlocked(chosen_hero):

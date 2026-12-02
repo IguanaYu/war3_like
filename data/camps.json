@@ -36,6 +36,13 @@
    "damage_min": 45, "damage_max": 60, "attack_type": "normal", "attack_cooldown": 1.8, "attack_range_px": 48,
    "move_speed_px": 160, "radius": 16, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
    "sprite": "res://assets/sprites/units/nt_pit_lord.png", "sprite_scale": 0.26, "tint": ""
+  },
+  "nt_v2_gnoll_scout": {
+   "key": "nt_v2_gnoll_scout", "name_cn": "豺狼人斥候", "kind": "creep", "faction": "neutral", "level": 1,
+   "hp": 200, "mana": 0, "mana_regen": 0, "armor": 0, "armor_type": "medium",
+   "damage_min": 7, "damage_max": 9, "attack_type": "normal", "attack_cooldown": 1.65, "attack_range_px": 44,
+   "move_speed_px": 170, "radius": 12, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
+   "sprite": "res://assets/sprites/units/or_peon.png", "sprite_scale": 0.12, "tint": "#a07a48"
   }
  },
  "units": {
@@ -77,6 +84,39 @@
    "guards": [{"key": "nt_ogre_lord", "count": 1}, {"key": "nt_ogre", "count": 2}],
    "reward": {"gold": 500, "hero_stats": 3},
    "_desc": "清掉后清营一方拿到 500 金，清营一方的英雄三围各 +3"
+  },
+  "v2_gnoll_scouts": {
+   "key": "v2_gnoll_scouts", "name_cn": "豺狼人斥候营", "kind": "economy", "xp": 140,
+   "tier": "light", "radius": 112, "leash_radius": 272, "recommendation": "1 级可单刷",
+   "prop": "res://assets/sprites/units/nt_mercenary_camp.png",
+   "guards": [{"key": "nt_v2_gnoll_scout", "count": 2}],
+   "guard_offsets": [[-32, 0], [32, 0]],
+   "reward": {"gold": 100, "lumber": 40, "income_mult": 0.05},
+   "_desc": "教学首营：2 名 200 血一级斥候，清掉给金木 +100/+40、采集 +5%，另触发一次蓝图候选"
+  },
+  "v2_troll_watch": {
+   "key": "v2_troll_watch", "name_cn": "巨魔哨营", "kind": "economy", "xp": 140,
+   "tier": "medium", "radius": 176, "leash_radius": 320,
+   "recommendation": "建议 3 级或带 2–4 名友军，优先击杀巨魔",
+   "prop": "res://assets/sprites/units/nt_tavern.png",
+   "guards": [{"key": "nt_gnoll", "count": 2}, {"key": "nt_troll", "count": 2}],
+   "guard_offsets": [[-64, 0], [64, 0], [-32, -64], [32, -64]],
+   "reward": {"gold": 200, "lumber": 75, "income_mult": 0.10, "field_supply": 1},
+   "_desc": "中型营地：清掉给金木 +200/+75、采集 +10%，并留一瓶野战补给"
+  },
+  "v2_ogre_valley": {
+   "key": "v2_ogre_valley", "name_cn": "食人魔山谷", "kind": "boss", "xp": 320,
+   "tier": "heavy", "radius": 248, "leash_radius": 384,
+   "recommendation": "建议 5 级并带 5 名以上友军。看见践踏圈就出圈",
+   "prop": "res://assets/sprites/units/nt_fountain_of_health.png",
+   "guards": [{"key": "nt_ogre_lord", "count": 1}, {"key": "nt_ogre", "count": 2}, {"key": "nt_troll", "count": 2}],
+   "guard_offsets": [[0, 0], [-96, -32], [96, -32], [-64, 64], [64, 64]],
+   "elite_action": {
+    "unit_key": "nt_ogre_lord", "first_after": 4.0, "cooldown": 10.0, "windup": 1.1,
+    "radius": 96, "damage": 45, "move_speed_mult": 0.70, "slow_seconds": 2.0
+   },
+   "reward": {"gold": 500, "hero_stats": 3},
+   "_desc": "大型营地：深渊领主带食人魔，有可躲开的践踏圈，清掉给 500 金、英雄三围 +3"
   }
  }
 }
