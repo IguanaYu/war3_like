@@ -3,6 +3,7 @@ extends Control
 ## 每 0.2 秒重画一次（放在 _process 里数时间，不依赖全局帧号）。
 
 signal clicked(world_pos: Vector2)
+signal camp_clicked(camp)
 
 const REDRAW_SECONDS := 0.2
 const SIZE := Vector2(200.0, 150.0)
@@ -39,8 +40,28 @@ func _process(delta: float) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var r: Rect2 = World.map_rect
-		clicked.emit(event.position / size * r.size + r.position)
+		var world: Vector2 = event.position / size * r.size + r.position
+		var camp = _pick_camp(event.position)
+		if camp != null:
+			camp_clicked.emit(camp)
+			clicked.emit(camp.global_position)
+		else:
+			clicked.emit(world)
 		accept_event()
+
+
+## 营地标记命中：7 逻辑像素内最近的营地（V2-04，点营地图标打开查看卡）
+func _pick_camp(pos: Vector2) -> Node:
+	var nearest: Node = null
+	var best := 7.0
+	for camp in World.camps:
+		if not is_instance_valid(camp):
+			continue
+		var d: float = _to_map(camp.global_position).distance_to(pos)
+		if d <= best:
+			best = d
+			nearest = camp
+	return nearest
 
 
 func _draw() -> void:

@@ -8,6 +8,7 @@ const HeroCommandScript := preload("res://scripts/systems/hero_command.gd")
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const LevelSustain := preload("res://scripts/systems/level_sustain.gd")
 const SupplyOverlay := preload("res://scripts/systems/supply_overlay.gd")
+const CommandOverlay := preload("res://scripts/systems/command_overlay.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
@@ -52,10 +53,24 @@ func _ready() -> void:
 	overlay.name = "SupplyOverlay"
 	add_child(overlay)
 	overlay.setup(sustain)
+	var cmd_overlay: Node2D = CommandOverlay.new()
+	cmd_overlay.name = "CommandOverlay"
+	add_child(cmd_overlay)
+	cmd_overlay.setup(hero_command)
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)
 	hud.setup(self)
+	# 注入世界输入门控和友军信号同步入口（V2-04）
+	hero_command.setup_context(
+		func() -> bool: return hud.is_world_input_blocked(),
+		func(kind: String, point: Vector2) -> Dictionary:
+			var army = side("ally").get("army")
+			if army != null and is_instance_valid(army):
+				return army.request_player_signal(kind, point)
+			return {"status": "rejected", "reason": "no_army", "requested": point, "actual": point, "assigned": 0, "message": "没有友军大脑"}
+	)
+	camera.set_input_blocked_query(func() -> bool: return hud.is_world_input_blocked())
 	_publish_loadout_report()
 	World.unit_died.connect(_on_unit_died)
 	World.unit_damaged.connect(_on_unit_damaged)

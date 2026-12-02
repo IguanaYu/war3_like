@@ -14,13 +14,31 @@ extends Camera2D
 var _dragging := false
 var _drag_start_mouse := Vector2.ZERO
 var _drag_start_cam := Vector2.ZERO
+var _input_blocked_query = null
 
 
 func _ready() -> void:
 	make_current()
+	get_viewport().get_window().focus_exited.connect(cancel_drag)
+
+
+## 世界输入被门控时（暂停、蓝图模态等）拦截移动并复位拖拽（V2-04）
+func set_input_blocked_query(query: Callable) -> void:
+	_input_blocked_query = query
+
+
+## 复位拖拽状态（暂停前、打开蓝图模态、窗口失焦时主动调用）
+func cancel_drag() -> void:
+	_dragging = false
+	_drag_start_mouse = Vector2.ZERO
+	_drag_start_cam = Vector2.ZERO
 
 
 func _process(delta: float) -> void:
+	if _input_blocked_query != null and _input_blocked_query.call():
+		if _dragging:
+			cancel_drag()
+		return
 	var dir := Vector2.ZERO
 	if Input.is_action_pressed("camera_left"):
 		dir.x -= 1.0

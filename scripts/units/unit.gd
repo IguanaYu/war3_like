@@ -92,6 +92,7 @@ var _overlay_phase: int = 0         # 低频检查的错峰相位（0~5）
 var _cooldown_left: float = 0.0     # 距离下一次能攻击还有几秒
 var _acquire_timer: float = 0.0     # 距离下一次自动索敌还有几秒
 var _auto_acquired: bool = false    # 当前目标是不是自动索敌得来的（是的话受追击距离限制）
+var _attack_move_engaged := false   # 本次攻击移动是否已接战（V2-04，拆掉建筑后继续走原目的地）
 var _stun_until: float = -1.0       # 眩晕到什么时候（游戏时间）
 var _slow_until: float = -1.0       # 减速到什么时候
 var _slow_value: float = 1.0        # 当前减速的倍率
@@ -218,6 +219,10 @@ func _tick_attack_move(delta: float) -> void:
 	if _target_valid(attack_target):
 		_engage(delta, true)
 		return
+	if _attack_move_engaged:
+		# 已接战但目标没了（建筑被拆 / 单位死了）：继续去攻击移动的原目的地
+		_after_target_lost()
+		return
 	if attack_target != null:
 		attack_target = null
 		# 目标死了：重新寻路，回到攻击移动的原目的地上
@@ -324,6 +329,7 @@ func hold_position() -> void:
 func _begin_attack(target: Node, auto_acquired: bool) -> void:
 	attack_target = target
 	_auto_acquired = auto_acquired
+	_attack_move_engaged = state == State.ATTACK_MOVE
 	# 驻守、攻击移动保持原来的状态（否则驻守的单位会变成追击）；
 	# 待命时自动索敌到的目标进入攻击状态，受追击距离限制
 	if state != State.HOLD and state != State.ATTACK_MOVE:
@@ -336,6 +342,7 @@ func _begin_attack(target: Node, auto_acquired: bool) -> void:
 func _drop_target() -> void:
 	attack_target = null
 	_auto_acquired = false
+	_attack_move_engaged = false
 
 
 ## 这次移动结束了（到达或放弃）：清掉路径，原地待命

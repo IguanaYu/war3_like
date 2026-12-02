@@ -57,6 +57,7 @@ var _signal_camp: Node = null
 var _attack_deadline: float = -1.0
 var _attack_hard_stop: float = -1.0
 var _signal_reached_at: float = -1.0
+var _signal_expires_at: float = -1.0   # 点名进攻的硬时限（V2-04，超过走撤退）
 var _defend_until: float = -1.0
 var _no_attack_before: float = -1.0
 var _retreat_started_at: float = -1.0
@@ -96,6 +97,19 @@ func _ready() -> void:
 	World.building_damaged.connect(_on_base_damaged)
 	World.unit_damaged.connect(_on_base_damaged)
 	World.building_died.connect(_on_building_died)
+
+
+func _exit_tree() -> void:
+	if EventBus.ally_signal.is_connected(_on_ally_signal):
+		EventBus.ally_signal.disconnect(_on_ally_signal)
+	if EventBus.tier_changed.is_connected(_on_tier_changed):
+		EventBus.tier_changed.disconnect(_on_tier_changed)
+	if World.building_damaged.is_connected(_on_base_damaged):
+		World.building_damaged.disconnect(_on_base_damaged)
+	if World.unit_damaged.is_connected(_on_base_damaged):
+		World.unit_damaged.disconnect(_on_base_damaged)
+	if World.building_died.is_connected(_on_building_died):
+		World.building_died.disconnect(_on_building_died)
 
 
 ## 关卡配置（data/levels.json 的 sides.X.army）可以覆盖的参数，按类型分开，覆盖时好转换
@@ -193,6 +207,9 @@ func _think_attack(army: Array, threat) -> void:
 		return
 	# 确实清掉点名的营地、部队到了信号点附近以后，才继续推敌方基地。
 	if _attack_point_is_signal:
+		if GameClock.now >= _signal_expires_at:
+			_enter_retreat("前往信号点受阻，友军回营集结")
+			return
 		var cleared: bool = not is_instance_valid(_signal_camp) or _signal_camp.is_captured
 		for u in army:
 			if u.global_position.distance_to(_attack_point) > 320.0:
@@ -321,29 +338,139 @@ func _enter_retreat(reason: String) -> void:
 func _on_ally_signal(kind: String, pos: Vector2) -> void:
 	if player == null or player.team != World.TEAM_ALLY:
 		return
+	var result := request_player_signal(kind, pos)
+	match String(result.get("reason", "")):
+		"accepted":
+			if kind == "attack" and String(result.get("camp_name", "")) != "":
+				EventBus.alert.emit("友军：一起打%s" % result["camp_name"], pos)
+			elif kind == "attack":
+				EventBus.alert.emit("友军：收到，%d 个兵赶往进攻点" % int(result.get("assigned", 0)), pos)
+			else:
+				EventBus.alert.emit("友军：马上回防", pos)
+		"cooldown":
+			EventBus.alert.emit("友军：刚收到信号，请等 %d 秒" % ceili(float(result.get("cooldown_left", 0.0))), pos)
+		"insufficient":
+			EventBus.alert.emit("友军：兵力不足（%d 个），先集结" % _army().size(), pos)
+
+
+## 玩家信号的同步确认入口（V2-04）。返回结构化回执，正式 HeroCommand 依据它画形状，
+## 不用发两次信号或重复执行。校验 → 选择编组 → 提交的顺序保证失败不改变现有命令。
+func request_player_signal(kind: String, point: Vector2, request_id: int = 0) -> Dictionary:
+	var result := {
+		"request_id": request_id, "kind": kind, "status": "rejected", "reason": "unknown",
+		"requested": point, "actual": point, "assigned": 0, "camp_name": "",
+		"cooldown_left": 0.0, "message": "",
+	}
+	if player == null or player.team != World.TEAM_ALLY:
+		result["reason"] = "no_army"
+		result["message"] = "没有友军大脑"
+		return result
+	if kind != "attack" and kind != "defend":
+		result["reason"] = "unknown"
+		return result
+	if not point.is_finite() or not PathGrid.rect.has_point(point):
+		result["reason"] = "out_of_map"
+		result["message"] = "目标在地图外"
+		return result
 	var remaining := signal_cooldown - (GameClock.now - _last_signal_at)
 	if remaining > 0.0:
-		EventBus.alert.emit("友军：刚收到信号，请等 %d 秒" % ceili(remaining), pos)
-		return
-	_last_signal_at = GameClock.now
+		result["reason"] = "cooldown"
+		result["cooldown_left"] = remaining
+		result["message"] = "友军请等 %d 秒" % ceili(remaining)
+		return result
 	var army := _army()
+	if kind == "attack" and army.size() < min_signal_force:
+		result["reason"] = "insufficient"
+		result["message"] = "兵力不足 · %d/%d，先集结" % [army.size(), min_signal_force]
+		if state == State.RETREAT:
+			_enter_gather("响应集结")
+		_keep_gathering(army)
+		return result
+	# 营地点名（仅进攻）
+	var camp = null
 	if kind == "attack":
-		if army.size() >= min_signal_force:
-			_signal_camp = _provoke_camp_at(pos)
-			var target: Vector2 = _signal_camp.global_position if is_instance_valid(_signal_camp) else pos
-			_enter_attack(target, true)
-			if is_instance_valid(_signal_camp):
-				EventBus.alert.emit("友军：一起打%s" % _signal_camp.name_cn, _signal_camp.global_position)
-			else:
-				EventBus.alert.emit("友军：收到，%d 个兵赶往进攻点" % army.size(), pos)
+		camp = _find_signal_camp(point)
+	var target_point: Vector2 = camp.global_position if is_instance_valid(camp) else point
+	var destination = _find_signal_destination(army, target_point, kind)
+	if destination == null:
+		result["reason"] = "unreachable"
+		result["message"] = "友军到不了这个位置"
+		return result
+	var actual: Vector2 = destination[0]
+	var assigned: int = destination[1]
+	# 提交
+	_last_signal_at = GameClock.now
+	result["status"] = "accepted"
+	result["reason"] = "accepted"
+	result["actual"] = actual
+	result["assigned"] = assigned
+	if kind == "attack":
+		_signal_expires_at = GameClock.now + 90.0
+		if is_instance_valid(camp):
+			camp.provoke()
+			result["camp_name"] = camp.name_cn
+			_signal_camp = camp
+			result["message"] = "友军 · %d 人前往【%s】" % [assigned, camp.name_cn]
 		else:
-			if state == State.RETREAT:
-				_enter_gather("响应集结")
-			_keep_gathering(army)
-			EventBus.alert.emit("友军：兵力不足（%d 个），先集结" % army.size(), pos)
-	elif kind == "defend":
-		_enter_defend(pos, signal_hold_seconds, "响应防守信号")
-		EventBus.alert.emit("友军：马上回防", pos)
+			result["message"] = "友军 · %d 人赶往进攻点" % assigned
+		_enter_attack(actual, true)
+	else:
+		_enter_defend(actual, signal_hold_seconds, "响应防守信号")
+		result["message"] = "友军 · %d 人回防" % assigned
+	return result
+
+
+## 找范围内最近的未占领营地（只对进攻）。营地实现 signal_radius() 时读它，否则 320 px
+func _find_signal_camp(point: Vector2) -> Node:
+	var nearest: Node = null
+	var best_distance := 320.0
+	for camp in World.camps:
+		if not is_instance_valid(camp) or camp.is_captured:
+			continue
+		var radius := 320.0
+		if camp.has_method("signal_radius"):
+			radius = float(camp.signal_radius())
+		var d: float = camp.global_position.distance_to(point)
+		if d <= best_distance and d <= radius:
+			best_distance = d
+			nearest = camp
+	return nearest
+
+
+## 可达落点：目标格空闲优先用原始点，否则枚举周围 3 格内的非障碍格。
+## 第一个达到人数的候选即实际落点。返回 [落点, 可到达人数]，全部失败返回 null
+func _find_signal_destination(army: Array, target: Vector2, kind: String):
+	var need := min_signal_force if kind == "attack" else 1
+	var target_cell := PathGrid.to_cell(target)
+	var cells: Array = []
+	if not PathGrid.is_solid(target_cell):
+		cells.append(target_cell)
+	for r in range(1, 4):
+		for dx in range(-r, r + 1):
+			for dy in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var cell := Vector2i(target_cell.x + dx, target_cell.y + dy)
+				if not PathGrid.is_solid(cell):
+					cells.append(cell)
+				if cells.size() >= 9:
+					break
+			if cells.size() >= 9:
+				break
+		if cells.size() >= 9:
+			break
+	for i in cells.size():
+		var cell: Vector2i = cells[i]
+		var cand: Vector2 = PathGrid.cell_center(cell)
+		var reachable := 0
+		for u in army:
+			var path := PathGrid.find_path(u.global_position, cand, false)
+			if not path.is_empty() and path[path.size() - 1].distance_to(cand) <= 1.0:
+				reachable += 1
+		if reachable >= need:
+			# 目标格本身可达时，落点保留玩家原始点，不吸附到格中心
+			return [target if i == 0 else cand, reachable]
+	return null
 
 
 # ---------------------------------------------------------------------------

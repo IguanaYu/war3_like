@@ -465,6 +465,33 @@ func pick_ally_at(pos: Vector2, radius: float, player: PlayerState) -> Node:
 	return null
 
 
+## 只读查看用点选（V2-04）：单位优先、再建筑、最后营地。命中任意阵营，不给英雄指令
+func pick_inspectable_at(point: Vector2) -> Node:
+	var best: Node = null
+	var best_dist := INF
+	for u in UnitGrid.query(point, 40.0):
+		if u.dead:
+			continue
+		var d: float = u.global_position.distance_to(point)
+		if d <= u.stats.radius + 14.0 and d < best_dist:
+			best_dist = d
+			best = u
+	if best != null:
+		return best
+	for b in buildings:
+		if is_instance_valid(b) and not b.dead and b.rect().has_point(point):
+			return b
+	for camp in camps:
+		if not is_instance_valid(camp):
+			continue
+		var radius := 96.0
+		if camp.has_method("inspect_radius"):
+			radius = float(camp.inspect_radius())
+		if camp.global_position.distance_to(point) <= radius:
+			return camp
+	return null
+
+
 ## 把弹道这类一次性节点加进世界
 func add_effect(node: Node) -> Node:
 	unit_root.add_child(node)

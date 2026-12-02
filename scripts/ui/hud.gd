@@ -16,11 +16,14 @@ const Minimap := preload("res://scripts/ui/minimap.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const BattleFeedback := preload("res://scripts/ui/battle_feedback.gd")
 const SustainStrip := preload("res://scripts/ui/sustain_strip.gd")
+const InspectPanel := preload("res://scripts/ui/inspect_panel.gd")
 
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
 const KIND_NAMES := {"economy": "经济", "reinforce": "援军", "tech": "科技", "boss": "首领"}
 const RESOURCE_DELTA_SECONDS := 1.5
+
+signal close_build_picker_requested
 
 var main: Node                       # 关卡场景（main.gd）
 var level_label: Label
@@ -42,6 +45,8 @@ var minimap: Minimap
 var pause_menu: PauseMenu
 var battle_feedback: BattleFeedback
 var sustain_strip: SustainStrip
+var inspect_panel: InspectPanel
+var command_hint_label: Label
 
 var _alert_until: float = -1.0
 var _last_gold: int = -1
@@ -71,9 +76,12 @@ func setup(game: Node) -> void:
 	portrait.texture = load(sprite) if ResourceLoader.exists(sprite) else null
 	minimap.setup(game.camera)
 	minimap.clicked.connect(func(world_pos: Vector2) -> void: game.camera.jump_to(world_pos))
+	minimap.camp_clicked.connect(func(camp) -> void: game.hero_command.inspect_target(camp))
 	battle_feedback.setup(game)
 	if game.sustain != null and is_instance_valid(game.sustain):
 		sustain_strip.setup(game.sustain, game.hero_command)
+	inspect_panel.setup(game.hero_command, game)
+	game.hero_command.command_hint_changed.connect(_on_command_hint_changed)
 	var level: Dictionary = game.level
 	level_label.text = "第 %d 关 · %s" % [int(level.get("order", 0)), String(level.get("name_cn", ""))]
 	objective_label.text = "目标：%s" % String(level.get("objective", ""))
@@ -146,6 +154,29 @@ func _refresh_resource_delta(ally: PlayerState) -> void:
 ## 关闭已打开的战报详情面板，供 04 的 Esc 优先级使用。有打开项时返回 true
 func close_battle_feedback_panel() -> bool:
 	return battle_feedback.close_detail()
+
+
+## 命令提示文本变化时立即刷新（V2-04）
+func _on_command_hint_changed(text: String) -> void:
+	command_hint_label.text = text
+	command_hint_label.visible = text != ""
+
+
+## 世界输入是否被 HUD 门控（V2-04）：暂停、结算等待、蓝图模态、关卡无效或正在退出
+func is_world_input_blocked() -> bool:
+	if main == null or not is_instance_valid(main) or main.ended:
+		return true
+	if pause_menu.is_open:
+		return true
+	return false
+
+
+## 打开 / 关闭蓝图选择面板（V2-03 消费）。打开时取消 A/QWER 待选、清除查看
+func set_build_picker_open(value: bool) -> void:
+	if value:
+		if main != null and is_instance_valid(main) and main.hero_command != null:
+			main.hero_command.cancel_pending_targeting()
+			main.hero_command.clear_inspection()
 
 
 func _refresh_hero(hero) -> void:
@@ -340,6 +371,29 @@ func _build() -> void:
 	sustain_strip = SustainStrip.new()
 	sustain_strip.name = "SustainStrip"
 	root.add_child(sustain_strip)
+
+	# 命令提示（V2-04）：底中，补给条上方
+	command_hint_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_ALERT)
+	command_hint_label.name = "CommandHint"
+	command_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	command_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	command_hint_label.anchor_left = 0.5
+	command_hint_label.anchor_right = 0.5
+	command_hint_label.anchor_top = 1.0
+	command_hint_label.anchor_bottom = 1.0
+	command_hint_label.offset_left = -300.0
+	command_hint_label.offset_right = 300.0
+	command_hint_label.offset_top = -188.0
+	command_hint_label.offset_bottom = -156.0
+	command_hint_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	command_hint_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	command_hint_label.visible = false
+	root.add_child(command_hint_label)
+
+	# 查看卡（V2-04）：右下
+	inspect_panel = InspectPanel.new()
+	inspect_panel.name = "InspectPanel"
+	root.add_child(inspect_panel)
 
 	# 暂停菜单
 	pause_menu = PauseMenu.new()

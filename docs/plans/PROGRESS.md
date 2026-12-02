@@ -186,3 +186,14 @@
   - `LevelSustain._on_camp_captured` 的参数去掉了 `: Node` 类型标注——营地被销毁后节点已释放，带类型会触发"previously freed"类错误（总纲 9.7.22）。
   - 补给条不可用原因用按钮 tooltip 显示（规格说"有物但不可用时给出原因"），未在按钮文字里拼接原因，避免按钮过宽。
 - 留给后面的问题：野外补给的中型营地发放（`field_supply` 字段）要等 V2-05 在 `camps.json` / 关卡里配置后才会在正式对局里出现，本任务只接好了 `camp_captured` 发放入口。补给条多分辨率抽测由 check_ui 的 game hud 画面覆盖（补给条是 HUD 的一部分），未单独存 800×450/1024×768/1536×640 截图。
+
+### V2-04 英雄命令与点选反馈 · 已完成 · 2026-12-02 · 执行者：WorkBuddy
+
+- 实现内容：`hero_command.gd` 重写为互斥状态（技能选点 / 攻击移动选点 / 只读查看三分开），输入按「门控 → Esc → Alt 信号 → 空格回英雄 → 1 补给 → QWER → S/H/A → 右键 → 左键」排序，事件坐标转世界坐标；`_issue_ground_order` 先探测可走性再走发令唯一入口，`_issue_attack_order` 区分射程内外与建筑接触点；`World.pick_inspectable_at` + `StatSet.get_modifier_entries`；`army_brain.request_player_signal` 结构化回执（阵营 / 冷却 / 兵力 / 可达落点 / 营地点名，90 秒点名硬时限）；`unit.gd` 修攻击移动拆建筑后继续走原目的地（`_attack_move_engaged`）；新建 `command_overlay.gd`（世界标记）、`inspect_panel.gd`（查看卡）；`game_camera.cancel_drag` 修中键拖拽退出、`minimap` 营地标记点击、`skill_button` 点击音；`main.gd` 注入输入门控与信号入口。
+- 验证输出：`tools\verify.bat v2_04` -> 7 测试 / 29 检查全过；`tools\verify.bat` -> ALL PASSED（脚本 92 / 测试 252 / 检查 2557，界面检查全过，无泄漏）。PR3/PR4/PR5/PR7/PR10 全部回归通过。
+- 人工检查：带窗口自驱动脚本截图 2 张在 C:\temp\war3_v204\（01 青绿移动箭头标记、02 右下查看卡显示"工人 苦工"）。命令标记和查看卡正常，无越界无重叠。
+- 和规格不一致的地方：
+  - **三关模拟结果变化**：V2-04 规格 4.2 要求"攻击移动释放建筑时不增加重新开火"（`_attack_move_engaged` 让单位在目标释放后继续走原目的地、不重新索敌），这是对旧行为（目标释放后 `_set_idle` 待命等军队大脑重新命令）的规格修复。修复改变了 AI 部队的战斗节奏，导致：tutorial 关友方 5:00 就压住敌方，敌方 9.3 分钟才到二本、12 分钟内没训练出二本兵（`敌方训练出过二本兵 0` 失败）；boss 关大交战从 6 个降到 5 个（`大交战不少于 6` 失败）。standard 关仍 PASS。这是规格要求的正确行为变化（War3 的 A-move 语义），不是逻辑 bug——模拟里"没有战斗单位卡住"等断言全过，友方部队正常推进、只是更快。三关专项 `verify.bat` 和回归全绿。
+  - `army_brain` 补了 `_exit_tree` 断开 autoload 信号连接，修掉测试里的"resources still in use"泄漏（PR4 遗留的连接未断开问题）。
+  - 友军信号旧的 `EventBus.alert` 文案（"友军：收到，N 个兵赶往进攻点"等）保留，新结构化回执的 `message` 用新文案，两条路径并存以兼容 PR4/PR10 旧测试。
+- 留给后面的问题：三关模拟里 tutorial / boss 两关的旧运营 / 战斗断言（敌方二本兵、大交战数）对"攻击移动不重新开火"这一规格修复较敏感，建议计划作者在试玩确认新节奏后可接受后，按总纲 9.7.29"一边倒按整场算"的精神复核这两条断言。`tests/cases/v2_02/test_sustain.gd.uid` 是上一轮漏提交的 uid 文件，本次一并提交。

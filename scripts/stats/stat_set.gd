@@ -51,3 +51,23 @@ func get_value(stat: String) -> float:
 			value += float(_mods[key]["flat"])
 			mult *= float(_mods[key]["mult"])
 	return value * mult
+
+
+## 修正来源的只读快照（V2-04 查看卡用）。stat 为空返回全部，否则只含指定属性。
+## 返回的字典完全独立于内部 _mods，不修改计算和缓存。
+func get_modifier_entries(stat: String = "") -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for key in _mods:
+		var parts := String(key).split("|")
+		if parts.size() != 2:
+			continue
+		var entry_stat: String = parts[1]
+		if stat != "" and entry_stat != stat:
+			continue
+		var m: Dictionary = _mods[key]
+		entries.append({"source": parts[0], "stat": entry_stat, "flat": float(m.get("flat", 0.0)), "mult": float(m.get("mult", 1.0))})
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ka: String = a["source"] + "|" + a["stat"]
+		var kb: String = b["source"] + "|" + b["stat"]
+		return ka < kb)
+	return entries

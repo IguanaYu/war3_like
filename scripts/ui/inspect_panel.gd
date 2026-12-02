@@ -1,0 +1,164 @@
+extends Control
+## 查看卡（V2-04）：右下角只读面板，显示点选的单位 / 建筑 / 营地的信息。
+## 每 0.2 秒刷新，对象死亡 / 释放时自动收起。只读，不把查看对象设为选中。
+
+const UITheme := preload("res://scripts/ui/ui_theme.gd")
+const REFRESH_SECONDS := 0.2
+
+var command: Node = null
+var main: Node = null
+
+var _title: Label
+var _body: Label
+var _timer: float = 0.0
+
+
+func _init() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	# 右下锚：x944–1272、y396–644（宽 328 高 248）
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	anchor_left = 1.0
+	anchor_right = 1.0
+	anchor_top = 1.0
+	anchor_bottom = 1.0
+	offset_left = -336.0
+	offset_right = -8.0
+	offset_top = -324.0
+	offset_bottom = -76.0
+	grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+
+func setup(command_node: Node, main_node: Node) -> void:
+	command = command_node
+	main = main_node
+
+
+func _ready() -> void:
+	theme = UITheme.build()
+	visible = false
+	var panel := PanelContainer.new()
+	panel.name = "InspectPanel"
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	panel.add_child(box)
+	_title = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
+	box.add_child(_title)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+	_body = UITheme.label("", UITheme.FONT_SMALL)
+	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	scroll.add_child(_body)
+
+
+func _process(delta: float) -> void:
+	_timer -= delta
+	if _timer <= 0.0:
+		_timer = REFRESH_SECONDS
+		_refresh()
+
+
+func _refresh() -> void:
+	if command == null or not is_instance_valid(command):
+		visible = false
+		return
+	var target = command.get_inspected_target()
+	if target == null or not is_instance_valid(target) or (target is Node and target.is_queued_for_deletion()):
+		visible = false
+		return
+	visible = true
+	_title.text = _title_of(target)
+	_body.text = _describe(target)
+
+
+func _title_of(target) -> String:
+	if target.get("stats") != null and target.stats is UnitStats:
+		var kind: String = target.stats.kind
+		var prefix := ""
+		if kind == "hero":
+			prefix = "英雄 "
+		elif kind == "worker":
+			prefix = "工人 "
+		elif kind == "creep":
+			prefix = "野怪 "
+		return "%s%s" % [prefix, target.stats.name_cn]
+	if target.get("stats") != null and target.stats is BuildingStats:
+		return target.stats.name_cn
+	if target.get("name_cn") != null:
+		return String(target.name_cn)
+	return "对象"
+
+
+func _describe(target) -> String:
+	if target.get("stats") != null and target.stats is UnitStats:
+		return _describe_unit(target)
+	if target.get("stats") != null and target.stats is BuildingStats:
+		return _describe_building(target)
+	if target.has_method("feedback_source_id"):
+		return _describe_camp(target)
+	return ""
+
+
+func _describe_unit(target) -> String:
+	var lines: Array[String] = []
+	var team: String = "友军"
+	if target.player != null:
+		if target.player.team == 1:
+			team = "敌军"
+		elif target.player.team == 2:
+			team = "中立"
+	lines.append("阵营：%s" % team)
+	lines.append("生命：%d / %d" % [int(target.hp), int(target.max_hp())])
+	if target.max_mana() > 0.0:
+		lines.append("法力：%d / %d" % [int(target.mana), int(target.max_mana())])
+	lines.append("攻击：%.0f" % target.modifiers.get_value("attack_damage"))
+	lines.append("护甲：%.1f" % target.get_armor())
+	if target.stats.kind == "hero":
+		lines.append("等级：%d（经验 %d）" % [target.level, int(target.xp)])
+	# 英雄加成 / 友军加成来源（V2-01 复用）
+	if main != null and is_instance_valid(main) and target.stats.kind == "hero" and target.player != null \
+			and target.player.team == 0:
+		var rows: Array = main.get_hero_bonus_rows()
+		if not rows.is_empty():
+			lines.append("本局加成：")
+			for row in rows:
+				lines.append("  %s：%s" % [String(row.get("label", "")), String(row.get("text", ""))])
+	return "\n".join(lines)
+
+
+func _describe_building(target) -> String:
+	var lines: Array[String] = []
+	lines.append("生命：%d / %d" % [int(target.hp), int(target.max_hp())])
+	if target.is_constructed:
+		lines.append("状态：已建成")
+	else:
+		lines.append("状态：建造中 %d%%" % int(target.progress * 100.0))
+	if not target.queue.is_empty():
+		lines.append("生产队列：%d 个" % target.queue.size())
+	if target.is_busy():
+		lines.append("研究进度：%d%%" % int(target.research_progress() * 100.0))
+	return "\n".join(lines)
+
+
+func _describe_camp(target) -> String:
+	var lines: Array[String] = []
+	lines.append("守卫：%d / %d" % [target.alive_guard_count(), target.guards.size()])
+	lines.append("类型：%s" % String(target.kind))
+	var status := "已清" if target.is_captured else "未清"
+	if target.captured_by != null:
+		status += "（%s）" % ("友军" if target.captured_by.team == 0 else "敌方")
+	lines.append("状态：%s" % status)
+	if not target.is_captured and target.has_method("reward_text"):
+		lines.append("奖励：%s" % String(target.reward_text()))
+	return "\n".join(lines)
+
+
+## 测试用：当前是否可见
+func is_visible_panel() -> bool:
+	return visible

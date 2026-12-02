@@ -66,6 +66,7 @@ func bind(hero, command) -> void:
 
 
 func _on_pressed() -> void:
+	Audio.play("click")
 	if _command != null:
 		_command._press_skill(index)
 
