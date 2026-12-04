@@ -32,8 +32,11 @@ var _is_input_blocked = null
 var _request_ally_signal = null
 var _inspected = null               # WeakRef，查看对象
 var _command_hint := ""
+var _hint_until := INF
 var _command_marker: Dictionary = {}
+var _locked_target: WeakRef
 var _ally_signal_display: Dictionary = {}
+var _minimap_signal: Dictionary = {}
 
 
 ## 关卡生成英雄后调用。英雄始终处于选中状态
@@ -53,6 +56,14 @@ func bind_sustain(node: Node) -> void:
 	sustain = node
 
 
+func _process(_delta: float) -> void:
+	if is_instance_valid(hero) and hero.dead and (_aiming >= 0 or _pending_attack_move or not _command_marker.is_empty()):
+		_cancel_aim()
+		_clear_command_marker()
+	elif GameClock.now >= _hint_until:
+		_set_hint("")
+
+
 # ---------------------------------------------------------------------------
 # 输入
 # ---------------------------------------------------------------------------
@@ -65,11 +76,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# Alt 信号不依赖英雄（英雄死了也能发）
 	if event.is_action_pressed("signal_attack"):
-		_send_signal("attack")
+		_send_signal("attack", _world_from_event(event))
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("signal_defend"):
-		_send_signal("defend")
+		_send_signal("defend", _world_from_event(event))
 		get_viewport().set_input_as_handled()
 		return
 	# Esc：有选点先取消，吞掉这一下；没有选点交给 HUD（暂停菜单）
@@ -80,6 +91,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if hero == null or not is_instance_valid(hero):
 		return
+	# 空格 / F1 回英雄（倒下或正在选点也可定位）
+	if event.is_action_pressed("hero_center"):
+		var cam := get_viewport().get_camera_2d()
+		if cam != null and cam.has_method("jump_to"):
+			cam.jump_to(hero.global_position)
+		get_viewport().set_input_as_handled()
+		return
 	# 1 野外补给
 	if event.is_action_pressed("use_field_supply"):
 		request_use_field_supply()
@@ -88,13 +106,40 @@ func _unhandled_input(event: InputEvent) -> void:
 	# QWER / Ctrl+QWER
 	for i in SKILL_ACTIONS.size():
 		if event.is_action_pressed(SKILL_ACTIONS[i]):
-			if Input.is_key_pressed(KEY_CTRL):
+			if (event.ctrl_pressed if event is InputEventKey else Input.is_key_pressed(KEY_CTRL)):
 				_try_learn(i)
 			else:
 				_press_skill(i)
 			get_viewport().set_input_as_handled()
 			return
-	# 技能选点中：左键确认，右键取消；别的指令先不响应
+	if hero.dead:
+		if event.is_action_pressed("select_click"):
+			_inspect_at(_world_from_event(event))
+			get_viewport().set_input_as_handled()
+		return
+	# S / H / A
+	if event.is_action_pressed("cmd_stop"):
+		_cancel_aim()
+		hero.stop()
+		_cancel_sustain_use()
+		_set_command_marker("stop", hero.global_position, hero.global_position, PackedVector2Array(), "accepted", 0.35)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("cmd_hold"):
+		_cancel_aim()
+		hero.hold_position()
+		_cancel_sustain_use()
+		_set_command_marker("hold", hero.global_position, hero.global_position, PackedVector2Array(), "accepted", INF)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("cmd_attack_move"):
+		_pending_attack_move = not _pending_attack_move
+		if _aiming >= 0:
+			_aiming = -1
+		_set_hint("攻击移动 · 左键确认，右键或 Esc 取消" if _pending_attack_move else "", INF)
+		get_viewport().set_input_as_handled()
+		return
+	# 技能选点先消费地图点击，避免一次点击同时移动和施放。
 	if _aiming >= 0:
 		if event.is_action_pressed("select_click"):
 			_confirm_aim(_world_from_event(event))
@@ -102,35 +147,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("cmd_move"):
 			_cancel_aim()
 			get_viewport().set_input_as_handled()
-		return
-	# 空格 / F1 回英雄（倒下也可定位）
-	if event.is_action_pressed("hero_center"):
-		var cam := get_viewport().get_camera_2d()
-		if cam != null and cam.has_method("jump_to"):
-			cam.jump_to(hero.global_position)
-		get_viewport().set_input_as_handled()
-		return
-	# S / H / A
-	if event.is_action_pressed("cmd_stop"):
-		hero.stop()
-		_cancel_sustain_use()
-		_clear_command_marker()
-		get_viewport().set_input_as_handled()
-		return
-	if event.is_action_pressed("cmd_hold"):
-		hero.hold_position()
-		_cancel_sustain_use()
-		_clear_command_marker()
-		get_viewport().set_input_as_handled()
-		return
-	if event.is_action_pressed("cmd_attack_move"):
-		_pending_attack_move = not _pending_attack_move
-		if _aiming >= 0:
-			_aiming = -1
-		_set_hint("攻击移动 · 左键确认，右键或 Esc 取消" if _pending_attack_move else "")
-		get_viewport().set_input_as_handled()
-		return
-	if hero.dead:
 		return
 	# 普通右键
 	if event.is_action_pressed("cmd_move"):
@@ -173,6 +189,7 @@ func _world_from_event(event: InputEvent) -> Vector2:
 func _press_skill(index: int) -> void:
 	if hero.dead:
 		return
+	_cancel_aim()
 	var data: SkillData = hero.skill_data(index)
 	if hero.skill_level(index) == 0:
 		if hero.can_learn(index):
@@ -180,17 +197,18 @@ func _press_skill(index: int) -> void:
 		else:
 			_say("%s：%s" % [data.name_cn, hero.cannot_learn_reason(index)])
 		return
-	if hero.is_stunned():
-		_say("%s：%s" % [data.name_cn, hero.cannot_cast_reason(index)])
-		return
 	match data.target:
 		"passive":
 			_say("%s 是被动技能" % data.name_cn)
 		"none":
 			_cast_or_say(index, Vector2.ZERO, null)
 		_:
+			var reason: String = hero.cannot_cast_reason(index)
+			if not reason.is_empty():
+				_say("%s：%s" % [data.name_cn, reason])
+				return
 			_aiming = index
-			_set_hint("给【%s】选目标：左键确认，右键或 Esc 取消" % data.name_cn)
+			_set_hint("给【%s】选目标：左键确认，右键或 Esc 取消" % data.name_cn, INF)
 
 
 ## Ctrl + 技能键：升一级
@@ -226,6 +244,9 @@ func _confirm_aim(click: Vector2) -> void:
 	_set_hint("")
 	var data: SkillData = hero.skill_data(index)
 	var target = null
+	if not click.is_finite() or not PathGrid.rect.has_point(click):
+		_show_rejected(click, "目标在地图外")
+		return
 	match data.target:
 		"enemy":
 			target = World.pick_hostile_at(click, 20.0, hero.player)
@@ -291,13 +312,14 @@ func _issue_ground_order(click: Vector2, attack_move: bool) -> void:
 	_cancel_sustain_use()
 	var end: Vector2 = committed[committed.size() - 1]
 	var partial: bool = end.distance_to(click) > 1.0
-	_set_command_marker("attack_move" if attack_move else "move", click, end, committed.duplicate(), "partial" if partial else "accepted", 0.8 if attack_move else 0.65)
-	_set_hint("已改走可达位置" if partial else ("攻击移动" if attack_move else ""))
+	var lifetime := 0.9 if partial else (0.8 if attack_move else 0.65)
+	_set_command_marker("attack_move" if attack_move else "move", click, end, committed.duplicate(), "partial" if partial else "accepted", lifetime)
+	_set_hint("眩晕中，恢复后执行" if hero.is_stunned() else ("已改走可达位置" if partial else ("攻击移动" if attack_move else "")))
 
 
 ## 右键：点到敌人攻击它，点空地移动。射程外要求能完整寻路到接触点
 func _issue_attack_order(click: Vector2) -> void:
-	if not click.is_finite():
+	if not click.is_finite() or not PathGrid.rect.has_point(click):
 		_show_rejected(click, "目标在地图外")
 		return
 	var target = World.pick_hostile_at(click, 18.0, hero.player)
@@ -312,7 +334,7 @@ func _issue_attack_order(click: Vector2) -> void:
 		return
 	# 射程外：要求能完整寻路到接触点
 	if PathGrid.find_path(hero.global_position, hit, false).is_empty():
-		_set_hint("无法接近目标")
+		_show_rejected(click, "无法接近目标")
 		return
 	hero.issue_attack(target)
 	_cancel_sustain_use()
@@ -321,6 +343,7 @@ func _issue_attack_order(click: Vector2) -> void:
 
 func _show_attack_lock(target) -> void:
 	_set_command_marker("attack", target.hit_point(hero.global_position), target.hit_point(hero.global_position), PackedVector2Array(), "accepted", 1.25)
+	_locked_target = weakref(target)
 
 
 func _show_rejected(click: Vector2, reason: String) -> void:
@@ -329,14 +352,17 @@ func _show_rejected(click: Vector2, reason: String) -> void:
 
 
 func _set_command_marker(kind: String, requested: Vector2, actual: Vector2, path: PackedVector2Array, status: String, seconds: float) -> void:
+	_locked_target = null
 	_command_marker = {"kind": kind, "requested": requested, "actual": actual, "path": path, "status": status, "until": GameClock.now + seconds}
 
 
 func _clear_command_marker() -> void:
+	_locked_target = null
 	_command_marker = {}
 
 
-func _set_hint(text: String) -> void:
+func _set_hint(text: String, seconds: float = 2.0) -> void:
+	_hint_until = INF if text.is_empty() else GameClock.now + seconds
 	if _command_hint == text:
 		return
 	_command_hint = text
@@ -383,6 +409,8 @@ func get_inspected_target() -> Node:
 
 ## 请求使用野外补给（物理键 1 和 HUD 按钮都走这里）。返回是否开始引导
 func request_use_field_supply() -> bool:
+	if _is_input_blocked != null and _is_input_blocked.call():
+		return false
 	if sustain == null or not is_instance_valid(sustain):
 		return false
 	if _aiming >= 0:
@@ -417,8 +445,18 @@ func command_hint() -> String:
 
 ## 选点状态快照（绘制和测试用，按值返回）
 func targeting_snapshot() -> Dictionary:
-	if _aiming >= 0:
-		return {"mode": "skill", "index": _aiming, "message": aiming_text()}
+	if _aiming >= 0 and is_instance_valid(hero) and not hero.dead:
+		var data: SkillData = hero.skill_data(_aiming)
+		var cursor := hero.get_global_mouse_position()
+		var target = null
+		if data.target == "enemy":
+			target = World.pick_hostile_at(cursor, 20.0, hero.player)
+		elif data.target == "ally":
+			target = World.pick_ally_at(cursor, 20.0, hero.player)
+		var valid: bool = PathGrid.rect.has_point(cursor) and hero.can_cast(_aiming, cursor, target)
+		return {"mode": "skill", "index": _aiming, "message": aiming_text(),
+			"range": data.range_px, "radius": data.radius_px, "target_kind": data.target,
+			"origin": hero.global_position, "cursor": cursor, "target": target, "valid": valid}
 	if _pending_attack_move:
 		return {"mode": "attack_move", "index": -1, "message": "攻击移动 · 左键确认，右键或 Esc 取消"}
 	return {"mode": "none", "index": -1, "message": ""}
@@ -429,14 +467,32 @@ func command_marker_snapshot() -> Dictionary:
 	if _command_marker.is_empty():
 		return {}
 	if GameClock.now >= float(_command_marker.get("until", 0.0)):
-		_command_marker = {}
+		_clear_command_marker()
 		return {}
-	return _command_marker.duplicate(true)
+	var snapshot := _command_marker.duplicate(true)
+	if snapshot["kind"] == "hold":
+		if not is_instance_valid(hero) or hero.state != UnitScript.State.HOLD:
+			_clear_command_marker()
+			return {}
+		snapshot["actual"] = hero.global_position
+	elif snapshot["kind"] == "attack":
+		var target = _locked_target.get_ref() if _locked_target != null else null
+		if not is_instance_valid(target) or target.dead or not is_instance_valid(hero):
+			_clear_command_marker()
+			return {}
+		snapshot["actual"] = target.hit_point(hero.global_position)
+		if target is BuildingScript:
+			snapshot["rect"] = target.rect()
+	return snapshot
 
 
 ## 友军信号显示快照
 func ally_signal_marker_snapshot() -> Dictionary:
-	return _ally_signal_display.duplicate(true) if not _ally_signal_display.is_empty() else {}
+	return _ally_signal_display.duplicate(true) if GameClock.now < float(_ally_signal_display.get("until", 0.0)) else {}
+
+
+func ally_signal_minimap_snapshot() -> Dictionary:
+	return _minimap_signal.duplicate(true) if GameClock.now < float(_minimap_signal.get("until", 0.0)) else {}
 
 
 # ---------------------------------------------------------------------------
@@ -444,13 +500,24 @@ func ally_signal_marker_snapshot() -> Dictionary:
 # ---------------------------------------------------------------------------
 
 ## 给 AI 队友发信号。正式入口走同步回执，兼容入口仍发 EventBus.ally_signal
-func _send_signal(kind: String) -> void:
-	var cam := get_viewport().get_camera_2d()
-	var pos: Vector2 = cam.get_global_mouse_position() if cam != null else Vector2.ZERO
+func _send_signal(kind: String, pos: Vector2) -> void:
 	if _request_ally_signal != null:
 		var result: Dictionary = _request_ally_signal.call(kind, pos)
+		var accepted: bool = result.get("status") == "accepted"
+		var actual: Vector2 = result.get("actual", pos)
+		result["until"] = GameClock.now + (1.4 if accepted else 0.7)
 		_ally_signal_display = result
 		ally_signal_display_changed.emit(result)
+		var message := String(result.get("message", ""))
+		_say(message)
+		if accepted:
+			_minimap_signal = result.duplicate()
+			_minimap_signal["until"] = GameClock.now + 6.0
+			Audio.play("signal")
+			EventBus.battle_feedback.emit({
+				"kind": "ally_signal", "title": "友军已接令", "source_id": "ally:signal", "world_pos": actual,
+				"focus_map": true, "lines": [{"audience": "ally", "label": "行动", "text": message}],
+			})
 		return
 	EventBus.ally_signal.emit(kind, pos)
 	var marker: SignalMarkerScript = SignalMarkerScript.new()

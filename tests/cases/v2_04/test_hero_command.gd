@@ -149,6 +149,8 @@ func test_targeting_snapshot() -> void:
 	command._press_skill(0)   # 第二次：进入选点
 	eq(String(command.targeting_snapshot().get("mode", "")), "skill", "技能选点")
 	eq(int(command.targeting_snapshot().get("index", -1)), 0, "技能索引 0")
+	near(float(command.targeting_snapshot()["range"]), 700.0, 0.001, "预览读取暴风雪施法半径")
+	near(float(command.targeting_snapshot()["radius"]), 110.0, 0.001, "预览读取暴风雪影响半径")
 	command.cancel_pending_targeting()
 	eq(String(command.targeting_snapshot().get("mode", "")), "none", "取消后无选点")
 
@@ -159,5 +161,20 @@ func test_dead_clears_targeting() -> void:
 	command._press_skill(0)   # 选点
 	eq(String(command.targeting_snapshot().get("mode", "")), "skill", "已进入选点")
 	hero.die(null)
-	command.cancel_pending_targeting()
+	await frames(2)
 	eq(String(command.targeting_snapshot().get("mode", "")), "none", "阵亡取消后无选点")
+	ok(command.command_hint().is_empty(), "阵亡后不再显示技能选点文案")
+
+
+func test_signal_solid_point_uses_reachable_squad() -> void:
+	var troops := _squad(ally, "hu_footman", 4, Vector2(430, 1080))
+	var other = World.spawn_unit("hu_footman", ally, Vector2(1350, 1080))
+	PathGrid.set_rect_solid(Rect2i(31, 0, 1, PathGrid.rows), true)
+	var destination := Vector2(720, 1020)
+	PathGrid.set_solid(PathGrid.to_cell(destination), true)
+	var result := ally_brain.request_player_signal("attack", destination)
+	eq(result["status"], "accepted", "找到附近可达格")
+	ok(result["actual"] != destination and not PathGrid.is_solid_at(result["actual"]), "回执指向真正可走的格")
+	eq(result["assigned"], 4, "只接受有完整路径的编组")
+	eq(other.move_path.size(), 0, "隔墙友军未收到进攻指令")
+	ok(not troops[0].move_path.is_empty(), "收到指令的友军开始行军")

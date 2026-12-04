@@ -15,6 +15,7 @@ const LOCKED := "未解锁"
 
 var _cards: HBoxContainer
 var _merit_label: Label
+var _load_error_label: Label
 
 
 func _init() -> void:
@@ -58,6 +59,10 @@ func _ready() -> void:
 	back.name = "BackButton"
 	back.pressed.connect(func() -> void: back_requested.emit())
 	header.add_child(back)
+	_load_error_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_BAD)
+	_load_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_load_error_label.hide()
+	column.add_child(_load_error_label)
 	# 关卡卡片横着排，整排竖直居中
 	var cards_center := CenterContainer.new()
 	cards_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -70,6 +75,11 @@ func _ready() -> void:
 
 
 ## 按照 data/levels.json 和存档重画卡片
+func show_load_error(reason: String) -> void:
+	_load_error_label.text = "无法开始关卡。%s" % reason if not reason.is_empty() else ""
+	_load_error_label.visible = not reason.is_empty()
+
+
 func refresh() -> void:
 	var hero_name := String(DataRegistry.get_hero_meta(SaveData.selected_hero).get("name_cn", SaveData.selected_hero))
 	_merit_label.text = "功勋 %d      下一局的英雄：%s" % [SaveData.merits, hero_name]

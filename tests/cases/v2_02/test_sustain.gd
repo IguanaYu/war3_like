@@ -185,6 +185,7 @@ func test_field_supply_lifecycle() -> void:
 	hero.issue_move(Vector2(1100, 1100))
 	await frames(2)
 	eq(sustain.field_count(), 1, "移动取消引导，库存保留")
+	ok(sustain.get_hero_supply_state()["field_state"] != "channeling", "新移动命令在走满 8 像素前即终止引导")
 	# 停下后完整引导 2 秒
 	hero.stop()
 	await frames(2)
@@ -203,3 +204,14 @@ func test_finish_match_cleans_pending() -> void:
 	await seconds(2.0)
 	eq(String(sustain.get_hero_supply_state().get("base_state", "")), "unavailable", "finish_match 后停止恢复")
 	eq(sustain.field_count(), 0, "库存清空")
+
+
+func test_dead_hero_leaves_nearby_supply() -> void:
+	var camp := MockCamp.new()
+	camp.captured_by = ally
+	hero.teleport_to(Vector2(800, 800))
+	hero.die(null)
+	EventBus.camp_captured.emit(camp)
+	await frames(2)
+	eq(sustain.field_count(), 0, "未复活时附近的补给留在营地")
+	eq(sustain.get_field_pickup_state("camp:test@800,800"), "pending", "待领点存在")

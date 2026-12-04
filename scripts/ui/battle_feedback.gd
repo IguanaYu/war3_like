@@ -30,10 +30,13 @@ var main: Node = null            # 关卡场景，取友军 / 英雄加成详情
 var _history: Array = []         # 最近战报（含 seq、time、payload）
 var _queue: Array = []           # 待播通知
 var _seq: int = 0
-var _card_until: float = -1.0    # 当前通知卡播到什么时候（游戏时间）
+var _card_remaining := 0.0
+var _last_tick := 0.0
 var _current_card: Dictionary = {}
 var _detail_open: bool = false
 var _detail_mode: String = ""    # "report" / "ally" / "hero"
+var _detail_rows: Array = []
+var _next_refresh := 0.0
 
 var _ally_button: Button
 var _report_button: Button
@@ -54,6 +57,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	_last_tick = GameClock.now
 	_build()
 	EventBus.battle_feedback.connect(_on_battle_feedback)
 
@@ -98,11 +102,15 @@ func _build() -> void:
 	add_child(_card_panel)
 	var card_box := VBoxContainer.new()
 	card_box.add_theme_constant_override("separation", 4)
+	card_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_panel.add_child(card_box)
 	_card_title = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
+	_card_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	card_box.add_child(_card_title)
 	_card_body = UITheme.label("", UITheme.FONT_BODY)
 	_card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_body.max_lines_visible = 6
+	_card_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_card_body.custom_minimum_size = Vector2(TOOLBAR_WIDTH - 16.0, 0.0)
 	card_box.add_child(_card_body)
 
@@ -129,6 +137,7 @@ func _build() -> void:
 	close.pressed.connect(func() -> void: close_detail())
 	header.add_child(close)
 	_detail_scroll = ScrollContainer.new()
+	_detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail_box.add_child(_detail_scroll)
 	_detail_box = VBoxContainer.new()
@@ -151,14 +160,29 @@ func _pin_right(control: Control, top: float, height: float) -> void:
 
 
 func _process(_delta: float) -> void:
+	var now := GameClock.now
+	var elapsed := maxf(0.0, now - _last_tick)
+	_last_tick = now
+	var blocked := _is_blocked()
+	for button in [_ally_button, _report_button, _hero_button]:
+		button.disabled = blocked
 	if _detail_open:
-		return   # 详情打开时暂停通知卡计时
-	if _card_until > 0.0 and GameClock.now >= _card_until:
-		_card_until = -1.0
-		_current_card = {}
-		_card_panel.visible = false
-		if not _queue.is_empty():
-			_show_card(_queue.pop_front())
+		if not blocked and now >= _next_refresh:
+			_next_refresh = now + 0.2
+			_refresh_detail()
+		return
+	if not blocked:
+		_card_remaining = maxf(0.0, _card_remaining - elapsed)
+	if _card_remaining > 0.0:
+		return
+	_current_card = {}
+	_card_panel.hide()
+	if not _queue.is_empty():
+		_show_card(_queue.pop_front())
+
+
+func _is_blocked() -> bool:
+	return is_instance_valid(main) and (main.is_queued_for_deletion() or main.hud.is_world_input_blocked())
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +190,8 @@ func _process(_delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_battle_feedback(payload: Dictionary) -> void:
+	if is_instance_valid(main) and (main.is_queued_for_deletion() or main.ended):
+		return
 	var cleaned := _clean_payload(payload)
 	if cleaned.is_empty():
 		return
@@ -180,6 +206,11 @@ func _on_battle_feedback(payload: Dictionary) -> void:
 
 ## 过滤无效行，返回一份干净的 payload 副本；全部行无效时返回 {}
 func _clean_payload(payload: Dictionary) -> Dictionary:
+	if not (payload.get("lines") is Array) or not (payload.get("world_pos") is Vector2):
+		return {}
+	for key in ["kind", "title", "source_id"]:
+		if not (payload.get(key) is String) or String(payload[key]).is_empty():
+			return {}
 	var lines: Array = []
 	for line in payload.get("lines", []):
 		if _valid_line(line):
@@ -194,22 +225,34 @@ func _clean_payload(payload: Dictionary) -> Dictionary:
 func _valid_line(line) -> bool:
 	if not (line is Dictionary):
 		return false
-	if String(line.get("audience", "")).is_empty() or String(line.get("label", "")).is_empty():
+	if not AUDIENCE_COLORS.has(line.get("audience")) or not (line.get("label") is String) or line["label"].is_empty():
 		return false
-	if line.has("text"):
+	if line.get("text") is String:
 		return true
-	return line.has("before") and line.has("after") and line.has("delta")
+	for key in ["before", "after", "delta"]:
+		var amount = line.get(key)
+		if not (amount is float or amount is int) or not is_finite(float(amount)):
+			return false
+	return line.get("unit") is String
 
 
 ## 加入通知队列。高优先级抢占当前卡；普通卡超容量时优先丢最早的普通待播卡
 func _enqueue(payload: Dictionary) -> void:
 	var priority := int(payload.get("priority", 0))
-	if priority >= 2:
-		if _card_until > GameClock.now and not _current_card.is_empty():
+	if priority >= 2 and priority > int(_current_card.get("priority", 0)):
+		if _card_remaining > 0.0:
+			_current_card["_remaining"] = _card_remaining
 			_queue.push_front(_current_card)
+		_trim_queue()
 		_show_card(payload)
 		return
 	_queue.append(payload)
+	_trim_queue()
+	if _card_remaining <= 0.0 and not _queue.is_empty():
+		_show_card(_queue.pop_front())
+
+
+func _trim_queue() -> void:
 	while _queue.size() > QUEUE_MAX:
 		var dropped := false
 		for i in _queue.size():
@@ -219,13 +262,11 @@ func _enqueue(payload: Dictionary) -> void:
 				break
 		if not dropped:
 			_queue.pop_front()
-	if _card_until <= GameClock.now and not _queue.is_empty():
-		_show_card(_queue.pop_front())
 
 
 func _show_card(payload: Dictionary) -> void:
-	_current_card = payload
-	_card_until = GameClock.now + CARD_SECONDS
+	_current_card = payload.duplicate()
+	_card_remaining = float(payload.get("_remaining", CARD_SECONDS))
 	_card_title.text = String(payload.get("title", ""))
 	var lines: Array = payload.get("lines", [])
 	var body: Array[String] = []
@@ -235,11 +276,7 @@ func _show_card(payload: Dictionary) -> void:
 		body.append("…")
 	_card_body.text = "\n".join(body)
 	_card_body.modulate = _audience_color(payload)
-	_card_panel.visible = true
-
-
-func _hide_card() -> void:
-	_card_panel.visible = false
+	_card_panel.visible = not _detail_open
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +284,10 @@ func _hide_card() -> void:
 # ---------------------------------------------------------------------------
 
 func _open_detail(mode: String) -> void:
+	if _is_blocked():
+		return
+	if _detail_mode != mode:
+		_detail_rows = []
 	_detail_mode = mode
 	_detail_open = true
 	_detail_panel.visible = true
@@ -254,12 +295,20 @@ func _open_detail(mode: String) -> void:
 	match mode:
 		"ally":
 			_detail_title.text = "友军状态"
-			_fill_detail(_ally_rows())
 		"hero":
 			_detail_title.text = "英雄属性"
-			_fill_detail(_hero_rows())
 		_:
 			_detail_title.text = "战报"
+	_refresh_detail()
+
+
+func _refresh_detail() -> void:
+	match _detail_mode:
+		"ally":
+			_fill_detail(_ally_rows())
+		"hero":
+			_fill_detail(_hero_rows())
+		_:
 			_fill_detail(_history_rows())
 
 
@@ -270,17 +319,29 @@ func close_detail() -> bool:
 	_detail_open = false
 	_detail_panel.visible = false
 	# 还没播完的通知卡继续播
-	if _card_until > GameClock.now and not _current_card.is_empty():
+	if _card_remaining > 0.0:
 		_card_panel.visible = true
 	return true
 
 
 func _fill_detail(rows: Array) -> void:
+	if rows == _detail_rows:
+		return
+	_detail_rows = rows
+	var scroll := _detail_scroll.scroll_vertical
+	var bar := _detail_scroll.get_v_scroll_bar()
+	var follow := _detail_mode == "report" and scroll >= bar.max_value - bar.page - 2.0
 	for child in _detail_box.get_children():
 		_detail_box.remove_child(child)
 		child.queue_free()
 	for row in rows:
 		_detail_box.add_child(_render_detail_row(row))
+	_restore_scroll.call_deferred(scroll, follow)
+
+
+func _restore_scroll(scroll: int, follow: bool) -> void:
+	var bar := _detail_scroll.get_v_scroll_bar()
+	_detail_scroll.scroll_vertical = int(bar.max_value) if follow else scroll
 
 
 func _render_detail_row(row) -> Control:
@@ -288,6 +349,14 @@ func _render_detail_row(row) -> Control:
 		return UITheme.label(String(row), UITheme.FONT_SMALL)
 	if not (row is Dictionary):
 		return UITheme.label("", UITheme.FONT_SMALL)
+	if row.has("focus_point"):
+		var button := UITheme.button(String(row["heading"]), UITheme.FONT_SMALL)
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var point: Vector2 = row["focus_point"]
+		button.pressed.connect(func() -> void:
+			if is_instance_valid(main) and not _is_blocked():
+				main.camera.jump_to(point))
+		return button
 	var text := _render_line(row)
 	var label := UITheme.label(text, UITheme.FONT_SMALL, _line_color(row))
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -310,17 +379,26 @@ func _ally_rows() -> Array:
 func _hero_rows() -> Array:
 	if main == null or not is_instance_valid(main):
 		return ["英雄信息暂不可用"]
-	var got: Array = main.get_hero_bonus_rows()
-	if got.is_empty():
-		return ["本局暂无英雄加成"]
-	return got
+	var hero = main.hero
+	if not is_instance_valid(hero):
+		return ["英雄信息暂不可用"]
+	var rows: Array = [
+		"最大生命 %s · 最大法力 %s" % [_format_num(hero.max_hp()), _format_num(hero.max_mana())],
+		"攻击 %s · 护甲 %s" % [_format_num(hero.modifiers.get_value("attack_damage")), _format_num(hero.get_armor())],
+		"力量 %s · 敏捷 %s · 智力 %s" % [_format_num(hero.strength), _format_num(hero.agility), _format_num(hero.intelligence)],
+	]
+	rows.append_array(main.get_hero_bonus_rows())
+	return rows
 
 
 func _history_rows() -> Array:
 	var rows: Array = []
-	for i in range(_history.size() - 1, -1, -1):
-		var entry: Dictionary = _history[i]
-		rows.append("%s  %s" % [UITheme.clock(float(entry.get("time", 0.0))), String(entry.get("title", ""))])
+	for entry in _history:
+		var heading := "%s  %s" % [UITheme.clock(float(entry.get("time", 0.0))), String(entry.get("title", ""))]
+		if entry.get("focus_map", false) and entry["world_pos"].is_finite():
+			rows.append({"heading": heading, "focus_point": entry["world_pos"]})
+		else:
+			rows.append(heading)
 		for line in entry.get("lines", []):
 			rows.append("  " + _render_line(line))
 	return rows
@@ -372,7 +450,7 @@ func _line_color(line: Dictionary) -> Color:
 func _format_num(value: float) -> String:
 	if absf(value - roundf(value)) < 0.0001:
 		return str(int(round(value)))
-	return str(value)
+	return "%.1f" % value
 
 
 ## 测试用：当前历史条数、待播条数

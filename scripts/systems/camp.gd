@@ -17,7 +17,6 @@ extends Node2D
 signal captured(camp: Node)
 
 const Fx := preload("res://scripts/fx/fx.gd")
-const BuildingScript := preload("res://scripts/buildings/building.gd")
 
 ## 守卫站位的圈：第一个 60 像素，之后每多一个远 22 像素
 const GUARD_RING_START := 60.0
@@ -31,6 +30,8 @@ const KIND_COLORS := {
 	"boss": Color(1.0, 0.35, 0.25),
 }
 const CAPTURED_COLOR := Color(0.35, 1.0, 0.5)
+const PROVOKE_SECONDS := 90.0
+const STOMP_COLOR := Color(1.0, 0.54, 0.16, 0.95)
 
 var data: Dictionary                 # camps.json 里的这一项
 var camp_key := ""
@@ -46,6 +47,9 @@ var captured_by: PlayerState = null   # 清营的一方
 var reinforcements: Array = []        # 这个营地派出去、还活着的援军
 
 var _reinforce_timer: float = 0.0
+var _provoked_until := -INF
+var _guard_notice_at := -INF
+var _elite_guard: Node
 
 
 ## 加入场景树之前调用。placement 是布局实例信息（id、blueprint_pool），缺省为 legacy
@@ -102,13 +106,17 @@ func _spawn_guards() -> void:
 				index += 1
 		return
 	var offset_index := 0
+	var elite_action: Dictionary = data.get("elite_action", {})
 	for group in data.get("guards", []):
 		for i in int(group.get("count", 0)):
 			var off: Array = offsets[offset_index] if offset_index < offsets.size() else [0, 0]
 			var pos: Vector2 = global_position + Vector2(float(off[0]), float(off[1]))
 			var guard = World.spawn_unit(String(group.get("key", "")), World.neutral_player(), pos)
-			if guard.has_method("bind_camp_guard"):
-				guard.bind_camp_guard(self, pos)
+			if not elite_action.is_empty() and guard.stats.key == elite_action.get("unit_key", ""):
+				_elite_guard = guard
+				guard.bind_camp_guard(self, guard.global_position, elite_action)
+			else:
+				guard.bind_camp_guard(self, guard.global_position)
 			guards.append(guard)
 			offset_index += 1
 
@@ -116,6 +124,11 @@ func _spawn_guards() -> void:
 func _physics_process(delta: float) -> void:
 	if is_captured:
 		_tick_reinforce(delta)
+	elif _provoked_until != -INF and GameClock.now >= _provoked_until:
+		_provoked_until = -INF
+		for guard in guards:
+			if is_instance_valid(guard) and not guard.dead:
+				guard.provoked = false
 
 
 func _exit_tree() -> void:
@@ -249,7 +262,7 @@ func _apply_reward(team: PlayerState, lines: Array, audience: String) -> void:
 			var income_before: float = team.income_mult
 			team.add_gold_flat(gold)
 			team.add_lumber_flat(lumber)
-			team.set_income_bonus(feedback_source_id(), "采集收入", income)
+			team.set_income_bonus(feedback_source_id(), name_cn, income)
 			if gold != 0:
 				lines.append({"audience": audience, "label": "金币", "before": float(team.gold - gold), "after": float(team.gold), "delta": float(gold), "unit": ""})
 			if lumber != 0:
@@ -434,6 +447,10 @@ func alive_guard_count() -> int:
 ## 玩家把进攻信号点在了这个营地上：守卫被"点名"，之后和谁都打（包括 AI 的部队）。
 ## 平时守卫只主动打英雄和召唤物，AI 的部队也不主动打野怪，路过的部队不会把营地清掉
 func provoke() -> void:
+	if is_captured:
+		return
+	if String(data.get("tier", "")) != "":
+		_provoked_until = GameClock.now + PROVOKE_SECONDS
 	for g in guards:
 		if is_instance_valid(g) and not g.dead:
 			g.provoked = true
@@ -455,18 +472,45 @@ func _draw() -> void:
 		var tier_label: String = {"light": "轻型", "medium": "中型", "heavy": "大型"}.get(tier, "中立")
 		text = "%s · %s" % [tier_label, name_cn]
 	if is_captured:
-		color = CAPTURED_COLOR
 		text += "（已清）"
 	var r: float = arena_radius if tier != "" else 96.0
-	draw_arc(Vector2.ZERO, r, 0.0, TAU, 64, Color(color.r, color.g, color.b, 0.35), 3.0)
-	draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, Color(color.r, color.g, color.b, 0.5), 2.0)
-	# 交战时额外画外追击虚线（V2-05）
+	if not is_captured or tier == "":
+		if is_captured:
+			color = CAPTURED_COLOR
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 64, Color(color.r, color.g, color.b, 0.35), 2.0, true)
+		if tier == "":
+			draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, Color(color.r, color.g, color.b, 0.5), 2.0)
+		else:
+			_draw_tier_marker(tier, color)
 	if not is_captured and _any_guard_in_combat():
-		draw_arc(Vector2.ZERO, leash_radius, 0.0, TAU, 64, Color(color.r, color.g, color.b, 0.22), 1.0)
+		for i in 40:
+			var start_angle := TAU * float(i) / 40.0
+			draw_arc(Vector2.ZERO, leash_radius, start_angle, start_angle + TAU / 64.0, 3,
+				Color(color.r, color.g, color.b, 0.45), 2.0, true)
 	# 名字写在圈的上方、居中：营地里有了装饰图（PR9）之后，写在圈里会被图和守卫挡住
 	draw_string(ThemeDB.fallback_font, Vector2(-80.0, -r - 42.0), text, HORIZONTAL_ALIGNMENT_CENTER, 160, 13, color)
-	if is_captured and captured_by != null:
-		_draw_flag(_team_flag_color(captured_by.team))
+	if is_captured:
+		if captured_by != null:
+			_draw_flag(_team_flag_color(captured_by.team))
+		elif tier != "":
+			_draw_flag(Color(0.65, 0.65, 0.65))
+	elif is_instance_valid(_elite_guard):
+		var warning: Dictionary = _elite_guard.camp_stomp_warning()
+		if not warning.is_empty():
+			var center := to_local(warning["center"])
+			var radius: float = warning["radius"]
+			draw_circle(center, radius * float(warning["progress"]), Color(STOMP_COLOR, 0.3))
+			draw_arc(center, radius, 0.0, TAU, 64, STOMP_COLOR, 3.0, true)
+
+
+func _draw_tier_marker(tier: String, color: Color) -> void:
+	if tier == "light":
+		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, color, 2.0, true)
+		return
+	var start := Vector2(0.0, -20.0) if tier == "medium" else Vector2(-5.0, -15.0)
+	var end := Vector2(0.0, -20.0) if tier == "medium" else Vector2(5.0, -15.0)
+	draw_polyline(PackedVector2Array([start, Vector2(-20.0, 0.0), Vector2(0.0, 20.0),
+		Vector2(20.0, 0.0), end]), color, 2.0, true)
 
 
 func _any_guard_in_combat() -> bool:
@@ -503,43 +547,54 @@ func inspect_radius() -> float:
 
 ## 该目标是否在营地追击边界内、敌对，且（主动索敌时）是英雄 / 召唤物 / 点名后
 func is_guard_target_allowed(target, for_acquire: bool) -> bool:
-	if target == null or not is_instance_valid(target) or target.dead:
+	if is_captured or not is_instance_valid(target) or target.dead:
 		return false
 	if target.player == null or not World.is_hostile(World.neutral_player(), target.player):
 		return false
-	var pos: Vector2 = target.global_position
-	if target is BuildingScript:
-		pos = target.hit_point(global_position)
-	if pos.distance_to(global_position) > leash_radius:
+	var radius: float = arena_radius if for_acquire else leash_radius
+	if target.hit_point(global_position).distance_squared_to(global_position) > radius * radius:
 		return false
-	if for_acquire:
-		var kind := ""
-		if target.get("stats") != null and target.stats is UnitStats:
-			kind = String(target.stats.kind)
-		if kind != "hero" and kind != "summon" and target.get("provoked") != true:
-			return false
-	return true
+	return not for_acquire or can_keep_guard_target(target)
+
+
+func can_keep_guard_target(target) -> bool:
+	if target.stats is UnitStats:
+		if target.stats.kind in ["hero", "summon"]:
+			return true
+		if target.stats.kind == "unit" and GameClock.now < _provoked_until:
+			return true
+	return _has_retaliation_for(target.player.team)
+
+
+func _has_retaliation_for(team: int) -> bool:
+	for guard in guards:
+		if is_instance_valid(guard) and not guard.dead and not guard.camp_guard_returning:
+			var attacker = guard.camp_guard_attacker
+			if is_guard_target_allowed(attacker, false) and attacker.player.team == team:
+				return true
+	return false
 
 
 ## 该伤害来源能否对守卫造成伤害（圈外射入、回巢中的伤害不扣血）
 func can_damage_guard(guard, source) -> bool:
-	if source == null or not is_instance_valid(source) or source.dead:
-		return false
-	if source.player == null or not World.is_hostile(World.neutral_player(), source.player):
-		return false
-	var pos: Vector2 = source.global_position
-	if source is BuildingScript:
-		pos = source.hit_point(global_position)
-	return pos.distance_to(global_position) <= leash_radius
+	return not guard.camp_guard_returning and is_guard_target_allowed(source, false)
 
 
-## 守卫成功受击：通知营地，让附近守卫共享最近攻击者位置
-func note_guard_damage(guard, source) -> void:
-	if source == null or not is_instance_valid(source):
+func show_guard_damage_block(guard, source) -> void:
+	if GameClock.now < _guard_notice_at or not is_instance_valid(source) or source.player == null:
 		return
+	if source.player.team != World.TEAM_ALLY or not source.stats is UnitStats \
+			or source.stats.kind not in ["hero", "summon"]:
+		return
+	_guard_notice_at = GameClock.now + 2.0
+	EventBus.alert.emit("守卫正在返回" if guard.camp_guard_returning else "进入追击范围才可攻击", guard.global_position)
+
+
+## 守卫成功受击：共享实际攻击对象，包括可追击的防御塔。
+func note_guard_damage(_guard, source) -> void:
 	for g in guards:
-		if is_instance_valid(g) and not g.dead and g.has_method("note_camp_attacker"):
-			g.note_camp_attacker(source.global_position)
+		if is_instance_valid(g) and not g.dead and not g.camp_guard_returning:
+			g.note_camp_attacker(source)
 
 
 ## 该营地是否已与某阵营交战（V2-05，塔目标筛选用）
@@ -570,6 +625,11 @@ func get_inspect_details() -> Dictionary:
 			status = "ally"
 		else:
 			status = "enemy"
+	else:
+		for guard in guards:
+			if is_instance_valid(guard) and guard.camp_guard_returning:
+				status = "resetting"
+				break
 	var guard_list: Array = []
 	var order: Array = []
 	for group in data.get("guards", []):
@@ -589,7 +649,7 @@ func get_inspect_details() -> Dictionary:
 		"id": camp_instance_id, "name": name_cn, "tier": tier if tier != "" else "legacy", "tier_label": tier_label,
 		"recommendation": String(data.get("recommendation", "")),
 		"guard_count": alive_guard_count(), "guard_total": guards_total(),
-		"guards": guard_list, "radius": arena_radius, "leash_radius": leash_radius,
+		"guards": guard_list, "radius": arena_radius, "leash_radius": leash_radius if tier != "" else 400.0,
 		"status": status, "reward_lines": reward_lines,
 	}
 
@@ -610,8 +670,13 @@ func _inspect_reward_lines() -> Array:
 	elif kind == "boss":
 		lines.append("友军：+%d 金" % int(reward.get("gold", 0)))
 		lines.append("英雄：三围各 +%d" % int(reward.get("hero_stats", 0)))
+	elif kind == "reinforce":
+		lines.append("友军：每 %d 秒最多增援 %d 名巨魔，存活上限 %d 名" % [
+			int(reward.get("interval", 45)), int(reward.get("count", 1)), int(reward.get("max_alive", 6))])
+	elif kind == "tech":
+		lines.append("友军：空闲的一本主厅免费升二本，其他情况按研究状态发放攻防提升或金木")
 	if int(reward.get("field_supply", 0)) > 0:
-		lines.append("英雄：野战补给 ×1")
+		lines.append("英雄：野外补给 ×1")
 	var xp := float(data.get("xp", 0.0))
 	if xp > 0.0:
 		lines.append("英雄：+%d 占领经验，击杀经验另计" % int(xp))

@@ -219,7 +219,13 @@ func _item_rows() -> Array:
 			button.text = "购买 %d" % cost
 			button.disabled = SaveData.merits < cost
 			button.pressed.connect(func() -> void:
-				_after_change(SaveData.buy_item(key)))
+				var paid := SaveData.merits
+				if not SaveData.buy_item(key):
+					_after_change(false)
+					return
+				_after_change(true)
+				_merit_label.text = "功勋 %d　获得 %s（-%d 功勋）" % [
+					SaveData.merits, String(DataRegistry.get_item(key).get("name_cn", key)), paid - SaveData.merits])
 		elif SaveData.is_equipped(key):
 			button.text = "卸下"
 			button.pressed.connect(func() -> void:
@@ -235,18 +241,30 @@ func _item_rows() -> Array:
 	return rows
 
 
-## 一件装备的最终属性变化预览（V2-01）：带上它相对空手的差值
+## 预览带上当前装备前后的属性。满槽时单独标明物品的加成。
 func _item_preview_text(key: String) -> String:
-	var base := LoadoutPreview.project(SaveData.selected_hero, [], SaveData.talent_level("might"))
-	var with_item := LoadoutPreview.project(SaveData.selected_hero, [key], SaveData.talent_level("might"))
+	var before: Array = SaveData.equipped.duplicate()
+	if before.has(key):
+		before.erase(key)
+	elif before.size() >= SaveData.equip_slot_count():
+		return "装备已满 · " + _equipment_delta([], [key])
+	var after := before.duplicate()
+	after.append(key)
+	return _equipment_delta(before, after)
+
+
+func _equipment_delta(before: Array, after: Array) -> String:
+	var might := SaveData.talent_level("might")
+	var base := LoadoutPreview.project(SaveData.selected_hero, before, might)
+	var with_item := LoadoutPreview.project(SaveData.selected_hero, after, might)
 	if base.is_empty() or with_item.is_empty():
 		return ""
 	var parts: Array[String] = []
 	for stat in ["max_hp", "max_mana", "armor", "attack_damage", "strength", "agility", "intelligence"]:
 		var delta: float = float(with_item[stat]) - float(base[stat])
 		if absf(delta) > 0.0001:
-			parts.append("%s %s" % [_stat_name(stat), _fmt_delta(delta)])
-	return "带上后：" + "、".join(parts)
+			parts.append("%s %s → %s" % [_stat_name(stat), _fmt_value(float(base[stat])), _fmt_value(float(with_item[stat]))])
+	return " · ".join(parts)
 
 
 func _stat_name(stat: String) -> String:
@@ -268,10 +286,10 @@ func _stat_name(stat: String) -> String:
 	return stat
 
 
-func _fmt_delta(delta: float) -> String:
-	if absf(delta - roundf(delta)) < 0.0001:
-		return "%+d" % int(round(delta))
-	return "%+.1f" % delta
+func _fmt_value(value: float) -> String:
+	if absf(value - roundf(value)) < 0.0001:
+		return str(roundi(value))
+	return "%.1f" % value
 
 
 ## 切换装备成功后，在顶栏就地显示实际差值（V2-01）
@@ -282,11 +300,19 @@ func _after_equip_change(saved: bool, key: String, equipped_now: bool) -> void:
 	changed.emit()
 	refresh()
 	var data: Dictionary = DataRegistry.get_item(key)
+	var after: Array = SaveData.equipped.duplicate()
+	var before := after.duplicate()
 	if equipped_now:
-		var preview := _item_preview_text(key)
-		_merit_label.text = "功勋 %d　已带上 %s（%s）" % [SaveData.merits, String(data.get("name_cn", key)), preview]
+		before.erase(key)
 	else:
-		_merit_label.text = "功勋 %d　已卸下 %s" % [SaveData.merits, String(data.get("name_cn", key))]
+		before.append(key)
+	# 标题列保持紧凑，完整的属性变化放提示和各装备行。
+	_merit_label.text = "功勋 %d　%s %s" % [
+		SaveData.merits, "已带上" if equipped_now else "已卸下", String(data.get("name_cn", key))]
+	_merit_label.tooltip_text = _equipment_delta(before, after)
+	var button := find_button("Item_" + key)
+	if button != null:
+		button.tooltip_text = _merit_label.tooltip_text
 
 
 ## 买了东西之后：通知别人、重画

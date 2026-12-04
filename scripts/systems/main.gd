@@ -99,6 +99,9 @@ func apply_meta() -> void:
 			float(DataRegistry.get_talent("logistics").get("effect", {}).get("income", 0.0)) * logistics)
 	hero.respawn_bonus_seconds = float(DataRegistry.get_talent("resilience").get("effect", {}).get("respawn", 0.0)) \
 		* SaveData.talent_level("resilience")
+	if hero.respawn_bonus_seconds != 0.0:
+		_hero_bonus_sources.append({"source_id": "meta:resilience", "title": "坚韧天赋",
+			"text": "复活等待缩短 %s 秒" % str(absf(hero.respawn_bonus_seconds))})
 	for key in SaveData.equipped:
 		if not SaveData.owns_item(key):
 			continue
@@ -157,17 +160,22 @@ func get_ally_bonus_rows() -> Array:
 	var rows: Array = []
 	var ally := ally_player()
 	var sources := ally.income_bonus_rows()
-	if sources.is_empty():
-		rows.append({"audience": "ally", "label": "采集收入", "text": "无额外加成（当前 %.0f%%）" % (ally.income_mult * 100.0)})
-	else:
-		for row in sources:
-			rows.append({"audience": "ally", "label": "采集收入", "text": "%s +%.0f%%" % [String(row.get("title", "")), float(row.get("addition", 0.0)) * 100.0], "source_id": String(row.get("source_id", ""))})
+	rows.append({"audience": "ally", "label": "采集收入", "text": "当前 %.0f%%" % (ally.income_mult * 100.0)})
+	for row in sources:
+		rows.append({"audience": "ally", "label": String(row.get("title", "")),
+			"text": "%+.0f 个百分点" % (float(row.get("addition", 0.0)) * 100.0), "source_id": String(row.get("source_id", ""))})
 	rows.append({"audience": "ally", "label": "攻击升级", "text": "%d 级" % ally.upgrade_level("attack")})
 	rows.append({"audience": "ally", "label": "护甲升级", "text": "%d 级" % ally.upgrade_level("armor")})
 	for camp in World.camps:
 		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == ally and camp.kind == "reinforce":
 			var st: Dictionary = camp.reinforcement_status()
-			rows.append({"audience": "ally", "label": "援军", "text": "存活 %d/%d" % [int(st.get("count", 0)), int(st.get("cap", 0))]})
+			var next := "下一批 %d 秒" % ceili(maxf(0.0, float(st["remaining"])))
+			if st["state"] == "at_cap":
+				next = "已达到上限"
+			elif st["state"] == "no_base":
+				next = "暂无可用基地"
+			rows.append({"audience": "ally", "label": camp.name_cn,
+				"text": "援军 %d/%d · %s" % [int(st["count"]), int(st["cap"]), next]})
 	return rows
 
 

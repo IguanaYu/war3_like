@@ -28,6 +28,7 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	if command == null or not is_instance_valid(command):
 		return
+	_draw_targeting(command.targeting_snapshot())
 	var marker: Dictionary = command.command_marker_snapshot()
 	if not marker.is_empty():
 		_draw_command_marker(marker)
@@ -52,7 +53,8 @@ func _draw_command_marker(marker: Dictionary) -> void:
 	var p: Vector2 = to_local(actual)
 	var s := _scale()
 	if status == "rejected":
-		_draw_cross(p, COLOR_REJECT, 10.0 * s)
+		if actual.is_finite() and World.map_rect.has_point(actual):
+			_draw_cross(p, COLOR_REJECT, 10.0 * s)
 		return
 	match kind:
 		"move":
@@ -65,9 +67,45 @@ func _draw_command_marker(marker: Dictionary) -> void:
 			if status == "partial":
 				_draw_cross(to_local(requested), COLOR_REJECT, 9.0 * s)
 		"attack":
-			_draw_lock_brackets(p, COLOR_ATTACK, 16.0 * s)
+			if marker.has("rect"):
+				var rect: Rect2 = marker["rect"]
+				draw_rect(Rect2(to_local(rect.position), rect.size).grow(4.0 * s), COLOR_ATTACK, false, 2.0 * s)
+			else:
+				_draw_lock_brackets(p, COLOR_ATTACK, 16.0 * s)
+		"stop":
+			draw_rect(Rect2(p - Vector2.ONE * 7.0 * s, Vector2.ONE * 14.0 * s), COLOR_MOVE, false, 2.0 * s)
+		"hold":
+			_draw_shield(p, COLOR_ALLY, 12.0 * s)
 		_:
 			pass
+
+
+func _draw_targeting(targeting: Dictionary) -> void:
+	var s := _scale()
+	if targeting.get("mode") == "attack_move":
+		_draw_lock_brackets(to_local(get_global_mouse_position()), COLOR_ATTACK_MOVE, 12.0 * s)
+		return
+	if targeting.get("mode") != "skill":
+		return
+	var origin := to_local(targeting["origin"])
+	var cursor := to_local(targeting["cursor"])
+	var color := COLOR_MOVE if targeting["valid"] else COLOR_REJECT
+	var cast_range: float = targeting["range"]
+	var radius: float = targeting["radius"]
+	if cast_range > 0.0:
+		draw_arc(origin, cast_range, 0.0, TAU, 80, Color(color, 0.55), 2.0 * s, true)
+	match targeting["target_kind"]:
+		"point":
+			draw_circle(cursor, radius, Color(color, 0.16))
+			draw_arc(cursor, radius, 0.0, TAU, 48, color, 2.0 * s, true)
+		"ally", "enemy":
+			if targeting["target_kind"] == "ally" and radius > 0.0:
+				draw_arc(origin, radius, 0.0, TAU, 64, Color(color, 0.55), 2.0 * s, true)
+			var target = targeting["target"]
+			if is_instance_valid(target):
+				_draw_inspected(target, color)
+			else:
+				_draw_cross(cursor, COLOR_REJECT, 8.0 * s)
 
 
 func _draw_arrow(center: Vector2, color: Color, r: float) -> void:
@@ -113,7 +151,8 @@ func _draw_ally_signal(ally: Dictionary) -> void:
 	var p: Vector2 = to_local(actual)
 	var s := _scale()
 	if status == "rejected":
-		_draw_cross(p, COLOR_REJECT, 11.0 * s)
+		if actual.is_finite() and World.map_rect.has_point(actual):
+			_draw_cross(p, COLOR_REJECT, 11.0 * s)
 		return
 	var color: Color = COLOR_ATTACK if kind == "attack" else COLOR_ALLY
 	if kind == "attack":
@@ -136,9 +175,9 @@ func _draw_shield(center: Vector2, color: Color, r: float) -> void:
 	draw_polyline(pts, color, 2.0)
 
 
-func _draw_inspected(target) -> void:
-	var color: Color = COLOR_NEUTRAL
-	if target.get("player") != null and target.player != null:
+func _draw_inspected(target, override_color: Color = Color.TRANSPARENT) -> void:
+	var color := override_color if override_color.a > 0.0 else COLOR_NEUTRAL
+	if override_color.a == 0.0 and target.get("player") != null:
 		if target.player.team == 0:
 			color = COLOR_ALLY
 		elif target.player.team == 1:
@@ -146,7 +185,7 @@ func _draw_inspected(target) -> void:
 	var s := _scale()
 	if target is Node2D and target.get("stats") != null and target.stats is UnitStats:
 		var p: Vector2 = to_local(target.global_position)
-		draw_arc(p, (target.stats.radius + 6.0) * s, 0.0, TAU, 32, color, 2.0)
+		draw_arc(p, target.stats.radius + 6.0 * s, 0.0, TAU, 32, color, 2.0 * s)
 	elif target.has_method("rect"):
 		var r: Rect2 = target.rect()
 		var box := Rect2(to_local(r.position), r.size)

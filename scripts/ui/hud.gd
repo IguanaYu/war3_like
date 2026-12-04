@@ -75,6 +75,7 @@ func setup(game: Node) -> void:
 	var sprite: String = hero.stats.sprite
 	portrait.texture = load(sprite) if ResourceLoader.exists(sprite) else null
 	minimap.setup(game.camera)
+	minimap.set_ally_signal_source(game.hero_command)
 	minimap.clicked.connect(func(world_pos: Vector2) -> void: game.camera.jump_to(world_pos))
 	minimap.camp_clicked.connect(func(camp) -> void: game.hero_command.inspect_target(camp))
 	battle_feedback.setup(game)
@@ -164,7 +165,7 @@ func _on_command_hint_changed(text: String) -> void:
 
 ## 世界输入是否被 HUD 门控（V2-04）：暂停、结算等待、蓝图模态、关卡无效或正在退出
 func is_world_input_blocked() -> bool:
-	if main == null or not is_instance_valid(main) or main.ended:
+	if not is_instance_valid(main) or main.is_queued_for_deletion() or main.ended:
 		return true
 	if pause_menu.is_open:
 		return true

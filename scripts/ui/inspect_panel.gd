@@ -33,6 +33,11 @@ func _init() -> void:
 func setup(command_node: Node, main_node: Node) -> void:
 	command = command_node
 	main = main_node
+	command.inspected_changed.connect(_on_inspected_changed)
+
+
+func _on_inspected_changed(_target) -> void:
+	_refresh()
 
 
 func _ready() -> void:
@@ -48,6 +53,7 @@ func _ready() -> void:
 	_title = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
 	box.add_child(_title)
 	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(scroll)
 	_body = UITheme.label("", UITheme.FONT_SMALL)
@@ -69,7 +75,7 @@ func _refresh() -> void:
 		visible = false
 		return
 	var target = command.get_inspected_target()
-	if target == null or not is_instance_valid(target) or (target is Node and target.is_queued_for_deletion()):
+	if not is_instance_valid(target) or target.is_queued_for_deletion() or target.get("dead") == true:
 		visible = false
 		return
 	visible = true
@@ -147,15 +153,23 @@ func _describe_building(target) -> String:
 
 
 func _describe_camp(target) -> String:
+	var details: Dictionary = target.get_inspect_details()
 	var lines: Array[String] = []
-	lines.append("守卫：%d / %d" % [target.alive_guard_count(), target.guards.size()])
-	lines.append("类型：%s" % String(target.kind))
-	var status := "已清" if target.is_captured else "未清"
-	if target.captured_by != null:
-		status += "（%s）" % ("友军" if target.captured_by.team == 0 else "敌方")
+	lines.append("%s · 守卫 %d / %d" % [details["tier_label"], details["guard_count"], details["guard_total"]])
+	var states := {"neutral": "未清", "resetting": "守卫正在回巢", "ally": "友军已占领", "enemy": "敌方已占领", "empty": "已清理"}
+	var status: String = states.get(details["status"], "")
 	lines.append("状态：%s" % status)
-	if not target.is_captured and target.has_method("reward_text"):
-		lines.append("奖励：%s" % String(target.reward_text()))
+	if not target.is_captured:
+		var recommendation: String = details["recommendation"]
+		if not recommendation.is_empty():
+			lines.append(recommendation)
+		for guard in details["guards"]:
+			lines.append("%s %d/%d" % [guard["name"], guard["alive"], guard["total"]])
+		for reward in details["reward_lines"]:
+			lines.append(String(reward))
+	if is_instance_valid(main) and is_instance_valid(main.sustain):
+		if main.sustain.get_field_pickup_state(target.feedback_source_id()) == "pending":
+			lines.append("有一份野外补给可领取")
 	return "\n".join(lines)
 
 

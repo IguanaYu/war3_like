@@ -27,6 +27,10 @@ const STUCK_SECONDS := 90.0
 ## 这么多秒之内死了这么多单位，算一场"大交战"
 const FIGHT_WINDOW := 20.0
 const FIGHT_MIN_DEATHS := 6
+## 或者：同一窗口内双方各至少这么多名战斗单位实际交过火，也算一场"大交战"。
+## V2-04 起单位打掉目标后继续走向原目的地，Boss 关最大一场会战少死 1 个；
+## 门槛取实测四个种子的最低值（用户 2026-12-04 定）
+const FIGHT_MIN_COMBATANTS_PER_SIDE := 5
 ## 野怪守卫离营地中心超过这么多像素算被带跑了（PR6）
 const CAMP_LEASH := 400.0
 ## 工地连续这么久没有建造者才算"没人管"：打仗时建造者刚被打死、过几秒才有人补上是正常的（PR7）
@@ -52,6 +56,7 @@ var _t2_buildings: Dictionary = {}    # side -> 曾经完工的二本建筑
 var _t2_trained: Dictionary = {}       # side -> 累计训练出的二本兵
 var _max_workers: Dictionary = {}      # side -> 农民数量的峰值
 var _death_times: Array[float] = []    # 每个单位死亡的游戏时间
+var _combat_contacts: Array[Array] = [] # 命中时间、参战友军 ID、参战敌军 ID
 var _moving_since: Dictionary = {}     # instance_id -> 开始"一直在赶路"的时间
 var _orphan_since: Dictionary = {}     # 工地 instance_id -> 第一次发现没人建的游戏时间
 var _stuck_violations: Array[String] = []
@@ -65,6 +70,10 @@ func _ready() -> void:
 	_start_ms = Time.get_ticks_msec()
 	World.rng.seed = sim_seed
 	_bases = LevelBuilder.build_level(level_key)
+	if _bases.has("error"):
+		print("SIM RESULT: FAIL (%s)" % _bases["error"])
+		get_tree().quit(1)
+		return
 	for side in SIDES:
 		var ai = _bases[side]["ai"]
 		var brain = _bases[side]["army"]
@@ -84,6 +93,7 @@ func _ready() -> void:
 	World.resource_delivered.connect(_on_delivered)
 	World.unit_died.connect(func(_unit, _killer) -> void:
 		_death_times.append(GameClock.now))
+	World.unit_damaged.connect(_remember_combat_contact)
 	World.building_died.connect(_on_building_died)
 	World.building_completed.connect(_on_building_completed)
 	ground.map_rect = World.map_rect
@@ -179,7 +189,10 @@ func _finish() -> void:
 	_check(not t2_builders.is_empty(), "至少一方建成了二本建筑（实际：%s）" % ("、".join(t2_builders) if not t2_builders.is_empty() else "没有"))
 	var biggest := _biggest_fight()
 	_check(_death_times.size() >= FIGHT_MIN_DEATHS, "确实发生了战斗：死亡单位 %d 个（不少于 %d）" % [_death_times.size(), FIGHT_MIN_DEATHS])
-	_check(biggest >= FIGHT_MIN_DEATHS, "至少发生过一场大交战：%d 秒内最多死亡 %d 个（不少于 %d）" % [FIGHT_WINDOW, biggest, FIGHT_MIN_DEATHS])
+	var engaged := _largest_balanced_exchange()
+	_check(biggest >= FIGHT_MIN_DEATHS or engaged >= FIGHT_MIN_COMBATANTS_PER_SIDE,
+		"至少一场大交战：同一 %d 秒窗口最多 %d 人死亡，或双方各至少 %d 名战斗单位实际交火（实测较少一方 %d 名）" %
+		[FIGHT_WINDOW, biggest, FIGHT_MIN_COMBATANTS_PER_SIDE, engaged])
 	_check(_stuck_violations.is_empty(), "没有战斗单位连续 %d 秒卡在赶路状态（实际 %d 个）" % [STUCK_SECONDS, _stuck_violations.size()])
 	for violation in _stuck_violations:
 		print("    %s" % violation)
@@ -239,6 +252,43 @@ func _biggest_fight() -> int:
 			start += 1
 		best = maxi(best, i - start + 1)
 	return best
+
+
+func _remember_combat_contact(target, amount: float, source) -> void:
+	if amount <= 0.0 or not is_instance_valid(target) or not is_instance_valid(source):
+		return
+	if not target.stats is UnitStats or not source.get("stats") is UnitStats:
+		return
+	if target.stats.kind != "unit" or source.stats.kind != "unit":
+		return
+	var target_team: int = target.player.team
+	var source_team: int = source.player.team
+	if target_team == World.TEAM_ALLY and source_team == World.TEAM_ENEMY:
+		_combat_contacts.append([GameClock.now, target.get_instance_id(), source.get_instance_id()])
+	elif target_team == World.TEAM_ENEMY and source_team == World.TEAM_ALLY:
+		_combat_contacts.append([GameClock.now, source.get_instance_id(), target.get_instance_id()])
+
+
+## 围绕命中事件滑动窗口，按较少一方实际参战的人数计规模。
+func _largest_balanced_exchange() -> int:
+	var ally := {}
+	var enemy := {}
+	var first := 0
+	var largest := 0
+	for hit in _combat_contacts:
+		ally[hit[1]] = ally.get(hit[1], 0) + 1
+		enemy[hit[2]] = enemy.get(hit[2], 0) + 1
+		while hit[0] - _combat_contacts[first][0] > FIGHT_WINDOW:
+			var past := _combat_contacts[first]
+			ally[past[1]] -= 1
+			enemy[past[2]] -= 1
+			if ally[past[1]] == 0:
+				ally.erase(past[1])
+			if enemy[past[2]] == 0:
+				enemy.erase(past[2])
+			first += 1
+		largest = maxi(largest, mini(ally.size(), enemy.size()))
+	return largest
 
 
 ## 每秒记一次哪些工地没有建造者。建成、被拆或者有人去建了就从名单里去掉，下次再没人管重新计时

@@ -60,26 +60,28 @@ func _process(_delta: float) -> void:
 	_base_label.text = _base_text(st)
 	_base_label.add_theme_color_override("font_color", _base_color(st))
 	var count: int = int(st.get("field_count", 0))
+	_field_button.tooltip_text = ""
 	match String(st.get("field_state", "empty")):
 		"channeling":
 			_field_button.text = "补给中 %.1f 秒" % float(st.get("field_remaining", 0.0))
 			_field_button.disabled = true
 		"blocked":
-			_field_button.text = "野外补给 ×%d" % count
+			_field_button.text = "1 野外补给 ×%d" % count
 			_field_button.disabled = false
 			_field_button.tooltip_text = String(st.get("field_reason", ""))
 		"ready":
-			_field_button.text = "野外补给 ×%d" % count
+			_field_button.text = "1 野外补给 ×%d" % count
 			_field_button.disabled = false
 		_:
-			_field_button.text = "野外补给"
+			_field_button.text = "1 野外补给"
 			_field_button.disabled = true
 
 
 func _base_text(st: Dictionary) -> String:
 	match String(st.get("base_state", "unavailable")):
 		"restoring":
-			return "补给恢复 %d 秒" % ceili(float(st.get("remaining", 0.0)))
+			return "补给恢复 %d 秒 / 下次 %d 秒" % [
+				ceili(float(st.get("remaining", 0.0))), ceili(float(st.get("next_ready_in", 0.0)))]
 		"cooldown":
 			return "冷却 %d 秒" % ceili(float(st.get("next_ready_in", 0.0)))
 		"ready":

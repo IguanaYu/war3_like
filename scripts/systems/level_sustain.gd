@@ -19,6 +19,8 @@ var _buff_max_hp: float = 0.0       # 领取时最大生命快照
 var _buff_max_mana: float = 0.0
 var _buff_hp_total: float = 0.0     # 这次恢复实际累计
 var _buff_mana_total: float = 0.0
+var _shown_hp: float = 0.0
+var _shown_mana: float = 0.0
 
 # 野外补给
 var _field_count: int = 0
@@ -37,6 +39,7 @@ var _cfg: Dictionary = {}
 
 
 func setup(game_node: Node, hero_node: Node, base_node: Node) -> void:
+	process_physics_priority = 10 # 先结算这一帧的攻击与伤害，再判断引导是否完成。
 	game = game_node
 	hero = hero_node
 	base = base_node
@@ -72,18 +75,17 @@ func _physics_process(delta: float) -> void:
 		return
 	if hero == null or not is_instance_valid(hero) or hero.is_queued_for_deletion():
 		return
-	_tick_field_channel(delta)
-	_tick_hero_buff(delta)
+	_tick_field_channel()
+	_tick_hero_buff()
 	_tick_field_pickup()
 	_tick_army_restore(delta)
-	_tick_float_text(delta)
 
 
 # ---------------------------------------------------------------------------
 # 英雄基地随身增益
 # ---------------------------------------------------------------------------
 
-func _tick_hero_buff(delta: float) -> void:
+func _tick_hero_buff() -> void:
 	var now := GameClock.now
 	if hero.dead:
 		# 阵亡清除持续增益，冷却延续到复活后
@@ -106,6 +108,9 @@ func _tick_hero_buff(delta: float) -> void:
 			hero.mana = minf(hero.max_mana(), hero.mana + mana_amt)
 			_buff_mana_total += hero.mana - mana_before
 			_buff_applied_elapsed = elapsed
+		if elapsed >= _float_timer or elapsed >= duration:
+			_show_buff_gain()
+			_float_timer = elapsed + float(_cfg.get("float_text_interval", 3.0))
 		if elapsed >= duration:
 			_emit_supply_ended()
 			_buff_started_at = -INF
@@ -125,6 +130,11 @@ func _tick_hero_buff(delta: float) -> void:
 	_buff_applied_elapsed = 0.0
 	_buff_hp_total = 0.0
 	_buff_mana_total = 0.0
+	_shown_hp = 0.0
+	_shown_mana = 0.0
+	_float_timer = float(_cfg.get("float_text_interval", 3.0))
+	Fx.ring(hero.global_position, 48.0, Fx.HEAL, 0.8)
+	Audio.play("click")
 	EventBus.battle_feedback.emit({
 		"kind": "supply_started",
 		"title": "领取基地补给",
@@ -156,6 +166,8 @@ func _emit_supply_ended() -> void:
 		lines.append({"audience": "hero", "label": "恢复生命", "before": 0.0, "after": _buff_hp_total, "delta": _buff_hp_total, "unit": ""})
 	if absf(_buff_mana_total) > 0.0001:
 		lines.append({"audience": "hero", "label": "恢复法力", "before": 0.0, "after": _buff_mana_total, "delta": _buff_mana_total, "unit": ""})
+	if lines.is_empty():
+		lines.append({"audience": "hero", "label": "基地补给", "text": "本次未消耗生命或法力缺口"})
 	EventBus.battle_feedback.emit({
 		"kind": "supply_ended",
 		"title": "基地补给结束",
@@ -228,9 +240,8 @@ func _on_camp_captured(camp) -> void:
 	if _field_sources.has(sid):
 		return
 	_field_sources[sid] = {"name": camp.name_cn, "pos": camp.global_position, "claimed": false}
-	var picked := _try_pickup_once()
-	if not picked:
-		EventBus.alert.emit("%s仍有一份补给" % camp.name_cn, camp.global_position)
+	_try_pickup_once()
+	if not _field_sources[sid]["claimed"]:
 		EventBus.battle_feedback.emit({
 			"kind": "field_supply_waiting",
 			"title": "有补给待领取",
@@ -251,7 +262,7 @@ func _tick_field_pickup() -> void:
 
 ## 尝试拾取一个满足条件的补给点。返回是否拾取到
 func _try_pickup_once() -> bool:
-	if _field_count >= int(_cfg.get("field_stock_cap", 1)):
+	if not is_instance_valid(hero) or hero.dead or _field_count >= int(_cfg.get("field_stock_cap", 1)):
 		return false
 	var radius := float(_cfg.get("field_pickup_radius", 96.0))
 	var best_id := ""
@@ -261,7 +272,7 @@ func _try_pickup_once() -> bool:
 		if src.get("claimed", false):
 			continue
 		var d: float = hero.global_position.distance_to(src["pos"])
-		if d <= radius and d < best_dist:
+		if d <= radius and (d < best_dist or (d == best_dist and String(sid) < best_id)):
 			best_dist = d
 			best_id = sid
 	if best_id == "":
@@ -285,11 +296,12 @@ func request_use_field_supply() -> bool:
 	if _finished or hero == null or not is_instance_valid(hero):
 		return false
 	if _field_channeling:
-		return true
+		return false
 	if _field_count <= 0:
 		EventBus.alert.emit("没有野外补给", hero.global_position)
 		return false
 	if hero.dead:
+		EventBus.alert.emit("英雄已倒下", hero.global_position)
 		return false
 	if hero.is_stunned():
 		EventBus.alert.emit("正在眩晕", hero.global_position)
@@ -324,18 +336,21 @@ func cancel_field_supply_use(reason: String = "操作已取消") -> void:
 		return
 	_field_channeling = false
 	_field_cast_started_at = -INF
+	if is_instance_valid(hero) and not hero.dead:
+		EventBus.alert.emit(reason, hero.global_position)
 
 
-func _tick_field_channel(delta: float) -> void:
+func _tick_field_channel() -> void:
 	if not _field_channeling:
 		return
 	if hero.dead or hero.is_stunned():
-		cancel_field_supply_use()
+		cancel_field_supply_use("野外补给因眩晕中断")
 		return
 	if hero.last_combat_at != _field_cast_combat_at:
-		cancel_field_supply_use()
+		cancel_field_supply_use("进入战斗，野外补给已中断")
 		return
-	if hero.global_position.distance_to(_field_cast_start_pos) > float(_cfg.get("field_cancel_distance", 8.0)):
+	if hero.is_moving() or hero.is_attacking() \
+			or hero.global_position.distance_to(_field_cast_start_pos) > float(_cfg.get("field_cancel_distance", 8.0)):
 		cancel_field_supply_use()
 		return
 	var elapsed := GameClock.now - _field_cast_started_at
@@ -369,19 +384,18 @@ func _complete_field_channel() -> void:
 # 飘字（每 3 秒合并一次英雄基地增益的实际回复）
 # ---------------------------------------------------------------------------
 
-func _tick_float_text(delta: float) -> void:
-	_float_timer -= delta
-	if _float_timer > 0.0:
-		return
-	_float_timer = float(_cfg.get("float_text_interval", 3.0))
-	if absf(_buff_hp_total) < 0.5 and absf(_buff_mana_total) < 0.5:
-		return
+func _show_buff_gain() -> void:
+	var hp := roundi(_buff_hp_total) - roundi(_shown_hp)
+	var mana := roundi(_buff_mana_total) - roundi(_shown_mana)
 	var parts: Array[String] = []
-	if _buff_hp_total >= 0.5:
-		parts.append("+%d 生命" % int(_buff_hp_total))
-	if _buff_mana_total >= 0.5:
-		parts.append("+%d 法力" % int(_buff_mana_total))
-	Fx.text(hero.global_position + Vector2(0.0, -hero.sprite_height() - 26.0), "  ".join(parts), Fx.HOLY)
+	if hp > 0:
+		parts.append("+%d 生命" % hp)
+	if mana > 0:
+		parts.append("+%d 法力" % mana)
+	_shown_hp = _buff_hp_total
+	_shown_mana = _buff_mana_total
+	if not parts.is_empty():
+		Fx.text(hero.global_position + Vector2(0.0, -hero.sprite_height() - 26.0), "  ".join(parts), Fx.HOLY)
 
 
 # ---------------------------------------------------------------------------
@@ -400,21 +414,15 @@ func get_hero_supply_state() -> Dictionary:
 	var duration := float(_cfg.get("hero_duration", 30.0))
 	var base_state := "unavailable"
 	var remaining := 0.0
-	var next_ready_in := 0.0
-	if not circle["valid"]:
-		base_state = "unavailable"
-	elif _buff_started_at > -INF:
+	var next_ready_in := maxf(0.0, _buff_ready_at - now)
+	if _buff_started_at > -INF and is_instance_valid(hero) and not hero.dead:
 		var elapsed := now - _buff_started_at
 		if elapsed < duration:
 			base_state = "restoring"
 			remaining = duration - elapsed
-		else:
-			base_state = "cooldown"
-			next_ready_in = _buff_ready_at - now
 	elif now < _buff_ready_at:
 		base_state = "cooldown"
-		next_ready_in = _buff_ready_at - now
-	else:
+	elif circle["valid"]:
 		base_state = "ready"
 	var field_state := "empty"
 	var field_remaining := 0.0
@@ -449,7 +457,7 @@ func _field_blocked_reason() -> String:
 
 
 func get_base_supply_circle() -> Dictionary:
-	if base == null or not is_instance_valid(base) or base.dead or not base.is_constructed:
+	if _finished or not is_instance_valid(base) or base.dead or not base.is_constructed:
 		return {"valid": false, "center": Vector2.ZERO, "radius": 0.0}
 	return {"valid": true, "center": base.center(), "radius": float(_cfg.get("base_radius", 192.0))}
 

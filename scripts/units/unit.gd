@@ -37,6 +37,7 @@ const MAX_RETRIES := 4
 const RETRY_DELAY := 1.0
 
 const ProjectileScript := preload("res://scripts/units/projectile.gd")
+const CampFx := preload("res://scripts/fx/fx.gd")
 ## 野怪（kind = creep）待命时每秒回最大血量的多少
 const CREEP_REGEN_PER_SECOND := 0.02
 const AutocastScript := preload("res://scripts/units/autocast.gd")
@@ -67,8 +68,15 @@ var camp_guard_slot_pos := Vector2.ZERO
 var camp_guard_returning := false
 var camp_guard_combat := false
 var camp_guard_engaged_team := -1
-var camp_guard_attacker_pos := Vector2.ZERO
-var camp_guard_attacker_valid := false
+var camp_guard_attacker: Node
+var _camp_combat_started_at := -INF
+var _camp_return_destination := Vector2.INF
+var _camp_return_retry_at := -INF
+var _camp_return_notice_at := -INF
+var _camp_elite_action: Dictionary = {}
+var _camp_stomp_center := Vector2.ZERO
+var _camp_stomp_hit_at := -INF
+var _camp_stomp_next_at := -INF
 
 # 规则常量，setup() 时从 data/constants.json 读一次，避免热路径里查字典
 var acquire_range: float = 240.0
@@ -171,6 +179,7 @@ func _physics_process(delta: float) -> void:
 	_tick_count += 1
 	_tick_common(delta)
 	if is_stunned():
+		_cancel_camp_stomp()
 		velocity = Vector2.ZERO
 		return
 	_tick_state(delta)
@@ -688,126 +697,215 @@ func note_combat() -> void:
 # ---------------------------------------------------------------------------
 
 ## 绑定到营地，站到指定槽位
-func bind_camp_guard(camp: Node, slot_pos: Vector2) -> void:
+func bind_camp_guard(camp: Node, slot_pos: Vector2, elite_action: Dictionary = {}) -> void:
 	camp_guard = camp
 	camp_guard_slot_pos = slot_pos
 	guard_pos = slot_pos
+	_camp_elite_action = elite_action
 
 
-## 营地守卫收到攻击者位置（受击共享追踪）
-func note_camp_attacker(pos: Vector2) -> void:
-	camp_guard_attacker_pos = pos
-	camp_guard_attacker_valid = true
+## 营地守卫收到攻击者引用（受击共享追踪）
+func note_camp_attacker(attacker) -> void:
+	camp_guard_attacker = attacker
 
 
 func camp_engaged_team() -> int:
+	if not is_instance_valid(camp_guard) or not camp_guard_combat \
+			or not is_instance_valid(attack_target) or attack_target.dead:
+		return -1
+	if not camp_guard.is_guard_target_allowed(attack_target, false) \
+			or not camp_guard.can_keep_guard_target(attack_target):
+		return -1
 	return camp_guard_engaged_team
 
 
 func _tick_camp_guard(delta: float) -> void:
 	if camp_guard.is_captured:
+		_cancel_camp_stomp()
 		velocity = Vector2.ZERO
 		return
 	if camp_guard_returning:
 		_tick_camp_guard_return(delta)
 		return
-	# 有目标：追击
+	if global_position.distance_to(camp_guard.global_position) > camp_guard.leash_radius:
+		_start_camp_guard_return()
+		return
 	if _target_valid(attack_target):
-		camp_guard_combat = true
-		if attack_target.player != null:
-			camp_guard_engaged_team = attack_target.player.team
-		# 超出追击边界：回巢
-		if global_position.distance_to(camp_guard.global_position) > camp_guard.leash_radius \
-				or attack_target.hit_point(camp_guard.global_position).distance_to(camp_guard.global_position) > camp_guard.leash_radius:
+		if not camp_guard.is_guard_target_allowed(attack_target, false) \
+				or not camp_guard.can_keep_guard_target(attack_target):
 			_start_camp_guard_return()
 			return
-		_engage(delta, true)
+		if not camp_guard_combat:
+			camp_guard_combat = true
+			_camp_combat_started_at = GameClock.now
+			camp_guard.queue_redraw()
+		camp_guard_engaged_team = attack_target.player.team
+		if not _tick_camp_stomp():
+			_engage(delta, true)
 		return
-	# 无目标：索敌
-	attack_target = null
-	camp_guard_combat = false
-	camp_guard_engaged_team = -1
+	if camp_guard_combat:
+		if _camp_stomp_hit_at != -INF and global_position.distance_to(guard_pos) <= 24.0:
+			_tick_camp_stomp()
+			return
+		_stop_camp_guard_combat()
+	if global_position.distance_to(guard_pos) > 24.0:
+		_start_camp_guard_return()
+		return
+	_drop_target()
+	state = State.IDLE
 	if _acquire_timer <= 0.0:
 		_acquire_timer = acquire_interval
 		var target = _find_camp_guard_target()
 		if target != null:
 			_begin_attack(target, true)
 			return
-	# 偏离槽位：回巢
-	if global_position.distance_to(camp_guard_slot_pos) > 24.0:
-		_start_camp_guard_return()
-		return
 	velocity = Vector2.ZERO
 
 
 func _find_camp_guard_target():
-	if camp_guard == null or not is_instance_valid(camp_guard):
-		return null
-	# 受击追踪：共享最近攻击者位置
-	if camp_guard_attacker_valid and camp_guard_attacker_pos.distance_to(camp_guard.global_position) <= camp_guard.leash_radius:
-		camp_guard_attacker_valid = false
-		var nearest = World.nearest_hostile_unit(camp_guard_attacker_pos, 80.0, player)
-		if nearest != null and camp_guard.is_guard_target_allowed(nearest, false):
-			return nearest
-	# 营地圈内索敌
+	if camp_guard.is_guard_target_allowed(camp_guard_attacker, false):
+		return camp_guard_attacker
+	camp_guard_attacker = null
 	var best = null
 	var best_dist := INF
-	for u in UnitGrid.query(camp_guard.global_position, camp_guard.arena_radius + 16.0):
-		if u.dead or u.player == null:
-			continue
+	for u in UnitGrid.query(camp_guard.global_position, camp_guard.arena_radius):
 		if not camp_guard.is_guard_target_allowed(u, true):
 			continue
-		var d: float = u.global_position.distance_to(global_position)
-		if d < best_dist:
+		var d: float = u.global_position.distance_squared_to(global_position)
+		if d < best_dist or (d == best_dist and World.units.find(u) < World.units.find(best)):
 			best_dist = d
 			best = u
 	return best
 
 
+func _stop_camp_guard_combat() -> void:
+	camp_guard_combat = false
+	camp_guard_engaged_team = -1
+	_cancel_camp_stomp()
+	camp_guard.queue_redraw()
+
+
 func _start_camp_guard_return() -> void:
 	camp_guard_returning = true
+	camp_guard_attacker = null
+	_stop_camp_guard_combat()
 	_drop_target()
+	_clear_path()
+	state = State.RETURN
+	velocity = Vector2.ZERO
+	_wait_timer = 0.0
+	_retries = 0
+	_camp_return_destination = Vector2.INF
+	_camp_return_retry_at = GameClock.now
+	_camp_return_notice_at = GameClock.now + 5.0
+	CampFx.text(global_position - Vector2(0.0, sprite_height()), "返回营地", Color(0.8, 0.8, 0.8))
 
 
 func _tick_camp_guard_return(delta: float) -> void:
-	velocity = Vector2.ZERO
-	var dist: float = global_position.distance_to(camp_guard_slot_pos)
-	if dist <= 20.0:
+	if GameClock.now >= _camp_return_retry_at:
+		_camp_return_retry_at = GameClock.now + 0.8
+		_choose_camp_return_path()
+	if _camp_return_destination != Vector2.INF and not PathGrid.is_solid_at(_camp_return_destination) \
+			and global_position.distance_squared_to(_camp_return_destination) <= 400.0:
 		camp_guard_returning = false
-		hp = max_hp()   # 回满
-		guard_pos = camp_guard_slot_pos
+		hp = max_hp()
+		_clear_path()
+		_set_idle()
+		guard_pos = _camp_return_destination
+		overlay.queue_redraw()
+		CampFx.text(global_position - Vector2(0.0, sprite_height()), "已回巢", Color(0.8, 0.8, 0.8))
 		return
-	# 走回槽位
-	var path := PathGrid.find_path(global_position, camp_guard_slot_pos, false)
-	if path.is_empty():
-		# 槽位被堵：找附近可达格
-		var fallback := _camp_guard_fallback_slot()
-		if fallback != Vector2.ZERO:
-			path = PathGrid.find_path(global_position, fallback, false)
-	if path.is_empty():
-		return
-	var dir := (path[0] - global_position).normalized()
-	velocity = dir * modifiers.get_value("move_speed")
-	move_and_slide()
-	_update_facing()
+	if not move_path.is_empty():
+		_follow_path(delta)
+	else:
+		velocity = Vector2.ZERO
+		if GameClock.now >= _camp_return_notice_at:
+			_camp_return_notice_at = GameClock.now + 5.0
+			CampFx.text(global_position - Vector2(0.0, sprite_height()), "回巢路线受阻", Color(0.8, 0.8, 0.8))
 
 
-func _camp_guard_fallback_slot() -> Vector2:
-	if camp_guard == null or not is_instance_valid(camp_guard):
-		return Vector2.ZERO
-	var slot_cell := PathGrid.to_cell(camp_guard_slot_pos)
-	for r in range(1, 3):
-		for dx in range(-r, r + 1):
-			for dy in range(-r, r + 1):
-				if maxi(absi(dx), absi(dy)) != r:
+func _choose_camp_return_path() -> void:
+	var best_path := _camp_return_path(camp_guard_slot_pos)
+	var destination := camp_guard_slot_pos
+	if best_path.is_empty():
+		destination = Vector2.INF
+		var slot_cell := PathGrid.to_cell(camp_guard_slot_pos)
+		var best_distance := float(2 * PathGrid.CELL) ** 2 + 0.001
+		for x in range(slot_cell.x - 2, slot_cell.x + 3):
+			for y in range(slot_cell.y - 2, slot_cell.y + 3):
+				var candidate := PathGrid.cell_center(Vector2i(x, y))
+				var distance := candidate.distance_squared_to(camp_guard_slot_pos)
+				if distance >= best_distance \
+						or candidate.distance_to(camp_guard.global_position) > camp_guard.arena_radius:
 					continue
-				var cell := Vector2i(slot_cell.x + dx, slot_cell.y + dy)
-				if PathGrid.is_solid(cell):
-					continue
-				var cand: Vector2 = PathGrid.cell_center(cell)
-				if cand.distance_to(camp_guard.global_position) <= camp_guard.arena_radius:
-					return cand
-	return Vector2.ZERO
+				var path := _camp_return_path(candidate)
+				if not path.is_empty():
+					best_distance = distance
+					best_path = path
+					destination = candidate
+	_camp_return_destination = destination
+	move_path = best_path
+	path_goal = destination
+	_relax_arrive = false
+	_repath_timer = INF  # 回巢由自己的 0.8 秒节流控制重算
+
+
+func _camp_return_path(destination: Vector2) -> PackedVector2Array:
+	if PathGrid.is_solid_at(destination):
+		return PackedVector2Array()
+	return PathGrid.find_path(global_position, destination, false)
+
+
+func camp_stomp_warning() -> Dictionary:
+	if _camp_stomp_hit_at == -INF:
+		return {}
+	var windup := float(_camp_elite_action["windup"])
+	return {"center": _camp_stomp_center, "radius": float(_camp_elite_action["radius"]),
+		"progress": clampf(1.0 - (_camp_stomp_hit_at - GameClock.now) / windup, 0.0, 1.0)}
+
+
+func _tick_camp_stomp() -> bool:
+	if _camp_elite_action.is_empty():
+		return false
+	var now := GameClock.now
+	var radius := float(_camp_elite_action["radius"])
+	if _camp_stomp_hit_at != -INF:
+		velocity = Vector2.ZERO
+		if now >= _camp_stomp_hit_at:
+			_cancel_camp_stomp()
+			for victim in UnitGrid.query(_camp_stomp_center, radius):
+				if _is_stomp_target(victim, _camp_stomp_center, radius):
+					victim.take_damage(float(_camp_elite_action["damage"]), self, "spell", true)
+					if is_instance_valid(victim) and not victim.dead:
+						victim.apply_slow(float(_camp_elite_action["move_speed_mult"]), float(_camp_elite_action["slow_seconds"]))
+			CampFx.ring(_camp_stomp_center, radius, Color(1.0, 0.54, 0.16), 0.35)
+		else:
+			camp_guard.queue_redraw()
+		return true
+	if now < maxf(_camp_stomp_next_at, _camp_combat_started_at + float(_camp_elite_action["first_after"])):
+		return false
+	for target in UnitGrid.query(global_position, radius):
+		if _is_stomp_target(target, global_position, radius):
+			_camp_stomp_center = global_position
+			_camp_stomp_hit_at = now + float(_camp_elite_action["windup"])
+			_camp_stomp_next_at = now + float(_camp_elite_action["cooldown"])
+			velocity = Vector2.ZERO
+			_clear_path()
+			camp_guard.queue_redraw()
+			return true
+	return false
+
+
+func _is_stomp_target(target, center: Vector2, radius: float) -> bool:
+	return camp_guard.is_guard_target_allowed(target, false) \
+		and target.global_position.distance_squared_to(center) <= radius * radius
+
+
+func _cancel_camp_stomp() -> void:
+	if _camp_stomp_hit_at != -INF:
+		_camp_stomp_hit_at = -INF
+		if is_instance_valid(camp_guard):
+			camp_guard.queue_redraw()
 
 
 ## 这一击的伤害：在最小值和最大值之间随机，再加上升级等加成
@@ -842,7 +940,8 @@ func take_damage(amount: float, source: Node, attack_type: String = "normal", ig
 		return
 	# 托管守卫：圈外射入、回巢中的进一步伤害不扣血（V2-05）
 	if camp_guard != null and is_instance_valid(camp_guard):
-		if camp_guard_returning or not camp_guard.can_damage_guard(self, source):
+		if not camp_guard.can_damage_guard(self, source):
+			camp_guard.show_guard_damage_block(self, source)
 			return
 	var dealt := DamageTable.compute(amount, attack_type, 0.0 if ignore_armor else get_armor(), stats.armor_type)
 	hp -= dealt
@@ -860,7 +959,7 @@ func take_damage(amount: float, source: Node, attack_type: String = "normal", ig
 		return
 	# 平时不主动打对方的两方（野怪对 AI 的部队），被打了也要还手。
 	# 正在赶路的单位例外：和原来一样，走路时不理会攻击
-	if stats.can_fight and state != State.MOVE and is_instance_valid(source) \
+	if not is_instance_valid(camp_guard) and stats.can_fight and state != State.MOVE and is_instance_valid(source) \
 			and source.get("stats") != null and _target_valid(source) and not _may_auto_acquire(source):
 		_begin_attack(source, stats.kind == "creep")
 
@@ -881,6 +980,7 @@ func die(killer: Node) -> void:
 ## 死亡的公共部分：标记、清状态、注销、发信号。普通单位和英雄都用，
 ## 区别只在之后：普通单位留一具尸体然后释放，英雄等一会儿复活
 func _mark_dead(killer: Node) -> void:
+	_cancel_camp_stomp()
 	dead = true
 	state = State.DEAD
 	_drop_target()
@@ -991,6 +1091,8 @@ func max_mana() -> float:
 ## 眩晕 duration 秒：不能移动、不能攻击。命令和路径都保留，醒过来接着执行
 func apply_stun(duration: float) -> void:
 	_stun_until = maxf(_stun_until, GameClock.now + duration)
+	if is_stunned():
+		_cancel_camp_stomp()
 	velocity = Vector2.ZERO
 
 

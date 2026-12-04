@@ -103,15 +103,11 @@ func test_camps_are_off_the_routes_in_every_level() -> void:
 		var bases: Dictionary = LevelBuilder.build_level(key)
 		var level: Dictionary = bases["level"]
 		var layout: String = String(level.get("camp_layout", "legacy_mirror"))
-		var anchors := {
-			"ally_rally": bases["ally"]["army"].rally_point, "enemy_rally": bases["enemy"]["army"].rally_point,
-			"ally_hall": bases["ally"]["hall"].center(), "enemy_hall": bases["enemy"]["hall"].center(),
-		}
 		var routes: Array = []
 		if layout == "explicit":
 			# 3 条真实路线：双方大厅外侧→集结点、友方集结点→敌方大厅外侧（V2-05）
-			var ally_rally := _normalize_rally(anchors["ally_rally"])
-			var enemy_rally := _normalize_rally(anchors["enemy_rally"])
+			var ally_rally := _normalize_rally(bases["ally"]["army"].rally_point)
+			var enemy_rally := _normalize_rally(bases["enemy"]["army"].rally_point)
 			var ally_out: Vector2 = bases["ally"]["hall"].approach_point(ally_rally, 22.0)
 			var enemy_out: Vector2 = bases["enemy"]["hall"].approach_point(enemy_rally, 22.0)
 			for p in [[ally_out, ally_rally], [enemy_out, enemy_rally], [ally_rally, enemy_out]]:
@@ -119,6 +115,10 @@ func test_camps_are_off_the_routes_in_every_level() -> void:
 				ok(route.size() >= 2, "%s：路线有路" % key)
 				routes.append(route)
 		else:
+			var anchors := {
+				"ally_rally": bases["ally"]["army"].rally_point, "enemy_rally": bases["enemy"]["army"].rally_point,
+				"ally_hall": bases["ally"]["hall"].center(), "enemy_hall": bases["enemy"]["hall"].center(),
+			}
 			var names: Array = anchors.keys()
 			for i in names.size():
 				for j in range(i + 1, names.size()):
@@ -132,7 +132,10 @@ func test_camps_are_off_the_routes_in_every_level() -> void:
 				for i in route.size() - 1:
 					nearest = minf(nearest, camp.global_position.distance_to(
 						Geometry2D.get_closest_point_to_segment(camp.global_position, route[i], route[i + 1])))
-			ok(nearest >= margin, "%s：%s 离行军路线 %.0f 像素" % [key, camp.name_cn, nearest])
+			var clearance := nearest
+			if layout == "explicit":
+				clearance -= camp.arena_radius
+			ok(clearance >= margin, "%s：%s 离行军路线 %.0f 像素" % [key, camp.name_cn, clearance])
 			for other in World.camps:
 				if other != camp:
 					var gap := margin if layout == "explicit" else ROUTE_MARGIN

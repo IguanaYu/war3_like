@@ -74,6 +74,23 @@ static func build_level(level_key: String) -> Dictionary:
 		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0]))}
 
 
+static func _numeric_array(value, expected_length: int) -> bool:
+	if not value is Array or value.size() != expected_length:
+		return false
+	for n in value:
+		if not (n is float or n is int) or not is_finite(float(n)):
+			return false
+	return true
+
+
+static func _positive_number(value) -> bool:
+	return (value is float or value is int) and is_finite(float(value)) and float(value) > 0.0
+
+
+static func _nonnegative_integer(value) -> bool:
+	return (value is float or value is int) and is_finite(float(value)) and float(value) >= 0.0 and float(value) == floorf(float(value))
+
+
 ## 校验关卡的营地布局（V2-05）。返回错误列表，空 = 通过
 static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
 	var errors := PackedStringArray()
@@ -84,33 +101,114 @@ static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
 		return errors
 	if layout == "legacy_mirror":
 		return errors
+	var placements = level.get("camps", [])
+	if not placements is Array:
+		errors.append("关卡 %s：camps 必须是数组" % level_key)
+		return errors
+	var map: Dictionary = DataRegistry.maps.get(level.get("map", ""), {})
+	var entry_origin := PathGrid.rect.get_center()
+	if _numeric_array(map.get("hero_spawn"), 2):
+		entry_origin = _vec2(map["hero_spawn"])
 	var ids := {}
-	for c in level.get("camps", []):
-		var id := String(c.get("id", ""))
-		if id == "":
+	for c in placements:
+		if not c is Dictionary:
+			errors.append("关卡 %s：营地记录必须是字典" % level_key)
+			continue
+		var id = c.get("id", "")
+		if not id is String or id.is_empty():
 			errors.append("关卡 %s：营地缺 id" % level_key)
+			continue
 		elif ids.has(id):
 			errors.append("关卡 %s：营地 id 重复 %s" % [level_key, id])
 		else:
 			ids[id] = true
-		var camp_def: Dictionary = DataRegistry.get_camp(String(c.get("key", "")))
+		var prefix := "关卡 %s 营地 %s：" % [level_key, id]
+		var camp_key = c.get("key")
+		if not camp_key is String or not DataRegistry.camps.has(camp_key):
+			errors.append(prefix + "未知营地 key")
+			continue
+		var camp_def: Dictionary = DataRegistry.camps[camp_key]
+		if not _numeric_array(c.get("pos"), 2) or PathGrid.is_solid_at(_vec2(c["pos"])):
+			errors.append(prefix + "pos 必须为地图内可通行的坐标")
+			continue
 		var tier := String(camp_def.get("tier", ""))
 		if tier != "" and tier != "light" and tier != "medium" and tier != "heavy":
-			errors.append("关卡 %s 营地 %s：非法 tier %s" % [level_key, id, tier])
-		var radius := float(camp_def.get("radius", 0.0))
-		var leash := float(camp_def.get("leash_radius", 0.0))
-		if tier != "" and (radius <= 0.0 or leash <= radius):
-			errors.append("关卡 %s 营地 %s：radius/leash_radius 非法" % [level_key, id])
-		var pool: Array = c.get("blueprint_pool", [])
-		if not pool.is_empty():
-			if pool.size() != 6:
-				errors.append("关卡 %s 营地 %s：blueprint_pool 必须是 6 项" % [level_key, id])
-			var uniq := {}
-			for pid in pool:
-				if String(pid) == "" or uniq.has(pid):
-					errors.append("关卡 %s 营地 %s：blueprint_pool 项重复或为空" % [level_key, id])
-				uniq[pid] = true
+			errors.append(prefix + "非法 tier " + tier)
+		var pool = c.get("blueprint_pool", [])
+		if not pool is Array or (not pool.is_empty() and pool.size() != 6):
+			errors.append(prefix + "blueprint_pool 必须为空或包含 6 项")
+		else:
+			var unique := {}
+			for option in pool:
+				if not option is String or option.is_empty() or unique.has(option):
+					errors.append(prefix + "blueprint_pool 项重复、为空或不是字符串")
+				else:
+					unique[option] = true
+		var reward = camp_def.get("reward", {})
+		if not reward is Dictionary or not _nonnegative_integer(reward.get("field_supply", 0)) \
+				or int(reward.get("field_supply", 0)) > 1:
+			errors.append(prefix + "reward.field_supply 必须为 0 或 1")
+		if tier != "":
+			var problem := _validate_new_camp(camp_def, _vec2(c["pos"]), entry_origin)
+			if not problem.is_empty():
+				errors.append(prefix + problem)
 	return errors
+
+
+static func _validate_new_camp(camp: Dictionary, center: Vector2, entry_origin: Vector2) -> String:
+	if not _positive_number(camp.get("radius")) or not _positive_number(camp.get("leash_radius")) \
+			or float(camp["leash_radius"]) <= float(camp["radius"]):
+		return "radius/leash_radius 非法"
+	var radius := float(camp["radius"])
+	var groups = camp.get("guards")
+	var offsets = camp.get("guard_offsets")
+	if not groups is Array or groups.is_empty() or not offsets is Array:
+		return "缺少 guards 或 guard_offsets"
+	var guard_stats: Array[UnitStats] = []
+	for group in groups:
+		if not group is Dictionary or not (group.get("key") is String):
+			return "guards 记录非法"
+		var stats: UnitStats = DataRegistry.units.get(group["key"])
+		if stats == null or stats.kind != "creep" or not _nonnegative_integer(group.get("count")) \
+				or int(group["count"]) == 0 or int(group["count"]) > offsets.size():
+			return "guards 包含非法守卫或数量"
+		for i in int(group["count"]):
+			guard_stats.append(stats)
+	if guard_stats.size() != offsets.size():
+		return "guard_offsets 数量与守卫数量不一致"
+	var direction := center.direction_to(entry_origin)
+	if direction.is_zero_approx():
+		direction = Vector2.LEFT
+	var entry_cell := PathGrid.to_cell(center + direction * maxf(radius - 16.0, 0.0))
+	var entry_point := PathGrid.cell_center(entry_cell)
+	if PathGrid.is_solid(entry_cell) or entry_point.distance_to(center) > radius:
+		return "入营格在障碍或营地圈外"
+	var previous_slots: Array[Vector2] = []
+	for i in offsets.size():
+		if not _numeric_array(offsets[i], 2):
+			return "guard_offsets[%d] 必须是有效坐标" % i
+		var slot := center + _vec2(offsets[i])
+		if PathGrid.is_solid_at(slot) or slot.distance_to(center) > radius:
+			return "guard_offsets[%d] 在障碍或营地圈外" % i
+		for j in previous_slots.size():
+			if slot.distance_to(previous_slots[j]) < guard_stats[i].radius + guard_stats[j].radius + 1.0:
+				return "guard_offsets[%d] 与 %d 太近" % [i, j]
+		var path := PathGrid.find_path(entry_point, slot, false)
+		if path.is_empty() or PathGrid.to_cell(path[-1]) != PathGrid.to_cell(slot):
+			return "guard_offsets[%d] 从入营格不可到达" % i
+		previous_slots.append(slot)
+	var elite = camp.get("elite_action", {})
+	if not elite is Dictionary:
+		return "elite_action 必须是字典"
+	if not elite.is_empty():
+		if not guard_stats.any(func(stats: UnitStats) -> bool: return stats.key == elite.get("unit_key")):
+			return "elite_action.unit_key 必须对应本营守卫"
+		for field in ["first_after", "cooldown", "windup", "radius", "damage", "move_speed_mult", "slow_seconds"]:
+			if not _positive_number(elite.get(field)):
+				return "elite_action.%s 非法" % field
+		if float(elite["move_speed_mult"]) > 1.0:
+			return "elite_action.move_speed_mult 不能大于 1"
+	return ""
 
 
 ## 摆放一关的营地（V2-05）。explicit 只摆给出实例一次；legacy_mirror 摆一份 + 镜像

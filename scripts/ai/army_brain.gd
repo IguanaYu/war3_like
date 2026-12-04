@@ -53,6 +53,7 @@ var _timer: float = 0.5
 var _attack_origin: int = 0               # 出发时的兵力
 var _attack_point := Vector2.ZERO
 var _attack_point_is_signal: bool = false
+var _signal_squad: Array = []
 var _signal_camp: Node = null
 var _attack_deadline: float = -1.0
 var _attack_hard_stop: float = -1.0
@@ -152,7 +153,7 @@ func state_name() -> String:
 func think() -> void:
 	var army := _army()
 	if army.is_empty():
-		_set_state(State.GATHER, "没有部队")
+		_enter_gather("没有部队")
 		return
 	var threat = _threat_point()
 	match state:
@@ -180,12 +181,18 @@ func _think_gather(army: Array, threat) -> void:
 
 func _think_defend(army: Array, threat) -> void:
 	if threat != null:
+		_signal_squad.clear()
 		# 威胁还在：跟着它走，并把"再守一会儿"的时间往后推
 		defend_point = threat
 		_defend_until = maxf(_defend_until, GameClock.now + 6.0)
 	elif GameClock.now >= _defend_until:
 		_enter_gather("威胁解除")
 		return
+	elif not _signal_squad.is_empty():
+		army = _live_signal_squad(army)
+		if army.is_empty():
+			_enter_gather("信号编组已解散")
+			return
 	for u in army:
 		var d: float = u.global_position.distance_to(defend_point)
 		# 已经在威胁点附近的不打扰（它们会自己打）；还在路上的、或者站着不动的，攻过去
@@ -198,6 +205,11 @@ func _think_attack(army: Array, threat) -> void:
 		# 老家被打了而部队正在外面：回防。回防之后先集结一阵再说
 		_defend_base(threat)
 		return
+	if _attack_point_is_signal:
+		army = _live_signal_squad(army)
+		if army.is_empty():
+			_enter_gather("信号编组已解散")
+			return
 	var ratio := retreat_ratio_with_hero if _hero_assisting(army) else retreat_ratio
 	if army.size() <= maxi(1, int(float(_attack_origin) * ratio)):
 		_enter_retreat("损失过大")
@@ -209,6 +221,7 @@ func _think_attack(army: Array, threat) -> void:
 	if _attack_point_is_signal:
 		if GameClock.now >= _signal_expires_at:
 			_enter_retreat("前往信号点受阻，友军回营集结")
+			EventBus.alert.emit("前往信号点受阻，友军回营集结", _attack_point)
 			return
 		var cleared: bool = not is_instance_valid(_signal_camp) or _signal_camp.is_captured
 		for u in army:
@@ -224,6 +237,7 @@ func _think_attack(army: Array, threat) -> void:
 			if base != null:
 				_attack_point = base
 				_attack_point_is_signal = false
+				_signal_squad.clear()
 				_start_attack_window()
 				_report("信号点已清空，转向敌方基地")
 	for u in army:
@@ -261,21 +275,25 @@ func _set_state(new_state: int, reason: String) -> void:
 
 
 func _enter_gather(reason: String) -> void:
+	_signal_squad.clear()
+	_signal_camp = null
 	defend_point = Vector2.ZERO
 	_signal_reached_at = -1.0
 	_attack_point_is_signal = false
 	_set_state(State.GATHER, reason)
 
 
-func _enter_attack(point: Vector2, is_signal: bool) -> void:
-	_attack_origin = _army().size()
+func _enter_attack(point: Vector2, is_signal: bool, squad: Array = []) -> void:
+	_signal_squad = squad
+	var attackers := squad if is_signal else _army()
+	_attack_origin = attackers.size()
 	_attack_point = point
 	_attack_point_is_signal = is_signal
 	_start_attack_window()
 	_signal_reached_at = -1.0
 	attack_count += 1
 	_set_state(State.ATTACK, "响应进攻信号" if is_signal else "%d 个兵" % _attack_origin)
-	for u in _army():
+	for u in attackers:
 		u.issue_attack_move(point)
 
 
@@ -308,19 +326,23 @@ func _defend_base(point: Vector2) -> void:
 		EventBus.alert.emit("友军：基地遇袭，正在回防", point)
 
 
-func _enter_defend(point: Vector2, hold_seconds: float, reason: String) -> void:
+func _enter_defend(point: Vector2, hold_seconds: float, reason: String, squad: Array = []) -> void:
+	_signal_squad = squad
+	_signal_camp = null
 	defend_point = point
 	_defend_until = GameClock.now + hold_seconds
 	_signal_reached_at = -1.0
 	_attack_point_is_signal = false
 	_no_attack_before = GameClock.now + regroup_seconds
 	_set_state(State.DEFEND, reason)
-	for u in _army():
-		if u.global_position.distance_to(point) > 260.0:
+	for u in (_army() if squad.is_empty() else squad):
+		if not squad.is_empty() or u.global_position.distance_to(point) > 260.0:
 			u.issue_attack_move(point)
 
 
 func _enter_retreat(reason: String) -> void:
+	_signal_squad.clear()
+	_signal_camp = null
 	_retreat_started_at = GameClock.now
 	_no_attack_before = GameClock.now + regroup_seconds
 	_signal_reached_at = -1.0
@@ -350,6 +372,9 @@ func _on_ally_signal(kind: String, pos: Vector2) -> void:
 		"cooldown":
 			EventBus.alert.emit("友军：刚收到信号，请等 %d 秒" % ceili(float(result.get("cooldown_left", 0.0))), pos)
 		"insufficient":
+			if state == State.RETREAT:
+				_enter_gather("响应集结")
+			_keep_gathering(_army())
 			EventBus.alert.emit("友军：兵力不足（%d 个），先集结" % _army().size(), pos)
 
 
@@ -382,9 +407,6 @@ func request_player_signal(kind: String, point: Vector2, request_id: int = 0) ->
 	if kind == "attack" and army.size() < min_signal_force:
 		result["reason"] = "insufficient"
 		result["message"] = "兵力不足 · %d/%d，先集结" % [army.size(), min_signal_force]
-		if state == State.RETREAT:
-			_enter_gather("响应集结")
-		_keep_gathering(army)
 		return result
 	# 营地点名（仅进攻）
 	var camp = null
@@ -397,7 +419,8 @@ func request_player_signal(kind: String, point: Vector2, request_id: int = 0) ->
 		result["message"] = "友军到不了这个位置"
 		return result
 	var actual: Vector2 = destination[0]
-	var assigned: int = destination[1]
+	var squad: Array = destination[1]
+	var assigned := squad.size()
 	# 提交
 	_last_signal_at = GameClock.now
 	result["status"] = "accepted"
@@ -406,16 +429,16 @@ func request_player_signal(kind: String, point: Vector2, request_id: int = 0) ->
 	result["assigned"] = assigned
 	if kind == "attack":
 		_signal_expires_at = GameClock.now + 90.0
+		_signal_camp = camp
 		if is_instance_valid(camp):
 			camp.provoke()
 			result["camp_name"] = camp.name_cn
-			_signal_camp = camp
 			result["message"] = "友军 · %d 人前往【%s】" % [assigned, camp.name_cn]
 		else:
 			result["message"] = "友军 · %d 人赶往进攻点" % assigned
-		_enter_attack(actual, true)
+		_enter_attack(actual, true, squad)
 	else:
-		_enter_defend(actual, signal_hold_seconds, "响应防守信号")
+		_enter_defend(actual, signal_hold_seconds, "响应防守信号", squad)
 		result["message"] = "友军 · %d 人回防" % assigned
 	return result
 
@@ -438,7 +461,7 @@ func _find_signal_camp(point: Vector2) -> Node:
 
 
 ## 可达落点：目标格空闲优先用原始点，否则枚举周围 3 格内的非障碍格。
-## 第一个达到人数的候选即实际落点。返回 [落点, 可到达人数]，全部失败返回 null
+## 第一个达到人数的候选即实际落点。返回 [落点, 可达编组]。
 func _find_signal_destination(army: Array, target: Vector2, kind: String):
 	var need := min_signal_force if kind == "attack" else 1
 	var target_cell := PathGrid.to_cell(target)
@@ -462,15 +485,23 @@ func _find_signal_destination(army: Array, target: Vector2, kind: String):
 	for i in cells.size():
 		var cell: Vector2i = cells[i]
 		var cand: Vector2 = PathGrid.cell_center(cell)
-		var reachable := 0
+		var reachable: Array = []
 		for u in army:
 			var path := PathGrid.find_path(u.global_position, cand, false)
 			if not path.is_empty() and path[path.size() - 1].distance_to(cand) <= 1.0:
-				reachable += 1
-		if reachable >= need:
+				reachable.append(u)
+		if reachable.size() >= need:
 			# 目标格本身可达时，落点保留玩家原始点，不吸附到格中心
-			return [target if i == 0 else cand, reachable]
+			return [target if cell == target_cell else cand, reachable]
 	return null
+
+
+func _live_signal_squad(army: Array) -> Array:
+	var squad: Array = []
+	for unit in army:
+		if _signal_squad.has(unit):
+			squad.append(unit)
+	return squad
 
 
 # ---------------------------------------------------------------------------

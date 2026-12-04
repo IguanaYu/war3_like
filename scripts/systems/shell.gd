@@ -42,7 +42,9 @@ func _ready() -> void:
 	title_screen.start_requested.connect(_go_to_level_select)
 	title_screen.meta_requested.connect(show_meta.bind(title_screen))
 	select_screen.level_chosen.connect(start_level)
-	select_screen.back_requested.connect(_show.bind(title_screen))
+	select_screen.back_requested.connect(func() -> void:
+		select_screen.show_load_error("")
+		_show(title_screen))
 	select_screen.meta_requested.connect(show_meta.bind(select_screen))
 	result_screen.retry_requested.connect(func() -> void: start_level(current_level_key))
 	result_screen.next_requested.connect(_on_next_level)
@@ -83,6 +85,11 @@ func start_level(level_key: String) -> void:
 	game = load("res://scenes/main.tscn").instantiate()
 	game.level_key = level_key
 	game_host.add_child(game)
+	var load_error: String = game.load_error
+	select_screen.show_load_error(load_error)
+	if not load_error.is_empty():
+		_quit_to_menu()
+		return
 	for screen in _all_screens():
 		screen.visible = false
 

@@ -138,7 +138,7 @@ func _tick_tower(delta: float) -> void:
 		return
 	if _tower_cooldown > 0.0:
 		_tower_cooldown -= delta
-	if _tower_target != null and (not is_instance_valid(_tower_target) or _tower_target.dead):
+	if not is_instance_valid(_tower_target) or _tower_target.dead or not _tower_predicate(_tower_target):
 		_tower_target = null
 	_acquire_timer -= delta
 	if _tower_target == null and _acquire_timer <= 0.0:
@@ -159,9 +159,8 @@ func _tick_tower(delta: float) -> void:
 
 ## 塔的自动目标筛选：托管营地守卫未与本塔所属一方交战时不主动盯上（V2-05）
 func _tower_predicate(u) -> bool:
-	if u.get("camp_guard") != null and is_instance_valid(u.camp_guard):
-		if u.get("camp_guard_engaged_team") != player.team:
-			return false
+	if is_instance_valid(u.camp_guard):
+		return u.camp_guard.is_engaged_with(player.team) and u.camp_guard.can_damage_guard(u, self)
 	return true
 
 

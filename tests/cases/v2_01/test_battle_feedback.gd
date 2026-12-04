@@ -234,6 +234,15 @@ func test_card_priority_and_history() -> void:
 	var card_title: String = bf._card_title.text
 	ok(card_title.contains("敌军出击"), "高优先级抢占通知卡：%s" % card_title)
 	ok((bf.get_node("FeedbackCard") as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE, "通知卡不拦鼠标穿透")
+	bf._open_detail("report")
+	var remaining: float = bf._card_remaining
+	await seconds(3.8)
+	near(bf._card_remaining, remaining, 0.02, "打开详情不扣通知剩余时间")
+	ok(not bf._card_panel.visible, "详情打开时通知卡隐藏")
+	bf.close_detail()
+	ok(bf._card_panel.visible, "关闭详情恢复原通知")
+	await seconds(remaining + 0.1)
+	eq(bf._card_title.text, "普通", "被抢占的通知返回并继续播放")
 	EventBus.battle_feedback.disconnect(bf._on_battle_feedback)
 	bf.queue_free()
 	await frames(1)
