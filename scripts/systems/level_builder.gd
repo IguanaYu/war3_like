@@ -7,6 +7,7 @@ extends RefCounted
 const FactionAIScript := preload("res://scripts/ai/faction_ai.gd")
 const ArmyBrainScript := preload("res://scripts/ai/army_brain.gd")
 const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
+const EnemyWaveController := preload("res://scripts/ai/enemy_wave_controller.gd")
 
 const DEFAULT_LEVEL := "standard"
 const SIDE_FACTIONS := {"ally": "human", "enemy": "orc"}
@@ -50,6 +51,14 @@ static func build_level(level_key: String) -> Dictionary:
 	var sides := {}
 	var blueprint_slots: Array[Rect2i] = []   # 友军建筑的合法预留地（V2-03）
 	for side in ["ally", "enemy"]:
+		if side == "enemy" and level.has("enemy_layout"):
+			var cfg = level["enemy_layout"]
+			var reason := validate_enemy_layout(cfg, sides["ally"]["hall"], blueprint_slots)
+			if not reason.is_empty():
+				World.reset()
+				return {"error": "关卡 %s，敌军布局：%s" % [level_key, reason]}
+			sides[side] = place_scripted_enemy(cfg, sides["ally"]["hall"])
+			continue
 		var hall_cells := _rect(map["ally_hall"])
 		var mine_cells := _rect(map["ally_mine"])
 		var rally := _vec2(map["ally_rally"])
@@ -78,6 +87,164 @@ static func build_level(level_key: String) -> Dictionary:
 		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0])), "ally_blueprint_slots": blueprint_slots}
 
 
+static func place_scripted_enemy(cfg: Dictionary, ally_hall: Node) -> Dictionary:
+	var player := World.add_player(World.TEAM_ENEMY, "orc")
+	var structures := {}
+	for data: Dictionary in cfg["structures"]:
+		structures[data["id"]] = World.spawn_building(data["key"], player, _rect(data["rect"]), 1.0)
+	var controller := EnemyWaveController.new()
+	controller.name = "EnemyWaveController"
+	controller.configure(player, structures, ally_hall, cfg)
+	World.add_level_node(controller)
+	return {"player": player, "hall": structures[cfg["main_id"]], "ai": null, "army": null,
+		"wave_controller": controller, "structures": structures}
+
+
+## 预检在友军和地形摆放之后、敌军出生之前运行。临时障碍在返回前还原。
+static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array = []) -> String:
+	if not cfg is Dictionary or cfg.get("mode") != "scripted_pve":
+		return "未知 enemy_layout.mode"
+	for field in ["structures", "garrisons", "routes", "waves"]:
+		if not cfg.get(field) is Array or cfg[field].is_empty():
+			return "缺少有效 %s" % field
+	var rules = cfg.get("wave_rules")
+	if not rules is Dictionary:
+		return "缺少 wave_rules"
+	for field in ["active_limit", "warn_seconds", "launch_grace_seconds", "attack_limit_seconds",
+			"return_limit_seconds", "arrival_radius_px", "stuck_retry_seconds"]:
+		if not _positive_number(rules.get(field)):
+			return "非法 wave_rules.%s" % field
+	if float(rules["active_limit"]) != floorf(float(rules["active_limit"])):
+		return "active_limit 必须为整数"
+	var footprints := {}
+	var capacity := 0
+	var halls := 0
+	var main_id: String = String(cfg.get("main_id", ""))
+	for entry in cfg["structures"]:
+		if not entry is Dictionary:
+			return "非法建筑记录"
+		var id := String(entry.get("id", ""))
+		var stats: BuildingStats = DataRegistry.buildings.get(entry.get("key", ""))
+		if id.is_empty() or footprints.has(id) or stats == null or stats.faction != "orc" or not _numeric_array(entry.get("rect"), 4):
+			return "非法或重复的建筑 %s" % id
+		var tile := _rect(entry["rect"])
+		if tile.size != stats.size or not PathGrid.is_rect_free(tile):
+			return "建筑 %s 的占地规格不符或有重叠" % id
+		for other: Rect2i in footprints.values():
+			if tile.intersects(other):
+				return "建筑 %s 重叠" % id
+		for slot: Rect2i in blueprint_slots:
+			if tile.intersects(slot.grow(1)):
+				return "建筑 %s 占用友军图纸地块" % id
+		if stats.is_main_hall:
+			halls += 1
+			if id != main_id:
+				return "主堡 ID 与 main_id 不一致：%s" % id
+		footprints[id] = tile
+		capacity += stats.provides_food
+	if halls != 1:
+		return "必须恰有一座主堡"
+	for tile: Rect2i in footprints.values():
+		PathGrid.set_rect_solid(tile, true)
+	var result := _validate_enemy_roster(cfg, footprints, capacity, ally_hall)
+	for tile: Rect2i in footprints.values():
+		PathGrid.set_rect_solid(tile, false)
+	return result
+
+
+static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capacity: int, ally_hall: Node) -> String:
+	var guard_food := 0
+	var guard_cells := {}
+	var guard_sources := {}
+	for group in cfg["garrisons"]:
+		if not group is Dictionary:
+			return "非法驻军记录"
+		var id := String(group.get("structure_id", ""))
+		if not footprints.has(id) or guard_sources.has(id) or not group.get("slots") is Array:
+			return "驻军来源非法或重复：%s" % id
+		for key in ["acquire_px", "leash_px", "refill_seconds"]:
+			if not _positive_number(group.get(key)):
+				return "驻军 %s 的 %s 非法" % [id, key]
+		var budget = group.get("refill_budget", -1)
+		if not _nonnegative_integer(budget):
+			return "驻军 %s 的补兵预算非法" % id
+		guard_sources[id] = true
+		for slot in group["slots"]:
+			if not slot is Dictionary:
+				return "驻军 %s 的守位非法" % id
+			var unit := _enemy_unit(slot.get("key"))
+			if unit == null or not _numeric_array(slot.get("pos"), 2):
+				return "驻军 %s 的守卫数据非法" % id
+			var cell := PathGrid.to_cell(_vec2(slot["pos"]))
+			if PathGrid.is_solid(cell) or guard_cells.has(cell):
+				return "驻军 %s 的守位重复或被挡" % id
+			guard_cells[cell] = true
+			guard_food += unit.food
+	var routes := {}
+	for route in cfg["routes"]:
+		if not route is Dictionary:
+			return "非法进攻路线记录"
+		var id := String(route.get("id", ""))
+		var source := String(route.get("source_id", ""))
+		if id.is_empty() or routes.has(id) or not footprints.has(source) or source == cfg["main_id"] or route.get("target") != "ally_main":
+			return "路线 %s 的 ID 或攻防来源非法" % id
+		var entry = route.get("entry")
+		var points = route.get("waypoints")
+		if not entry is Array or entry.is_empty() or not points is Array or points.is_empty():
+			return "路线 %s 缺入口或路点" % id
+		for point in entry + points:
+			if not _numeric_array(point, 2) or PathGrid.is_solid_at(_vec2(point)):
+				return "路线 %s 有非法或被挡的路点" % id
+		var entrance_cells := {}
+		for point in entry:
+			var start := _vec2(point)
+			var cell := PathGrid.to_cell(start)
+			if entrance_cells.has(cell) or not EnemyWaveController.strict_path(start, _vec2(points[0])):
+				return "路线 %s 的入口重复或无法到达首路点" % id
+			entrance_cells[cell] = true
+		var last := _vec2(points.back())
+		var goal: Vector2 = ally_hall.approach_point(last, 22.0)
+		if not EnemyWaveController.strict_path(last, goal):
+			return "路线 %s 无法到达友军大厅" % id
+		for i in range(1, points.size()):
+			if not EnemyWaveController.strict_path(_vec2(points[i - 1]), _vec2(points[i])):
+				return "路线 %s 的第 %d 段无法通过" % [id, i]
+		routes[id] = entry.size()
+	var ids := {}
+	var latest := -1.0
+	var max_wave_food := 0
+	for wave in cfg["waves"]:
+		if not wave is Dictionary:
+			return "非法波次记录"
+		var id := String(wave.get("id", ""))
+		var route_id := String(wave.get("route_id", ""))
+		if id.is_empty() or ids.has(id) or not routes.has(route_id) or not _positive_number(wave.get("launch_at")) \
+				or not wave.get("units") is Array or wave["units"].is_empty():
+			return "波次 %s 的 ID、路线、时间或成员非法" % id
+		var when: float = float(wave["launch_at"])
+		if when <= latest or when < float(cfg["wave_rules"]["warn_seconds"]):
+			return "波次 %s 的时间顺序与预警非法" % id
+		var count := 0
+		var wave_food := 0
+		for members in wave["units"]:
+			if not members is Dictionary:
+				return "波次 %s 的成员非法" % id
+			var stats := _enemy_unit(members.get("key"))
+			var amount = members.get("count", 0)
+			if stats == null or not _nonnegative_integer(amount) or int(amount) <= 0:
+				return "波次 %s 的成员非法" % id
+			count += int(amount)
+			wave_food += stats.food * int(amount)
+		if count > int(routes[route_id]):
+			return "波次 %s 超过同路入口容量" % id
+		latest = when
+		ids[id] = true
+		max_wave_food = maxi(max_wave_food, wave_food)
+	if guard_food + max_wave_food > capacity:
+		return "驻军与最大波次超过开局人口"
+	return ""
+
+
 static func _numeric_array(value, expected_length: int) -> bool:
 	if not value is Array or value.size() != expected_length:
 		return false
@@ -93,6 +260,11 @@ static func _positive_number(value) -> bool:
 
 static func _nonnegative_integer(value) -> bool:
 	return (value is float or value is int) and is_finite(float(value)) and float(value) >= 0.0 and float(value) == floorf(float(value))
+
+
+static func _enemy_unit(key) -> UnitStats:
+	var stats: UnitStats = DataRegistry.units.get(key)
+	return stats if stats != null and stats.kind == "unit" and stats.faction == "orc" else null
 
 
 ## 校验友军建筑的预留地（V2-03）。返回错误列表，空 = 通过。

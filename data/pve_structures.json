@@ -1,0 +1,31 @@
+{
+  "buildings": {
+    "or_v2_forward_post": {
+      "key": "or_v2_forward_post",
+      "name_cn": "中路前哨",
+      "faction": "orc",
+      "hp": 950,
+      "armor": 2.0,
+      "armor_type": "fortified",
+      "gold": 0,
+      "lumber": 0,
+      "build_time": 0,
+      "size": [
+        3,
+        3
+      ],
+      "provides_food": 0,
+      "is_depot": false,
+      "is_main_hall": false,
+      "is_tower": false,
+      "trains": [],
+      "researches": [],
+      "upgrades_to": "",
+      "requires_tier": 1,
+      "provides_tier": 1,
+      "requires_buildings": [],
+      "sprite": "res://assets/sprites/buildings/or_barracks.png",
+      "sprite_scale": 0.19
+    }
+  }
+}

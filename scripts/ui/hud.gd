@@ -30,6 +30,10 @@ var main: Node                       # 关卡场景（main.gd）
 var level_label: Label
 var objective_label: Label
 var alert_label: Label
+var _wave_warning: VBoxContainer
+var _wave_title: Label
+var _wave_detail: Label
+var _next_wave_refresh_at := 0.0
 var resource_label: Label
 var resource_delta_label: Label
 var team_label: Label
@@ -124,10 +128,34 @@ func refresh() -> void:
 	team_label.text = "队友  " + (String(army.status_line()) if army != null and is_instance_valid(army) else "")
 	camp_label.text = "营地 已清 %d / %d（%s）" % [main.camps_cleared_by(ally), World.camps.size(), _camp_kinds_text(ally)]
 	time_label.text = UITheme.clock(GameClock.now)
+	if GameClock.now >= _next_wave_refresh_at:
+		_next_wave_refresh_at = GameClock.now + 0.2
+		_refresh_enemy_wave()
 	_refresh_hero(hero)
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
 		alert_label.text = ""
+
+
+func _refresh_enemy_wave() -> void:
+	var controller = main.enemy_wave_controller()
+	var forecast: Dictionary = controller.snapshot()["forecast"] if is_instance_valid(controller) else {}
+	minimap.set_enemy_forecast(forecast)
+	_wave_warning.visible = not forecast.is_empty()
+	if forecast.is_empty():
+		return
+	var source: String = forecast["source_name"]
+	match forecast["state"]:
+		"warned":
+			_wave_title.text = "%s · %d 秒后出击" % [source, ceili(forecast["seconds_left"])]
+		"waiting":
+			_wave_title.text = "%s · 出击延后" % source
+		_:
+			_wave_title.text = "兽族已出击 · %s" % source
+	var names: Array[String] = []
+	for item: Dictionary in forecast["units"]:
+		names.append("%s ×%d" % [item["name"], item["count"]])
+	_wave_detail.text = "、".join(names) + " → 友军主基地"
 
 
 ## 右上资源差值：金 / 木的正增加保留 1.5 秒，短时间多个同类奖励合并（V2-01）
@@ -298,6 +326,19 @@ func _build() -> void:
 	alert_label.custom_minimum_size = Vector2(640.0, 76.0)
 	alert_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	top_left.add_child(alert_label)
+	_wave_warning = VBoxContainer.new()
+	_wave_warning.name = "EnemyWaveWarning"
+	_wave_warning.position = Vector2(8.0, 148.0)
+	_wave_warning.custom_minimum_size.x = 304.0
+	_wave_warning.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wave_warning.add_theme_constant_override("separation", 4)
+	_wave_title = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_BAD)
+	_wave_detail = UITheme.label("", UITheme.FONT_SMALL)
+	_wave_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wave_warning.add_child(_wave_title)
+	_wave_warning.add_child(_wave_detail)
+	_wave_warning.hide()
+	root.add_child(_wave_warning)
 
 	# 右上：友军资源、军队、营地、时间
 	var top_right := VBoxContainer.new()

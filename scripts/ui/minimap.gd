@@ -12,6 +12,7 @@ const TEAM_COLORS := {0: Color(0.3, 0.6, 1.0), 1: Color(1.0, 0.3, 0.25), 2: Colo
 var camera: Camera2D = null
 var _signal_command: Node
 var _timer: float = 0.0
+var _enemy_forecast: Dictionary = {}
 
 
 func _init() -> void:
@@ -27,6 +28,11 @@ func setup(cam: Camera2D) -> void:
 
 func set_ally_signal_source(command: Node) -> void:
 	_signal_command = command
+
+
+func set_enemy_forecast(forecast: Dictionary) -> void:
+	_enemy_forecast = forecast
+	queue_redraw()
 
 
 ## 世界坐标 -> 小地图上的点
@@ -87,6 +93,8 @@ func _draw() -> void:
 		var box := Rect2(_to_map(rect.position), rect.size * scale)
 		var color: Color = TEAM_COLORS.get(b.player.team if b.player != null else 2, Color.GRAY)
 		draw_rect(box, color)
+		if b.stats.key == "or_v2_forward_post":
+			_draw_enemy_diamond(box.get_center(), 4.2, color.lightened(0.25))
 		if b.stats.is_main_hall:
 			draw_rect(box.grow(1.5), Color.WHITE, false, 1.0)
 	for u in World.units:
@@ -122,6 +130,7 @@ func _draw() -> void:
 				color = Color(0.6, 0.6, 0.6)
 		_draw_camp_marker(_to_map(camp.global_position), dot, color, tier, camp.is_captured)
 	_draw_ally_signal_marker()
+	_draw_enemy_forecast()
 	if camera != null and is_instance_valid(camera):
 		var half: Vector2 = camera.get_viewport().get_visible_rect().size * 0.5 / camera.zoom.x
 		var camera_box := Rect2(_to_map(camera.global_position - half), half * 2.0 * scale)
@@ -165,3 +174,19 @@ func _draw_ally_signal_marker() -> void:
 			p + Vector2(-4, -3), p + Vector2(4, -3), p + Vector2(3, 2),
 			p + Vector2(0, 5), p + Vector2(-3, 2),
 		]), Color("#68a9ff"))
+
+
+func _draw_enemy_forecast() -> void:
+	if _enemy_forecast.is_empty():
+		return
+	var points: PackedVector2Array = _enemy_forecast["route_points"]
+	var color := Color(1.0, 0.4, 0.24, 0.9)
+	for i in range(1, points.size()):
+		draw_dashed_line(_to_map(points[i - 1]), _to_map(points[i]), color, 1.4, 3.5)
+	_draw_enemy_diamond(_to_map(_enemy_forecast["source_pos"]), 5.0, color)
+	draw_arc(_to_map(_enemy_forecast["target_pos"]), 7.0, 0.0, TAU, 20, color, 1.4)
+
+
+func _draw_enemy_diamond(point: Vector2, radius: float, color: Color) -> void:
+	draw_polyline(PackedVector2Array([point + Vector2(0.0, -radius), point + Vector2(radius, 0.0),
+		point + Vector2(0.0, radius), point + Vector2(-radius, 0.0), point + Vector2(0.0, -radius)]), color, 1.2)

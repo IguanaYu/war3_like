@@ -49,6 +49,12 @@ func reload_all() -> void:
 		units[key] = UnitStats.from_dict(roster["units"][key])
 	for key in roster.get("buildings", {}):
 		buildings[key] = BuildingStats.from_dict(roster["buildings"][key])
+	var pve_doc := _read_json("pve_structures.json")
+	for key in _data_keys(pve_doc.get("buildings", {})):
+		if buildings.has(key):
+			load_errors.append("pve_structures.json 建筑重复: %s" % key)
+			continue
+		buildings[key] = BuildingStats.from_dict(pve_doc["buildings"][key])
 	var hero_doc := _read_json("heroes.json")
 	hero_rules = hero_doc.get("rules", {})
 	for key in hero_doc.get("heroes", {}):

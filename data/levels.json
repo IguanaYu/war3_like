@@ -59,8 +59,8 @@
   "_note": "sides.X.ai 是势力 AI 的参数覆盖（target_workers、gold_workers、tier2_minute、army_cap_t1、army_cap_t2、think_interval），sides.X.army 是军队大脑的参数覆盖（attack_size、attack_size_t2、retreat_ratio、defend_radius 等）。没写的用 data/constants.json 里的默认值",
   "tutorial": {
    "key": "tutorial", "order": 1, "name_cn": "初到边境", "tag": "教学", "map": "field",
-   "briefing": "你只控制英雄。右键移动，Q W E R 学和放技能。友军会自己采集、造兵、出击；Alt+左键 让它进攻某处，Alt+右键 让它回防。先清掉附近的营地给队友换好处，再一起推掉右上角的兽族主基地。",
-   "objective": "和友军一起推掉右上角的兽族主基地",
+   "briefing": "先清友军基地附近的豺狼人斥候营，选一项友军升级。兽族中路前哨定时出击，摧毁它可停止后续进攻。",
+   "objective": "守住友军主基地，摧毁东北的兽族主堡",
    "camp_layout": "explicit",
    "camps": [
     {"id": "tutorial_scouts", "key": "v2_gnoll_scouts", "pos": [816, 1552],
@@ -69,13 +69,59 @@
     {"id": "tutorial_ogres", "key": "v2_ogre_valley", "pos": [400, 592]}
    ],
    "ally_blueprint_slots": [[14, 44, 2, 2]],
+   "enemy_layout": {
+     "mode": "scripted_pve",
+     "main_id": "orc_main",
+     "structures": [
+       {"id": "orc_main", "key": "or_great_hall", "rect": [67, 9, 4, 4]},
+       {"id": "main_tower_w", "key": "or_watch_tower", "rect": [65, 14, 2, 2]},
+       {"id": "main_tower_e", "key": "or_watch_tower", "rect": [72, 13, 2, 2]},
+       {"id": "main_barracks", "key": "or_barracks", "rect": [71, 6, 3, 3]},
+       {"id": "main_burrow_n", "key": "or_orc_burrow", "rect": [74, 10, 2, 2]},
+       {"id": "main_burrow_s", "key": "or_orc_burrow", "rect": [74, 16, 2, 2]},
+       {"id": "mid_post", "key": "or_v2_forward_post", "rect": [47, 38, 3, 3]}
+     ],
+     "garrisons": [
+       {
+         "structure_id": "orc_main", "acquire_px": 144, "leash_px": 176,
+         "refill_seconds": 55, "refill_budget": 3,
+         "slots": [
+           {"key": "or_grunt", "pos": [2160, 464]},
+           {"key": "or_grunt", "pos": [2224, 464]},
+           {"key": "or_headhunter", "pos": [2160, 496]},
+           {"key": "or_headhunter", "pos": [2288, 496]}
+         ]
+       },
+       {
+         "structure_id": "mid_post", "acquire_px": 128, "leash_px": 144,
+         "refill_seconds": 60, "refill_budget": 2,
+         "slots": [
+           {"key": "or_grunt", "pos": [1552, 1168]},
+           {"key": "or_headhunter", "pos": [1584, 1168]}
+         ]
+       }
+     ],
+     "routes": [
+       {
+         "id": "mid_road", "source_id": "mid_post", "target": "ally_main",
+         "entry": [[1488,1232], [1488,1264], [1488,1296], [1456,1232], [1456,1296], [1488,1328]],
+         "waypoints": [[1424,1296], [1232,1264], [1008,1232], [912,1168]]
+       }
+     ],
+     "wave_rules": {
+       "active_limit": 1, "warn_seconds": 20, "launch_grace_seconds": 8,
+       "attack_limit_seconds": 85, "return_limit_seconds": 25,
+       "arrival_radius_px": 56, "stuck_retry_seconds": 8
+     },
+     "waves": [
+       {"id": "mid_03", "route_id": "mid_road", "launch_at": 180, "units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 1}]},
+       {"id": "mid_05", "route_id": "mid_road", "launch_at": 300, "units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 2}]},
+       {"id": "mid_07", "route_id": "mid_road", "launch_at": 420, "units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 2}, {"key": "or_shaman", "count": 1}]},
+       {"id": "mid_09", "route_id": "mid_road", "launch_at": 540, "units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 2}, {"key": "or_shaman", "count": 1}]}
+     ]
+   },
    "sides": {
-    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"first_attack_after": 300, "attack_wave_seconds": 180, "attack_wave_limit_seconds": 360}},
-    "enemy": {
-     "start_gold": 500, "start_lumber": 150, "income_mult": 0.8,
-     "ai": {"tier2_minute": 7.0, "army_cap_t1": 10},
-     "army": {"attack_size": 14, "attack_size_t2": 16, "retreat_ratio": 0.5}
-    }
+    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"first_attack_after": 300, "attack_wave_seconds": 180, "attack_wave_limit_seconds": 360}}
    },
    "reward": {"merit_win": 100, "merit_per_camp": 10},
    "unlocks": ["standard"]

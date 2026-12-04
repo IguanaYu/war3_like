@@ -1,0 +1,496 @@
+extends Node
+## 教学关兽族驻军与预定出击。防区补位和已离营的小队拥有独立的存活记录。
+
+signal wave_state_changed(wave_id: String, state: String, at_seconds: float)
+signal garrison_refilled(source_id: String, unit_key: String, at_seconds: float)
+
+const MAIN_RETREAT_POINT := Vector2(2080.0, 432.0)
+const MIN_PROGRESS := 24.0
+
+var _player: PlayerState
+var _structures: Dictionary
+var _ally_hall: Node
+var _main_id: String
+var _rules: Dictionary
+var _garrisons: Dictionary = {}
+var _routes: Dictionary = {}
+var _waves: Array[Dictionary] = []
+var _lost_sources: Dictionary = {}
+var _peak_active := 0
+var _closed := false
+
+
+func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Node, cfg: Dictionary) -> void:
+	_player = player
+	_structures = structures_by_id.duplicate()
+	_ally_hall = ally_hall
+	_main_id = cfg["main_id"]
+	_rules = cfg["wave_rules"].duplicate()
+	for source_cfg: Dictionary in cfg["garrisons"]:
+		var source_id: String = source_cfg["structure_id"]
+		var source := source_cfg.duplicate(true)
+		source["refilled"] = 0
+		source["next_at"] = 0.0
+		for slot: Dictionary in source["slots"]:
+			slot["unit"] = _spawn_guard(slot["key"], _point(slot["pos"]), source)
+			slot["ready_at"] = INF
+		_garrisons[source_id] = source
+	for route: Dictionary in cfg["routes"]:
+		_routes[route["id"]] = route.duplicate(true)
+	for data: Dictionary in cfg["waves"]:
+		var wave := data.duplicate(true)
+		wave["state"] = "scheduled"
+		wave["warn_at"] = float(data["launch_at"]) - float(_rules["warn_seconds"])
+		wave["departed_at"] = -1.0
+		wave["departed_count"] = 0
+		wave["retry_reason"] = ""
+		wave["last_phase_at"] = 0.0
+		wave["retry_at"] = 0.0
+		wave["members"] = []
+		_waves.append(wave)
+
+
+func _ready() -> void:
+	World.building_died.connect(_on_building_died)
+	World.unit_died.connect(_on_unit_died)
+
+
+func _physics_process(_delta: float) -> void:
+	_step(GameClock.now)
+
+
+func _step(now: float) -> void:
+	if _closed or not _alive(_ally_hall) or not _alive(_structures.get(_main_id)):
+		shutdown()
+		return
+	for wave in _waves:
+		if wave["state"] in ["active", "retreating"]:
+			_advance_wave(wave, now)
+	for wave in _waves:
+		if wave["state"] not in ["scheduled", "warned", "waiting"]:
+			continue
+		var route: Dictionary = _routes[wave["route_id"]]
+		var source_id: String = route["source_id"]
+		if not _alive(_structures.get(source_id)):
+			_cancel_source(source_id, now)
+			continue
+		if wave["state"] == "scheduled" and now >= float(wave["warn_at"]):
+			_set_wave_state(wave, "warned", now)
+			_publish_wave(wave, "wave_warning", "敌军即将从%s出击" % _structures[source_id].stats.name_cn,
+				"%d 秒后进攻友军主基地 · %s" % [ceili(float(wave["launch_at"]) - now), _formation_text(wave)])
+			Audio.play("alert")
+		if now < float(wave["launch_at"]):
+			continue
+		var deadline: float = float(wave["launch_at"]) + float(_rules["launch_grace_seconds"])
+		if now < deadline and now < float(wave["retry_at"]):
+			continue
+		var reason := _launch(wave, route, now) if now <= deadline + 1.0 / 60.0 + 0.0001 else String(wave["retry_reason"])
+		if reason.is_empty() and wave["state"] == "active":
+			continue
+		if reason.is_empty():
+			reason = "已超过出击宽限"
+		wave["retry_reason"] = reason
+		if now >= deadline:
+			_set_wave_state(wave, "canceled", now)
+			_publish_wave(wave, "wave_canceled", "敌军本次出击取消", reason)
+		else:
+			wave["retry_at"] = now + 1.0
+			if wave["state"] != "waiting":
+				_set_wave_state(wave, "waiting", now)
+				_publish_wave(wave, "wave_waiting", "敌军出击延后", reason)
+	_refill_garrisons(now)
+
+
+func shutdown() -> void:
+	_closed = true
+	set_physics_process(false)
+
+
+func _set_wave_state(wave: Dictionary, state: String, now: float) -> void:
+	wave["state"] = state
+	wave["last_phase_at"] = now
+	wave_state_changed.emit(wave["id"], state, now)
+
+
+func _launch(wave: Dictionary, route: Dictionary, now: float) -> String:
+	if _active_count() >= int(_rules["active_limit"]):
+		return "上一波敌军仍在战场"
+	var food := 0
+	var keys: Array[String] = []
+	for group: Dictionary in wave["units"]:
+		var key: String = group["key"]
+		food += DataRegistry.get_unit(key).food * int(group["count"])
+		for unused in int(group["count"]):
+			keys.append(key)
+	if _player.food_used + food > _player.food_cap:
+		return "敌军人口不足"
+	var spots: Array[Vector2] = []
+	var radii: Array[float] = []
+	var first := _point(route["waypoints"][0])
+	for index in keys.size():
+		var radius: float = DataRegistry.get_unit(keys[index]).radius
+		var spot := _find_spawn(_point(route["entry"][index]), 64.0, first, radius, spots, radii)
+		if not spot.is_finite():
+			return "出击路口被封锁"
+		spots.append(spot)
+		radii.append(radius)
+	var members: Array = []
+	for index in keys.size():
+		var unit = World.spawn_unit(keys[index], _player, spots[index])
+		members.append({"unit": unit, "entry": spots[index], "waypoint": 0, "probe_at": now, "probe_pos": unit.global_position,
+			"return_at": -1.0, "return_goal": Vector2.INF, "fallback": false})
+		if not unit.global_position.is_equal_approx(spots[index]):
+			for member: Dictionary in members:
+				_disband(member["unit"])
+			return "出击路口临时被占"
+		unit.issue_attack_move(first)
+	wave["members"] = members
+	wave["departed_at"] = now
+	wave["departed_count"] = members.size()
+	wave["retry_reason"] = ""
+	_set_wave_state(wave, "active", now)
+	_peak_active = maxi(_peak_active, _active_count())
+	_publish_wave(wave, "wave_started", "%s敌军已出击" % _structures[route["source_id"]].stats.name_cn,
+		_formation_text(wave))
+	return ""
+
+
+func _advance_wave(wave: Dictionary, now: float) -> void:
+	var route: Dictionary = _routes[wave["route_id"]]
+	var waypoints: Array = route["waypoints"]
+	var attack_goal: Vector2 = _ally_hall.approach_point(_point(waypoints.back()), 22.0)
+	if wave["state"] == "active" and now >= float(wave["departed_at"]) + float(_rules["attack_limit_seconds"]):
+		_set_wave_state(wave, "retreating", now)
+	var members: Array = wave["members"]
+	for index in range(members.size() - 1, -1, -1):
+		var member: Dictionary = members[index]
+		var unit = member["unit"]
+		if not _alive(unit):
+			members.remove_at(index)
+			continue
+		if wave["state"] == "retreating" or float(member["return_at"]) >= 0.0:
+			if _advance_retreat(member, route, now):
+				members.remove_at(index)
+			continue
+		if unit.is_attacking():
+			member["probe_at"] = now
+			member["probe_pos"] = unit.global_position
+			continue
+		var step: int = int(member["waypoint"])
+		var goal := _point(waypoints[step]) if step < waypoints.size() else attack_goal
+		if step < waypoints.size() and unit.global_position.distance_to(goal) <= float(_rules["arrival_radius_px"]):
+			step += 1
+			member["waypoint"] = step
+			goal = _point(waypoints[step]) if step < waypoints.size() else attack_goal
+			unit.issue_attack_move(goal)
+			member["probe_at"] = now
+			member["probe_pos"] = unit.global_position
+		if step >= waypoints.size() and unit.global_position.distance_to(_ally_hall.hit_point(unit.global_position)) <= unit.stats.attack_range_px:
+			unit.issue_attack(_ally_hall)
+			continue
+		var probe_pos: Vector2 = member["probe_pos"]
+		if unit.global_position.distance_to(probe_pos) >= MIN_PROGRESS:
+			member["probe_at"] = now
+			member["probe_pos"] = unit.global_position
+			member["fallback"] = false
+		elif now - float(member["probe_at"]) >= float(_rules["stuck_retry_seconds"]):
+			if bool(member["fallback"]):
+				_begin_retreat(member, _retreat_goal(route, member["entry"]), now)
+				continue
+			var alternative := _reachable_near(goal, unit.global_position, 64.0)
+			if not alternative.is_finite() and strict_path(unit.global_position, attack_goal):
+				member["waypoint"] = waypoints.size()
+				alternative = attack_goal
+			if not alternative.is_finite():
+				_begin_retreat(member, _retreat_goal(route, member["entry"]), now)
+				continue
+			member["fallback"] = true
+			member["probe_at"] = now
+			unit.issue_attack_move(alternative)
+		elif unit.is_idle() and not bool(member["fallback"]):
+			unit.issue_attack_move(goal)
+	if members.is_empty():
+		_set_wave_state(wave, "resolved", now)
+
+
+func _advance_retreat(member: Dictionary, route: Dictionary, now: float) -> bool:
+	var goal := _retreat_goal(route, member["entry"])
+	if float(member["return_at"]) < 0.0:
+		_begin_retreat(member, goal, now)
+	elif member["return_goal"] != goal:
+		member["return_goal"] = goal
+		member["unit"].issue_move(goal)
+	var unit = member["unit"]
+	if unit.global_position.distance_to(goal) <= float(_rules["arrival_radius_px"]) \
+			or now - float(member["return_at"]) >= float(_rules["return_limit_seconds"]):
+		_disband(unit)
+		return true
+	if unit.is_idle():
+		unit.issue_move(goal)
+	return false
+
+
+func _begin_retreat(member: Dictionary, goal: Vector2, now: float) -> void:
+	member["return_at"] = now
+	member["return_goal"] = goal
+	member["unit"].issue_move(goal)
+
+
+func _retreat_goal(route: Dictionary, entry: Vector2) -> Vector2:
+	return entry if _alive(_structures.get(route["source_id"])) else MAIN_RETREAT_POINT
+
+
+func _disband(unit: Node) -> void:
+	unit.dead = true
+	unit.set_physics_process(false)
+	World.unregister_unit(unit)
+	unit.queue_free()
+
+
+func _spawn_guard(key: String, pos: Vector2, source: Dictionary) -> Node:
+	var unit = World.spawn_unit(key, _player, pos)
+	unit.acquire_range = float(source["acquire_px"])
+	unit.guard_leash = float(source["leash_px"])
+	unit.guard_pos = unit.global_position
+	return unit
+
+
+func _on_unit_died(unit: Node, _killer) -> void:
+	if unit.player != _player or _closed:
+		return
+	for source: Dictionary in _garrisons.values():
+		for slot: Dictionary in source["slots"]:
+			if slot["unit"] == unit:
+				slot["unit"] = null
+				slot["ready_at"] = GameClock.now + float(source["refill_seconds"])
+				return
+
+
+func _refill_garrisons(now: float) -> void:
+	for source_id: String in _garrisons:
+		var source: Dictionary = _garrisons[source_id]
+		if not _alive(_structures.get(source_id)) or now < float(source["next_at"]) \
+				or int(source["refilled"]) >= int(source["refill_budget"]):
+			continue
+		for slot: Dictionary in source["slots"]:
+			if now < float(slot["ready_at"]):
+				continue
+			var stats: UnitStats = DataRegistry.get_unit(slot["key"])
+			source["next_at"] = now + 1.0
+			if _player.food_used + stats.food > _player.food_cap:
+				continue
+			var origin := _point(slot["pos"])
+			var target := PathGrid.cell_center(PathGrid.nearest_free_cell(PathGrid.to_cell(origin), 2))
+			var spot := _find_spawn(origin, 48.0, target, stats.radius, [], [])
+			if not spot.is_finite():
+				continue
+			slot["unit"] = _spawn_guard(slot["key"], spot, source)
+			slot["ready_at"] = INF
+			source["refilled"] = int(source["refilled"]) + 1
+			source["next_at"] = now + float(source["refill_seconds"])
+			garrison_refilled.emit(source_id, slot["key"], now)
+			break
+
+
+func _on_building_died(building: Node, _killer) -> void:
+	if building == _ally_hall or building == _structures.get(_main_id):
+		shutdown()
+		return
+	for source_id: String in _structures:
+		if building != _structures[source_id]:
+			continue
+		_cancel_source(source_id, GameClock.now)
+		if _garrisons.has(source_id):
+			var main_source: Dictionary = _garrisons.get(_main_id, {})
+			for slot: Dictionary in _garrisons[source_id]["slots"]:
+				var unit = slot["unit"]
+				if _alive(unit):
+					unit.acquire_range = float(main_source.get("acquire_px", unit.acquire_range))
+					unit.guard_leash = float(main_source.get("leash_px", unit.guard_leash))
+					unit.issue_move(MAIN_RETREAT_POINT)
+		return
+
+
+func _cancel_source(source_id: String, now: float) -> void:
+	if _lost_sources.has(source_id):
+		return
+	_lost_sources[source_id] = now
+	var canceled := 0
+	var in_field := false
+	for wave in _waves:
+		if _routes[wave["route_id"]]["source_id"] != source_id:
+			continue
+		if wave["state"] in ["active", "retreating"]:
+			in_field = true
+		elif wave["state"] in ["scheduled", "warned", "waiting"]:
+			wave["retry_reason"] = "前哨已摧毁"
+			_set_wave_state(wave, "canceled", now)
+			canceled += 1
+	if canceled > 0 or _garrisons.has(source_id):
+		var building = _structures.get(source_id)
+		if is_instance_valid(building):
+			var detail := "取消 %d 波后续出击" % canceled
+			if in_field:
+				detail += "。已出发的部队仍在战场"
+			_publish("wave_canceled", "%s已摧毁" % building.stats.name_cn, "enemy_site:" + source_id,
+				building.center(), detail)
+
+
+func _find_spawn(origin: Vector2, distance: float, goal: Vector2, radius: float,
+		reserved: Array[Vector2], reserved_radii: Array[float]) -> Vector2:
+	for candidate in _nearby_cells(origin, distance):
+		if not strict_path(candidate, goal):
+			continue
+		var blocked := false
+		for index in reserved.size():
+			if reserved[index].distance_to(candidate) < radius + reserved_radii[index] + 1.0:
+				blocked = true
+				break
+		if blocked:
+			continue
+		for unit in UnitGrid.query(candidate, radius * 3.0 + 4.0):
+			if _alive(unit) and unit.global_position.distance_to(candidate) < radius + unit.stats.radius + 1.0:
+				blocked = true
+				break
+		if not blocked:
+			return candidate
+	return Vector2.INF
+
+
+func _reachable_near(goal: Vector2, from: Vector2, distance: float) -> Vector2:
+	for candidate in _nearby_cells(goal, distance):
+		if strict_path(from, candidate):
+			return candidate
+	return Vector2.INF
+
+
+func _nearby_cells(origin: Vector2, max_dist: float) -> Array[Vector2]:
+	var center := PathGrid.to_cell(origin)
+	var radius := ceili(max_dist / float(PathGrid.CELL))
+	var points: Array[Vector2] = []
+	for x in range(center.x - radius, center.x + radius + 1):
+		for y in range(center.y - radius, center.y + radius + 1):
+			var cell := Vector2i(x, y)
+			var point := PathGrid.cell_center(cell)
+			if not PathGrid.is_solid(cell) and point.distance_to(origin) <= max_dist:
+				points.append(point)
+	points.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		var d := a.distance_squared_to(origin)
+		var other := b.distance_squared_to(origin)
+		return d < other if not is_equal_approx(d, other) else (a.y < b.y if a.x == b.x else a.x < b.x))
+	return points
+
+
+static func strict_path(from: Vector2, to: Vector2) -> bool:
+	if not from.is_finite() or not to.is_finite() or PathGrid.is_solid_at(from) or PathGrid.is_solid_at(to):
+		return false
+	var path: PackedVector2Array = PathGrid.find_path(from, to, false)
+	return not path.is_empty() and PathGrid.to_cell(path[-1]) == PathGrid.to_cell(to)
+
+
+func _active_count() -> int:
+	var active := 0
+	for wave in _waves:
+		if wave["state"] in ["active", "retreating"]:
+			active += 1
+	return active
+
+
+func _formation_text(wave: Dictionary) -> String:
+	var text: Array[String] = []
+	for group: Dictionary in wave["units"]:
+		text.append("%s ×%d" % [DataRegistry.get_unit(group["key"]).name_cn, group["count"]])
+	return "、".join(text)
+
+
+func _publish_wave(wave: Dictionary, kind: String, title: String, detail: String) -> void:
+	var source = _structures.get(_routes[wave["route_id"]]["source_id"])
+	if is_instance_valid(source):
+		_publish(kind, title, "enemy_wave:" + String(wave["id"]), source.center(), detail)
+
+
+func _publish(kind: String, title: String, id: String, pos: Vector2, detail: String) -> void:
+	EventBus.battle_feedback.emit({"kind": kind, "title": title, "source_id": id, "world_pos": pos,
+		"priority": 2, "focus_map": true, "lines": [{"audience": "enemy", "label": "敌军动向", "text": detail}]})
+
+
+func snapshot() -> Dictionary:
+	var waves := {}
+	var launched := 0
+	var canceled := 0
+	var forecast := {}
+	for wave in _waves:
+		waves[wave["id"]] = {"state": wave["state"], "warn_at": wave["warn_at"], "launch_at": wave["launch_at"],
+			"departed_at": wave["departed_at"], "departed_count": wave["departed_count"], "retry_reason": wave["retry_reason"],
+			"last_phase_at": wave["last_phase_at"], "source_id": _routes[wave["route_id"]]["source_id"],
+			"planned_count": _planned_count(wave)}
+		launched += 1 if float(wave["departed_at"]) >= 0.0 else 0
+		canceled += 1 if wave["state"] == "canceled" else 0
+		if not _closed and forecast.is_empty() and (wave["state"] in ["warned", "waiting"] \
+				or (wave["state"] == "active" and GameClock.now - float(wave["departed_at"]) < 6.0)):
+			forecast = _forecast(wave)
+	var refills := {}
+	for id: String in _garrisons:
+		refills[id] = _garrisons[id]["refilled"]
+	var alive := PackedStringArray()
+	for id: String in _structures:
+		if _alive(_structures[id]):
+			alive.append(id)
+	return {"scheduled_count": _waves.size(), "launched_count": launched, "canceled_count": canceled,
+		"max_active_count": _peak_active, "guard_refills": refills, "waves": waves,
+		"forecast": forecast, "alive_source_ids": alive, "lost_sources": _lost_sources.duplicate()}
+
+
+func _planned_count(wave: Dictionary) -> int:
+	var count := 0
+	for group: Dictionary in wave["units"]:
+		count += int(group["count"])
+	return count
+
+
+func _forecast(wave: Dictionary) -> Dictionary:
+	var route: Dictionary = _routes[wave["route_id"]]
+	var source = _structures.get(route["source_id"])
+	if not _alive(_ally_hall) or not is_instance_valid(source):
+		return {}
+	var points := PackedVector2Array([source.center(), _point(route["entry"][0])])
+	var destinations: Array[Vector2] = []
+	for waypoint in route["waypoints"]:
+		destinations.append(_point(waypoint))
+	destinations.append(_ally_hall.approach_point(destinations[-1], 22.0))
+	for destination in destinations:
+		var path := PathGrid.find_path(points[-1], destination)
+		if path.is_empty():
+			points.append(destination)
+		else:
+			points.append_array(path)
+	var units: Array = []
+	for item: Dictionary in wave["units"]:
+		units.append({"key": item["key"], "name": DataRegistry.get_unit(item["key"]).name_cn, "count": item["count"]})
+	return {"wave_id": wave["id"], "source_id": route["source_id"], "source_name": source.stats.name_cn,
+		"source_pos": source.center(), "target_pos": _ally_hall.center(), "route_points": points,
+		"state": wave["state"], "seconds_left": maxf(0.0, float(wave["launch_at"]) - GameClock.now), "units": units}
+
+
+func get_source_details(target: Node) -> Dictionary:
+	for route: Dictionary in _routes.values():
+		var source_id: String = route["source_id"]
+		if target != _structures.get(source_id):
+			continue
+		var remaining := 0
+		var next_at := INF
+		for wave in _waves:
+			if _routes[wave["route_id"]]["source_id"] == source_id and wave["state"] in ["scheduled", "warned", "waiting"]:
+				remaining += 1
+				next_at = minf(next_at, float(wave["launch_at"]))
+		return {"remaining": remaining, "seconds_left": maxf(0.0, next_at - GameClock.now)}
+	return {}
+
+
+static func _alive(node) -> bool:
+	return is_instance_valid(node) and not node.dead
+
+
+static func _point(raw: Array) -> Vector2:
+	return Vector2(float(raw[0]), float(raw[1]))
+

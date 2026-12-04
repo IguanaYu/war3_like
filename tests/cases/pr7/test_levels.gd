@@ -68,18 +68,16 @@ func test_standard_level_is_the_old_dev_map() -> void:
 func test_level_overrides_apply_to_both_ais() -> void:
 	var bases: Dictionary = LevelBuilder.build_level("tutorial")
 	await frames(2)
-	var enemy_ai = bases["enemy"]["ai"]
-	var enemy_brain: ArmyBrainScript = bases["enemy"]["army"]
-	near(enemy_ai.tier2_minute, 7.0, 0.001, "教学关：敌方 7 分钟才开始升二本")
-	eq(enemy_ai.army_cap, 10, "教学关：敌方一本兵力上限 10")
-	eq(enemy_brain.attack_size, 14, "教学关：敌方要 14 个兵才进攻")
-	near(enemy_brain.retreat_ratio, 0.5, 0.001, "教学关：敌方打到一半就撤")
-	near(bases["enemy"]["player"].income_mult, 0.8, 0.001, "教学关：敌方收入八成")
+	eq(bases["enemy"]["ai"], null, "教学关：敌军使用关卡驻军而非经济 AI")
+	eq(bases["enemy"]["army"], null, "教学关：敌军使用波次导演")
+	var waves: Dictionary = bases["enemy"]["wave_controller"].snapshot()
+	eq(waves["scheduled_count"], 4, "教学关预设四波")
+	eq(waves["waves"]["mid_03"]["launch_at"], 180.0, "教学关首波三分钟")
 	World.reset()
 	bases = LevelBuilder.build_level("boss")
 	await frames(2)
-	enemy_ai = bases["enemy"]["ai"]
-	enemy_brain = bases["enemy"]["army"]
+	var enemy_ai = bases["enemy"]["ai"]
+	var enemy_brain: ArmyBrainScript = bases["enemy"]["army"]
 	eq(bases["enemy"]["player"].gold, 800, "Boss 关：敌方开局 800 金")
 	near(bases["enemy"]["player"].income_mult, 1.35, 0.001, "Boss 关：敌方收入 1.35 倍")
 	near(bases["ally"]["player"].income_mult, 1.1, 0.001, "Boss 关：友方收入 1.1 倍")
@@ -104,7 +102,24 @@ func test_camps_are_off_the_routes_in_every_level() -> void:
 		var level: Dictionary = bases["level"]
 		var layout: String = String(level.get("camp_layout", "legacy_mirror"))
 		var routes: Array = []
-		if layout == "explicit":
+		if level.has("enemy_layout"):
+			for route_cfg: Dictionary in level["enemy_layout"]["routes"]:
+				var steps := PackedVector2Array()
+				for raw in route_cfg["waypoints"]:
+					steps.append(Vector2(raw[0], raw[1]))
+				steps.append(bases["ally"]["hall"].approach_point(steps[-1], 22.0))
+				for start in route_cfg["entry"]:
+					var origin := Vector2(start[0], start[1])
+					var route := PathGrid.find_path(origin, steps[0])
+					ok(not route.is_empty(), "教学关：出兵入口能到首个路点")
+					route.insert(0, origin)
+					routes.append(route)
+				for i in range(1, steps.size()):
+					var route := PathGrid.find_path(steps[i - 1], steps[i])
+					ok(not route.is_empty(), "教学关：波次路点之间有路")
+					route.insert(0, steps[i - 1])
+					routes.append(route)
+		elif layout == "explicit":
 			# 3 条真实路线：双方大厅外侧→集结点、友方集结点→敌方大厅外侧（V2-05）
 			var ally_rally := _normalize_rally(bases["ally"]["army"].rally_point)
 			var enemy_rally := _normalize_rally(bases["enemy"]["army"].rally_point)

@@ -223,6 +223,12 @@ func side(side_name: String) -> Dictionary:
 	return _bases[side_name]
 
 
+func enemy_wave_controller() -> Node:
+	var enemy: Dictionary = _bases.get("enemy", {})
+	var controller = enemy.get("wave_controller")
+	return controller if is_instance_valid(controller) else null
+
+
 ## 某一方清掉了几个营地
 func camps_cleared_by(team: PlayerState) -> int:
 	var n := 0
@@ -251,6 +257,9 @@ func _hall_gone(side_name: String) -> bool:
 
 func _end(result: String) -> void:
 	ended = true
+	var waves := enemy_wave_controller()
+	if waves != null:
+		waves.shutdown()
 	if sustain != null and is_instance_valid(sustain):
 		sustain.finish_match()
 	if is_instance_valid(blueprints):

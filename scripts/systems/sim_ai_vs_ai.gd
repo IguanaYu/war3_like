@@ -46,6 +46,8 @@ var level_key: String = LevelBuilder.DEFAULT_LEVEL
 var sim_seed: int = 20261128
 
 var _bases: Dictionary = {}
+var _enemy_waves: Node
+var _scripted_contacts := 0
 var _tier2_time: Dictionary = {}       # player_id -> 升到二本的游戏时间
 var _delivered: Dictionary = {}        # player_id -> {"gold": 累计, "lumber": 累计}
 var _food_violation: Dictionary = {}   # side -> 第一次超出人口上限的描述
@@ -74,11 +76,17 @@ func _ready() -> void:
 		print("SIM RESULT: FAIL (%s)" % _bases["error"])
 		get_tree().quit(1)
 		return
+	_enemy_waves = _bases["enemy"].get("wave_controller")
+	if is_instance_valid(_enemy_waves):
+		_enemy_waves.wave_state_changed.connect(_on_wave_state)
+		World.unit_damaged.connect(_on_scripted_contact)
 	for side in SIDES:
 		var ai = _bases[side]["ai"]
 		var brain = _bases[side]["army"]
-		ai.report.connect(_on_report)
-		brain.report.connect(_on_report)
+		if is_instance_valid(ai):
+			ai.report.connect(_on_report)
+		if is_instance_valid(brain):
+			brain.report.connect(_on_report)
 		_delivered[_bases[side]["player"].id] = {"gold": 0, "lumber": 0}
 		_t2_trained[side] = 0
 		_max_workers[side] = 0
@@ -121,7 +129,8 @@ func _run() -> void:
 		await get_tree().physics_frame
 		for side in SIDES:
 			var p: PlayerState = _bases[side]["player"]
-			if not _first_attack.has(side) and _bases[side]["army"].attack_count > 0:
+			var brain = _bases[side]["army"]
+			if not _first_attack.has(side) and is_instance_valid(brain) and brain.attack_count > 0:
 				_first_attack[side] = GameClock.now
 			# 全程盯着人口：已用人口任何时候都不能超过上限（多栋建筑同时排队时容易漏算）
 			if p.food_used > p.food_cap and not _food_violation.has(side):
@@ -161,6 +170,9 @@ func _finish() -> void:
 			print("  战况: %s 的人口建筑被拆过，人口短时超过上限是正常的（%s）" % [who, _food_violation[side]])
 		else:
 			_check(not _food_violation.has(side), "%s全程没有超出人口上限（%s）" % [who, _food_violation.get(side, "")])
+		if side == "enemy" and is_instance_valid(_enemy_waves):
+			_check_scripted_wave_simulation()
+			continue
 		# ---- 运营类：主基地还在才检查 ----
 		if fallen >= 0.0:
 			print("  战况: %s的主基地在 %s 被拆，运营类检查跳过" % [who, GameClock.format(fallen)])
@@ -180,19 +192,21 @@ func _finish() -> void:
 		_check(orphan < ORPHAN_SECONDS, "%s没有建到一半超过 %d 秒没人管的工地（最长没人管 %.0f 秒）" % [who, ORPHAN_SECONDS, orphan])
 		_check(is_instance_valid(hall) and not hall.dead, "%s主基地还在" % who)
 	# ---- 全局 ----
-	var attacks: int = _bases["ally"]["army"].attack_count + _bases["enemy"]["army"].attack_count
-	_check(attacks >= 1, "发动过进攻（友方 %d 次、敌方 %d 次）" % [_bases["ally"]["army"].attack_count, _bases["enemy"]["army"].attack_count])
+	var ally_attacks: int = _bases["ally"]["army"].attack_count
+	var enemy_attacks: int = int(_enemy_waves.snapshot()["launched_count"]) if is_instance_valid(_enemy_waves) else _bases["enemy"]["army"].attack_count
+	_check(ally_attacks + enemy_attacks >= 1, "发动过进攻（友方 %d 次、敌方 %d 次）" % [ally_attacks, enemy_attacks])
 	var t2_builders: Array[String] = []
 	for side in SIDES:
 		if _t2_buildings.has(side):
 			t2_builders.append(SIDE_NAMES[side])
 	_check(not t2_builders.is_empty(), "至少一方建成了二本建筑（实际：%s）" % ("、".join(t2_builders) if not t2_builders.is_empty() else "没有"))
 	var biggest := _biggest_fight()
-	_check(_death_times.size() >= FIGHT_MIN_DEATHS, "确实发生了战斗：死亡单位 %d 个（不少于 %d）" % [_death_times.size(), FIGHT_MIN_DEATHS])
-	var engaged := _largest_balanced_exchange()
-	_check(biggest >= FIGHT_MIN_DEATHS or engaged >= FIGHT_MIN_COMBATANTS_PER_SIDE,
-		"至少一场大交战：同一 %d 秒窗口最多 %d 人死亡，或双方各至少 %d 名战斗单位实际交火（实测较少一方 %d 名）" %
-		[FIGHT_WINDOW, biggest, FIGHT_MIN_COMBATANTS_PER_SIDE, engaged])
+	if not is_instance_valid(_enemy_waves):
+		_check(_death_times.size() >= FIGHT_MIN_DEATHS, "确实发生了战斗：死亡单位 %d 个（不少于 %d）" % [_death_times.size(), FIGHT_MIN_DEATHS])
+		var engaged := _largest_balanced_exchange()
+		_check(biggest >= FIGHT_MIN_DEATHS or engaged >= FIGHT_MIN_COMBATANTS_PER_SIDE,
+			"至少一场大交战：同一 %d 秒窗口最多 %d 人死亡，或双方各至少 %d 名战斗单位实际交火（实测较少一方 %d 名）" %
+			[FIGHT_WINDOW, biggest, FIGHT_MIN_COMBATANTS_PER_SIDE, engaged])
 	_check(_stuck_violations.is_empty(), "没有战斗单位连续 %d 秒卡在赶路状态（实际 %d 个）" % [STUCK_SECONDS, _stuck_violations.size()])
 	for violation in _stuck_violations:
 		print("    %s" % violation)
@@ -207,11 +221,13 @@ func _finish() -> void:
 			if is_instance_valid(g) and not g.dead and g.global_position.distance_to(camp.global_position) > leash:
 				strayed += 1
 	_check(strayed == 0, "野怪都守在营地 %d 像素以内（跑远 %d 个）" % [CAMP_LEASH, strayed])
+	if is_instance_valid(_enemy_waves):
+		_check(captured == 0, "没有误清教学关营地")
 	print("  营地：%d 个，被清掉 %d 个" % [World.camps.size(), captured])
 	var real_seconds := (Time.get_ticks_msec() - _start_ms) / 1000.0
 	print("== 模拟结束：%s 分钟游戏时间，实际用时 %.1f 秒 ==" % [minutes, real_seconds])
 	print("  交战统计：友方进攻 %d 次、敌方进攻 %d 次；共死亡 %d 个单位；最大一场交战 %d 个单位死亡" % [
-		_bases["ally"]["army"].attack_count, _bases["enemy"]["army"].attack_count, _death_times.size(), biggest])
+		ally_attacks, enemy_attacks, _death_times.size(), biggest])
 	print("  首次进攻：友方 %s、敌方 %s" % [_first_attack_label("ally"), _first_attack_label("enemy")])
 	for failure in _failures:
 		print("  失败: %s" % failure)
@@ -222,6 +238,47 @@ func _finish() -> void:
 
 func _first_attack_label(side: String) -> String:
 	return GameClock.format(_first_attack[side]) if _first_attack.has(side) else "未出击"
+
+
+func _check_scripted_wave_simulation() -> void:
+	var state: Dictionary = _enemy_waves.snapshot()
+	var layout: Dictionary = _bases["level"]["enemy_layout"]
+	var grace := float(layout["wave_rules"]["launch_grace_seconds"])
+	_check(_max_workers["enemy"] == 0, "教学敌军没有工人")
+	_check(int(state["max_active_count"]) <= int(layout["wave_rules"]["active_limit"]), "活跃敌方波次没有超出上限")
+	for group: Dictionary in layout["garrisons"]:
+		var id: String = group["structure_id"]
+		_check(int(state["guard_refills"].get(id, 0)) <= int(group["refill_budget"]), "%s 补兵没有超过预算" % id)
+	for wave_cfg: Dictionary in layout["waves"]:
+		var id: String = wave_cfg["id"]
+		var wave: Dictionary = state["waves"][id]
+		var launch := float(wave["launch_at"])
+		var departed := float(wave["departed_at"])
+		var source_lost := float(state["lost_sources"].get(wave["source_id"], INF))
+		if departed >= 0.0:
+			_check(departed >= launch and departed <= launch + grace + 0.02, "%s 在规定时间派出" % id)
+			_check(wave["departed_count"] == wave["planned_count"], "%s 完整编成出击" % id)
+			_check(departed < source_lost, "%s 出发时前哨仍存活" % id)
+		elif source_lost <= launch:
+			_check(wave["state"] == "canceled", "%s 因前哨已拆而取消" % id)
+		elif GameClock.now >= launch + grace and launch <= 300.0 and _hall_fallen.is_empty() \
+				and source_lost > launch + grace and not _houses_lost.has("enemy"):
+			_check(false, "%s 逾期未出击（%s）" % [id, wave["retry_reason"]])
+	if int(state["launched_count"]) > 0:
+		_check(_scripted_contacts > 0, "脚本波次实战发生了友敌伤害（%d）" % _scripted_contacts)
+
+
+func _on_wave_state(id: String, state: String, when: float) -> void:
+	print("[SIM %s] 波次 %s %s" % [GameClock.format(when), id, state])
+	if state == "active" and not _first_attack.has("enemy"):
+		_first_attack["enemy"] = when
+
+
+func _on_scripted_contact(unit: Node, amount: float, source) -> void:
+	if amount > 0.0 and is_instance_valid(source) and unit.player != null and source.player != null \
+			and unit.player.team != World.TEAM_NEUTRAL and source.player.team != World.TEAM_NEUTRAL \
+			and unit.player.team != source.player.team:
+		_scripted_contacts += 1
 
 
 func _check(condition: bool, message: String) -> void:
@@ -350,6 +407,11 @@ func _check_stuck() -> void:
 
 func _print_status() -> void:
 	for side in SIDES:
+		if side == "enemy" and is_instance_valid(_enemy_waves):
+			var status: Dictionary = _enemy_waves.snapshot()
+			print("[SIM %s] 敌军波次：已出击 %d，取消 %d" % [GameClock.format(GameClock.now),
+				status["launched_count"], status["canceled_count"]])
+			continue
 		var ai = _bases[side]["ai"]
 		var brain = _bases[side]["army"]
 		print("[SIM %s] %s   %s" % [GameClock.format(GameClock.now), ai.status_line(), brain.status_line()])

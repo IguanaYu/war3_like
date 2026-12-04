@@ -152,6 +152,14 @@ func _describe_building(target) -> String:
 		lines.append("生产队列：%d 个" % target.queue.size())
 	if target.is_busy():
 		lines.append("研究进度：%d%%" % int(target.research_progress() * 100.0))
+	var waves = main.enemy_wave_controller() if is_instance_valid(main) else null
+	if is_instance_valid(waves):
+		var details: Dictionary = waves.get_source_details(target)
+		if not details.is_empty():
+			var remaining: int = details["remaining"]
+			lines.append("剩余出击波次 %d" % remaining)
+			if remaining > 0:
+				lines.append("下次出击约 %d 秒后" % ceili(details["seconds_left"]))
 	if is_instance_valid(main) and is_instance_valid(main.blueprints):
 		var detail: Dictionary = main.blueprints.get_building_detail(target)
 		for row: Dictionary in detail.get("lines", []):

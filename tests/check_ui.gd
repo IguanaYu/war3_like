@@ -53,6 +53,15 @@ func _run() -> void:
 		problems += await _check(validator, "blueprint picker %s" % viewport_size)
 	shell.game.hud.set_build_picker_open(false)
 	root.size = Vector2i(1280, 720)
+	var clock: Node = root.get_node("GameClock")
+	clock.now = 160.0
+	await physics_frame
+	problems += await _check(validator, "enemy wave warning")
+	root.size = Vector2i(1920, 720)
+	problems += await _check(validator, "enemy wave warning ultrawide")
+	root.size = Vector2i(1280, 720)
+	shell.game.enemy_wave_controller().shutdown()
+	shell.game.hud._refresh_enemy_wave()
 	# 战报与详情面板（V2-01）：先发一条战报，再打开详情面板检查布局
 	bus.battle_feedback.emit({
 		"kind": "camp_capture",
