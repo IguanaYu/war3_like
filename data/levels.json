@@ -68,6 +68,7 @@
     {"id": "tutorial_trolls", "key": "v2_troll_watch", "pos": [560, 1008]},
     {"id": "tutorial_ogres", "key": "v2_ogre_valley", "pos": [400, 592]}
    ],
+   "ally_blueprint_slots": [[14, 44, 2, 2]],
    "sides": {
     "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"first_attack_after": 300, "attack_wave_seconds": 180, "attack_wave_limit_seconds": 360}},
     "enemy": {

@@ -12,6 +12,7 @@ var skills: Dictionary = {}       # key -> SkillData
 var autocast: Dictionary = {}     # key -> 普通单位自动施法的参数
 var hero_rules: Dictionary = {}   # heroes.json 里的 rules
 var camps: Dictionary = {}        # key -> camps.json 里的营地定义（原始字典）
+var blueprints: Dictionary = {}   # key -> ally_blueprints.json 里的蓝图目录（原始字典，V2-03）
 var maps: Dictionary = {}         # key -> levels.json 里的地图（原始字典）
 var levels: Dictionary = {}       # key -> levels.json 里的关卡（原始字典）
 var meta: Dictionary = {}         # meta.json 整份
@@ -33,6 +34,7 @@ func reload_all() -> void:
 	heroes.clear()
 	skills.clear()
 	camps.clear()
+	blueprints.clear()
 	maps.clear()
 	levels.clear()
 	meta.clear()
@@ -65,6 +67,7 @@ func reload_all() -> void:
 	for key in _data_keys(camp_doc.get("units", {})):
 		units[key] = UnitStats.from_dict(camp_doc["units"][key])
 	camps = camp_doc.get("camps", {})
+	_load_blueprint_data()
 	# 关卡和地图（PR7）
 	var level_doc := _read_json("levels.json")
 	maps = level_doc.get("maps", {})
@@ -101,6 +104,87 @@ func get_camp(key: String) -> Dictionary:
 	if data.is_empty():
 		push_error("DataRegistry: 未知的营地 key: %s" % key)
 	return data
+
+
+## 蓝图目录（ally_blueprints.json 里的一项，V2-03）。key 不存在返回 {}
+func get_blueprint(key: String) -> Dictionary:
+	return blueprints.get(key, {})
+
+
+func _load_blueprint_data() -> void:
+	var doc := _read_json("ally_blueprints.json")
+	var common = doc.get("building_common")
+	var definitions = doc.get("blueprints")
+	var roster = doc.get("units")
+	if not common is Dictionary or not definitions is Dictionary or not roster is Dictionary:
+		load_errors.append("ally_blueprints.json 缺少 building_common、blueprints 或 units")
+		return
+	for key in _data_keys(roster):
+		var unit = roster[key]
+		if units.has(key) or not unit is Dictionary or unit.get("key") != key \
+				or not ResourceLoader.exists(String(unit.get("sprite", ""))):
+			load_errors.append("ally_blueprints.json 无效兵种：%s" % key)
+			continue
+		units[key] = UnitStats.from_dict(unit)
+	for key in _data_keys(definitions):
+		var blueprint = definitions[key]
+		if not blueprint is Dictionary:
+			load_errors.append("ally_blueprints.json 无效方案：%s" % key)
+			continue
+		var building_key := String(blueprint.get("building_key", ""))
+		var sprite := String(blueprint.get("sprite", ""))
+		var effect = blueprint.get("effect")
+		if building_key.is_empty() or buildings.has(building_key) or not ResourceLoader.exists(sprite) \
+				or not effect is Dictionary or not _is_valid_blueprint_effect(key, effect):
+			load_errors.append("ally_blueprints.json 无效或重名蓝图：%s" % key)
+			continue
+		var definition: Dictionary = common.duplicate(true)
+		definition["key"] = building_key
+		definition["name_cn"] = String(blueprint.get("name_cn", key))
+		definition["sprite"] = sprite
+		buildings[building_key] = BuildingStats.from_dict(definition)
+		blueprints[key] = blueprint
+
+
+func _is_valid_blueprint_effect(key: String, effect: Dictionary) -> bool:
+	var numbers: Array
+	match key:
+		"kobold_barracks":
+			if not units.has(effect.get("unit_key", "")):
+				return false
+			numbers = ["interval_seconds", "batch_count", "max_alive"]
+		"armory":
+			var targets = effect.get("units")
+			if not targets is Array or targets.is_empty():
+				return false
+			for id in targets:
+				if not units.has(id):
+					return false
+			numbers = ["attack_flat", "armor_flat"]
+		"hero_workshop":
+			if String(effect.get("item_name_cn", "")).is_empty():
+				return false
+			numbers = ["hp_flat"]
+		"recruiting_post":
+			numbers = ["training_rate"]
+		"field_infirmary":
+			numbers = ["out_of_combat_seconds", "regen_per_second", "regen_ceiling"]
+		"siege_workshop":
+			numbers = ["attack_vs_building_mult"]
+		_:
+			return false
+	for field in numbers:
+		var value = effect.get(field)
+		if not (value is float or value is int) or not is_finite(float(value)) or float(value) <= 0.0:
+			return false
+	return true
+
+
+func is_blueprint_building(key: String) -> bool:
+	for blueprint: Dictionary in blueprints.values():
+		if blueprint["building_key"] == key:
+			return true
+	return false
 
 
 ## 全部营地的 key，按 key 排序

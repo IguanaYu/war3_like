@@ -48,6 +48,7 @@ const SITE_MARGIN := 2
 var player: PlayerState
 var hall: BuildingScript               # 主基地
 var rally_point := Vector2.ZERO        # 新兵集合点，由关卡设置
+var _blueprint_reserved_sites: Array = []   # 蓝图建筑的预留地（V2-03，普通选址避开）
 var faction: String = "human"
 var think_interval: float = 2.0
 var target_workers: int = 12           # 农民养到多少个为止
@@ -287,8 +288,10 @@ func _workers() -> Array:
 
 func _army_count() -> int:
 	var n := 0
+	# 蓝图营房的狗头人援军不占常规养兵名额（V2-03）
+	var kobold_key: String = String(DataRegistry.get_blueprint("kobold_barracks").get("effect", {}).get("unit_key", ""))
 	for u in World.alive_units_of(player):
-		if u.stats.kind == "unit":
+		if u.stats.kind == "unit" and u.stats.key != kobold_key:
 			n += 1
 	return n
 
@@ -389,6 +392,10 @@ func _find_site(size: Vector2i) -> Rect2i:
 func _site_ok(site: Rect2i, from: Vector2) -> bool:
 	if not PathGrid.is_rect_free(site, SITE_MARGIN):
 		return false
+	# 蓝图预留地：普通选址不占用（V2-03）
+	for reserved in _blueprint_reserved_sites:
+		if site.intersects(reserved):
+			return false
 	# 树被砍光后也给原来的林区留出通道。
 	for forest in _forest_rects:
 		if site.intersects(forest):
@@ -432,6 +439,31 @@ func _research_cost(key: String) -> int:
 
 func _upgrade_name(key: String) -> String:
 	return String(DataRegistry.const_value("upgrades.%s.name_cn" % key, key))
+
+
+## 把蓝图建筑的全部预留地一次性设好（V2-03）。地面继续可走，只是普通选址避开
+func set_blueprint_reserved_sites(sites: Array) -> void:
+	_blueprint_reserved_sites = sites.duplicate()
+
+
+## 特殊工地入口（V2-03）：在预留地放下蓝图建筑并派工人。返回工地节点，没放下返回 null。
+## 不调用常规 _start_building（那里有资源开支和自主选址）
+func try_start_blueprint_building(building_key: String, site: Rect2i) -> Node:
+	if player == null or hall == null or not is_instance_valid(hall) or hall.dead:
+		return null
+	if not _blueprint_reserved_sites.has(site) or not DataRegistry.is_blueprint_building(building_key):
+		return null
+	if not PathGrid.is_rect_free(site, 0):
+		return null
+	var workers := _workers()
+	if workers.is_empty():
+		return null
+	var builder = _pick_builder(workers, PathGrid.cells_to_rect(site))
+	if builder == null:
+		return null
+	var building := World.spawn_building(building_key, player, site, 0.0)
+	builder.order_construct(building)
+	return building
 
 
 # ---------------------------------------------------------------------------

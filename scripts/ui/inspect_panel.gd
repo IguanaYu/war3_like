@@ -135,6 +135,9 @@ func _describe_unit(target) -> String:
 			lines.append("本局加成：")
 			for row in rows:
 				lines.append("  %s：%s" % [String(row.get("label", "")), String(row.get("text", ""))])
+	elif is_instance_valid(main) and is_instance_valid(main.blueprints):
+		for row: Dictionary in main.blueprints.get_unit_effects(target):
+			lines.append("%s · %s" % [row["label"], row["text"]])
 	return "\n".join(lines)
 
 
@@ -149,6 +152,13 @@ func _describe_building(target) -> String:
 		lines.append("生产队列：%d 个" % target.queue.size())
 	if target.is_busy():
 		lines.append("研究进度：%d%%" % int(target.research_progress() * 100.0))
+	if is_instance_valid(main) and is_instance_valid(main.blueprints):
+		var detail: Dictionary = main.blueprints.get_building_detail(target)
+		for row: Dictionary in detail.get("lines", []):
+			lines.append("%s · %s" % [row["label"], row["text"]])
+	if target.player != null and target.stats.key in ["hu_barracks", "hu_arcane_sanctum"] \
+			and target.player.ally_blueprint_training_rate > 1.0:
+		lines.append("募兵所 · 训练速度 %.0f%%" % (target.player.ally_blueprint_training_rate * 100.0))
 	return "\n".join(lines)
 
 

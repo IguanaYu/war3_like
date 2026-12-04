@@ -333,7 +333,12 @@ func train_progress() -> float:
 func _tick_production(delta: float) -> void:
 	if queue.is_empty():
 		return
-	_train_left -= delta
+	# 募兵所（V2-03）：兵营 / 神秘圣地训练战斗单位时乘倍率
+	var rate := 1.0
+	var head: UnitStats = DataRegistry.get_unit(queue[0])
+	if head.kind == "unit" and (stats.key == "hu_barracks" or stats.key == "hu_arcane_sanctum"):
+		rate = player.ally_blueprint_training_rate
+	_train_left -= delta * rate
 	if _train_left > 0.0:
 		return
 	var key: String = queue.pop_front()

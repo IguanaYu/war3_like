@@ -17,6 +17,7 @@ const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const BattleFeedback := preload("res://scripts/ui/battle_feedback.gd")
 const SustainStrip := preload("res://scripts/ui/sustain_strip.gd")
 const InspectPanel := preload("res://scripts/ui/inspect_panel.gd")
+const AllyBlueprintPicker := preload("res://scripts/ui/ally_blueprint_picker.gd")
 
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
@@ -47,6 +48,8 @@ var battle_feedback: BattleFeedback
 var sustain_strip: SustainStrip
 var inspect_panel: InspectPanel
 var command_hint_label: Label
+var blueprint_open_button: Button
+var blueprint_picker: AllyBlueprintPicker
 
 var _alert_until: float = -1.0
 var _last_gold: int = -1
@@ -83,6 +86,10 @@ func setup(game: Node) -> void:
 		sustain_strip.setup(game.sustain, game.hero_command)
 	inspect_panel.setup(game.hero_command, game)
 	game.hero_command.command_hint_changed.connect(_on_command_hint_changed)
+	if game.blueprints != null and is_instance_valid(game.blueprints):
+		blueprint_picker.setup(game.blueprints)
+		game.blueprints.state_changed.connect(_refresh_blueprint_entry)
+		_refresh_blueprint_entry()
 	var level: Dictionary = game.level
 	level_label.text = "第 %d 关 · %s" % [int(level.get("order", 0)), String(level.get("name_cn", ""))]
 	objective_label.text = "目标：%s" % String(level.get("objective", ""))
@@ -167,17 +174,32 @@ func _on_command_hint_changed(text: String) -> void:
 func is_world_input_blocked() -> bool:
 	if not is_instance_valid(main) or main.is_queued_for_deletion() or main.ended:
 		return true
-	if pause_menu.is_open:
-		return true
-	return false
+	return pause_menu.is_open or blueprint_picker.visible
 
 
-## 打开 / 关闭蓝图选择面板（V2-03 消费）。打开时取消 A/QWER 待选、清除查看
+## 打开 / 关闭蓝图选择面板（V2-03）。打开时取消 A/QWER 待选、清除查看
 func set_build_picker_open(value: bool) -> void:
 	if value:
-		if main != null and is_instance_valid(main) and main.hero_command != null:
-			main.hero_command.cancel_pending_targeting()
-			main.hero_command.clear_inspection()
+		if is_world_input_blocked() or not blueprint_open_button.visible:
+			return
+		main.hero_command.cancel_pending_targeting()
+		main.hero_command.clear_inspection()
+		main.camera.cancel_drag()
+		blueprint_picker.open_panel()
+	else:
+		blueprint_picker.close_panel()
+
+
+## 蓝图入口按钮文字与可见性（V2-03）
+func _refresh_blueprint_entry() -> void:
+	if main == null or not is_instance_valid(main) or main.blueprints == null:
+		blueprint_open_button.visible = false
+		return
+	var pending: int = main.blueprints.pending_count()
+	blueprint_open_button.visible = pending > 0
+	blueprint_open_button.text = "友军升级待选 ×%d" % pending
+	if pending > 0 and main.blueprints.current_offer().is_empty():
+		blueprint_open_button.text += " · 等待可用建筑或地块"
 
 
 func _refresh_hero(hero) -> void:
@@ -239,6 +261,10 @@ func toggle_pause() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		if main != null and is_instance_valid(main) and main.ended:
+			return
+		if blueprint_picker.visible:
+			close_build_picker_requested.emit()
+			get_viewport().set_input_as_handled()
 			return
 		toggle_pause()
 		get_viewport().set_input_as_handled()
@@ -367,6 +393,36 @@ func _build() -> void:
 	battle_feedback = BattleFeedback.new()
 	battle_feedback.name = "BattleFeedback"
 	root.add_child(battle_feedback)
+
+	# 蓝图入口（V2-03）：右上 y=156–188，无资格时隐藏
+	blueprint_open_button = UITheme.button("友军升级待选", UITheme.FONT_BODY)
+	blueprint_open_button.name = "BlueprintOpenButton"
+	blueprint_open_button.anchor_left = 1.0
+	blueprint_open_button.anchor_right = 1.0
+	blueprint_open_button.offset_left = -360.0
+	blueprint_open_button.offset_right = -8.0
+	blueprint_open_button.offset_top = 156.0
+	blueprint_open_button.offset_bottom = 188.0
+	blueprint_open_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	blueprint_open_button.custom_minimum_size = Vector2(0.0, 32.0)
+	for style_name in ["normal", "hover", "pressed", "disabled"]:
+		var box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
+		box.content_margin_top = 4.0
+		box.content_margin_bottom = 4.0
+		blueprint_open_button.add_theme_stylebox_override(style_name, box)
+	blueprint_open_button.visible = false
+	blueprint_open_button.pressed.connect(func() -> void: set_build_picker_open(true))
+	root.add_child(blueprint_open_button)
+
+	# 蓝图三选一弹窗
+	blueprint_picker = AllyBlueprintPicker.new()
+	blueprint_picker.name = "BlueprintPicker"
+	root.add_child(blueprint_picker)
+	blueprint_picker.chosen.connect(func(camp_id: String, pid: String) -> void:
+		if is_instance_valid(main) and is_instance_valid(main.blueprints) and main.blueprints.choose(camp_id, pid):
+			set_build_picker_open(false))
+	blueprint_picker.later_requested.connect(func() -> void: set_build_picker_open(false))
+	close_build_picker_requested.connect(func() -> void: set_build_picker_open(false))
 
 	# 补给条（V2-02）：底中
 	sustain_strip = SustainStrip.new()

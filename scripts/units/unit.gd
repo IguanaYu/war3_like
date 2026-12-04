@@ -919,6 +919,11 @@ func _perform_attack() -> void:
 	_cooldown_left = modifiers.get_value("attack_cooldown")
 	var dmg := attack_damage_roll()
 	var target := attack_target
+	# 攻城倍率（V2-03）：普通战斗单位普攻敌方建筑时乘倍率，出手时确定
+	if stats.kind == "unit" and player != null and target != null and is_instance_valid(target) \
+			and target.get("stats") != null and target.stats is BuildingStats \
+			and not target.dead and World.is_hostile(player, target.player):
+		dmg *= player.ally_blueprint_vs_building_mult
 	# 出手时闪一下白、朝目标顿一下，表示在攻击
 	body_sprite.modulate = Color(_base_modulate.r * 1.6, _base_modulate.g * 1.6, _base_modulate.b * 1.6)
 	_attack_flash_time = 0.12

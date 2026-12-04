@@ -48,6 +48,7 @@ static func build_level(level_key: String) -> Dictionary:
 	# 两个基地：友方照配置摆，敌方摆友方的镜像
 	var ally_trees: Array[Vector2i] = _cells(map.get("ally_trees", []))
 	var sides := {}
+	var blueprint_slots: Array[Rect2i] = []   # 友军建筑的合法预留地（V2-03）
 	for side in ["ally", "enemy"]:
 		var hall_cells := _rect(map["ally_hall"])
 		var mine_cells := _rect(map["ally_mine"])
@@ -64,6 +65,9 @@ static func build_level(level_key: String) -> Dictionary:
 		sides[side] = place_base(SIDE_FACTIONS[side], SIDE_TEAMS[side], hall_cells, mine_cells, trees, rally,
 			int(options.get("start_gold", 500)), int(options.get("start_lumber", 150)),
 			float(options.get("income_mult", 1.0)), options.get("ai", {}), options.get("army", {}))
+		if side == "ally":
+			# 预留地在友军基地摆好之后校验：不合法的丢掉并报错，关卡照常可玩（V2-03）
+			blueprint_slots = valid_blueprint_slots(level)
 	# 中立营地：先校验布局，再显式摆放（V2-05：explicit / legacy_mirror）
 	var camp_errors := validate_camp_placements(level)
 	if not camp_errors.is_empty():
@@ -71,7 +75,7 @@ static func build_level(level_key: String) -> Dictionary:
 		return {"error": "、".join(camp_errors)}
 	var camps: Array = place_camps(level)
 	return {"ally": sides["ally"], "enemy": sides["enemy"], "camps": camps, "level": level,
-		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0]))}
+		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0])), "ally_blueprint_slots": blueprint_slots}
 
 
 static func _numeric_array(value, expected_length: int) -> bool:
@@ -89,6 +93,69 @@ static func _positive_number(value) -> bool:
 
 static func _nonnegative_integer(value) -> bool:
 	return (value is float or value is int) and is_finite(float(value)) and float(value) >= 0.0 and float(value) == floorf(float(value))
+
+
+## 校验友军建筑的预留地（V2-03）。返回错误列表，空 = 通过。
+## 要在地图障碍和友军基地摆好之后调用：每块地要是 [x, y, 宽, 高] 的非负整数（宽高大于 0）、在地图内、
+## 尺寸和蓝图建筑一致、不压障碍或已有建筑、彼此不相交（相交时只留先出现的那块）
+static func validate_blueprint_slots(level: Dictionary) -> PackedStringArray:
+	var checked: Dictionary = _check_blueprint_slots(level)
+	var errors: PackedStringArray = checked["errors"]
+	return errors
+
+
+## 关卡里能用的预留地（V2-03）。有不合法的就报一条带关卡和序号的错，合法的照常返回，关卡照常可玩
+static func valid_blueprint_slots(level: Dictionary) -> Array[Rect2i]:
+	var checked: Dictionary = _check_blueprint_slots(level)
+	var errors: PackedStringArray = checked["errors"]
+	if not errors.is_empty():
+		push_error("友军建筑预留地配置有误，不合法的地块已忽略：%s" % "；".join(errors))
+	var valid: Array[Rect2i] = checked["valid"]
+	return valid
+
+
+static func _check_blueprint_slots(level: Dictionary) -> Dictionary:
+	var errors := PackedStringArray()
+	var valid: Array[Rect2i] = []
+	var level_key := String(level.get("key", ""))
+	var raw = level.get("ally_blueprint_slots", [])
+	if not raw is Array:
+		errors.append("关卡 %s：ally_blueprint_slots 必须是数组" % level_key)
+		return {"errors": errors, "valid": valid}
+	# 蓝图建筑的占地：目录里的蓝图建筑共用 building_common 的 size
+	var need := Vector2i.ZERO
+	for id: String in DataRegistry.blueprints:
+		var stats: BuildingStats = DataRegistry.buildings.get(String(DataRegistry.blueprints[id].get("building_key", "")))
+		if stats != null:
+			need = stats.size
+			break
+	var bounds := Rect2i(Vector2i.ZERO, Vector2i(PathGrid.cols, PathGrid.rows))
+	for i in raw.size():
+		var slot = raw[i]
+		var well_formed: bool = _numeric_array(slot, 4) and _nonnegative_integer(slot[0]) \
+			and _nonnegative_integer(slot[1]) and _nonnegative_integer(slot[2]) and _nonnegative_integer(slot[3]) \
+			and int(slot[2]) > 0 and int(slot[3]) > 0
+		var problem := ""
+		if not well_formed:
+			problem = "必须是 [x, y, 宽, 高] 的非负整数，宽和高大于 0"
+		else:
+			var rect := Rect2i(int(slot[0]), int(slot[1]), int(slot[2]), int(slot[3]))
+			if not bounds.encloses(rect):
+				problem = "超出地图边界 %s" % rect
+			elif need != Vector2i.ZERO and rect.size != need:
+				problem = "尺寸必须是 %d×%d，实际 %d×%d" % [need.x, need.y, rect.size.x, rect.size.y]
+			elif not PathGrid.is_rect_free(rect):
+				problem = "压到了障碍或已有建筑 %s" % rect
+			else:
+				for other: Rect2i in valid:
+					if rect.intersects(other):
+						problem = "和前面的预留地相交 %s" % rect
+						break
+				if problem.is_empty():
+					valid.append(rect)
+		if not problem.is_empty():
+			errors.append("关卡 %s：ally_blueprint_slots[%d] %s" % [level_key, i, problem])
+	return {"errors": errors, "valid": valid}
 
 
 ## 校验关卡的营地布局（V2-05）。返回错误列表，空 = 通过

@@ -1,0 +1,92 @@
+{
+ "building_common": {
+  "faction": "human",
+  "hp": 650,
+  "armor": 3,
+  "armor_type": "fortified",
+  "size": [2, 2],
+  "build_time": 18,
+  "sprite_scale": 0.20,
+  "gold": 0,
+  "lumber": 0,
+  "provides_food": 0,
+  "provides_tier": 1,
+  "trains": [],
+  "researches": [],
+  "requires_tier": 1,
+  "requires_buildings": [],
+  "is_main_hall": false,
+  "is_depot": false,
+  "is_tower": false,
+  "is_altar": false
+ },
+ "blueprints": {
+  "kobold_barracks": {
+   "building_key": "hu_v2_kobold_barracks",
+   "name_cn": "狗头人营房",
+   "sprite": "res://assets/sprites/buildings/hu_barracks.png",
+   "effect": {"unit_key": "ally_kobold", "interval_seconds": 50, "batch_count": 2, "max_alive": 4}
+  },
+  "armory": {
+   "building_key": "hu_v2_armory",
+   "name_cn": "军械工坊",
+   "sprite": "res://assets/sprites/buildings/hu_blacksmith.png",
+   "effect": {"units": ["hu_footman", "hu_rifleman"], "attack_flat": 2, "armor_flat": 1}
+  },
+  "hero_workshop": {
+   "building_key": "hu_v2_hero_workshop",
+   "name_cn": "英雄工坊",
+   "sprite": "res://assets/sprites/buildings/hu_altar_of_kings.png",
+   "effect": {"item_key": "v2_wayfarer_charm", "item_name_cn": "远行者护符", "hp_flat": 100}
+  },
+  "recruiting_post": {
+   "building_key": "hu_v2_recruiting_post",
+   "name_cn": "募兵所",
+   "sprite": "res://assets/sprites/buildings/hu_farm.png",
+   "effect": {"training_rate": 1.2}
+  },
+  "field_infirmary": {
+   "building_key": "hu_v2_field_infirmary",
+   "name_cn": "战地医馆",
+   "sprite": "res://assets/sprites/buildings/hu_arcane_sanctum.png",
+   "effect": {"out_of_combat_seconds": 6, "regen_per_second": 0.02, "regen_ceiling": 0.75}
+  },
+  "siege_workshop": {
+   "building_key": "hu_v2_siege_workshop",
+   "name_cn": "攻城器械所",
+   "sprite": "res://assets/sprites/buildings/hu_guard_tower.png",
+   "effect": {"attack_vs_building_mult": 1.25}
+  }
+ },
+ "units": {
+  "ally_kobold": {
+   "key": "ally_kobold",
+   "name_cn": "狗头人援军",
+   "kind": "unit",
+   "faction": "human",
+   "level": 1,
+   "hp": 220,
+   "mana": 0,
+   "mana_regen": 0,
+   "armor": 0,
+   "armor_type": "light",
+   "damage_min": 8,
+   "damage_max": 10,
+   "attack_type": "normal",
+   "attack_cooldown": 1.3,
+   "attack_range_px": 44,
+   "move_speed_px": 190,
+   "radius": 10,
+   "gold": 0,
+   "lumber": 0,
+   "food": 0,
+   "build_time": 0,
+   "requires_tier": 1,
+   "requires_buildings": [],
+   "abilities": [],
+   "sprite": "res://assets/sprites/units/or_peon.png",
+   "sprite_scale": 0.105,
+   "tint": "#ccaa60"
+  }
+ }
+}

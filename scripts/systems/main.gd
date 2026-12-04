@@ -9,6 +9,7 @@ const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const LevelSustain := preload("res://scripts/systems/level_sustain.gd")
 const SupplyOverlay := preload("res://scripts/systems/supply_overlay.gd")
 const CommandOverlay := preload("res://scripts/systems/command_overlay.gd")
+const AllyBlueprints := preload("res://scripts/systems/ally_blueprints.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
@@ -20,10 +21,14 @@ const END_CHECK_SECONDS := 0.5
 ## 用哪个英雄（data/heroes.json 的 key）。空 = 存档里选的英雄
 @export var hero_key := ""
 
+## 蓝图抽签种子覆盖（V2-03 测试用）。非负时使用给定种子，否则随机
+@export var blueprint_seed_override := -1
+
 var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
 var hero: HeroScript
 var sustain: Node = null           # 补给系统（V2-02）
+var blueprints: Node = null        # 友军建筑蓝图（V2-03）
 var load_error: String = ""        # 关卡数据加载失败原因（V2-05）
 var _bases: Dictionary = {}
 var _kills_by_hero := 0
@@ -63,6 +68,15 @@ func _ready() -> void:
 	cmd_overlay.name = "CommandOverlay"
 	add_child(cmd_overlay)
 	cmd_overlay.setup(hero_command)
+	# 友军建筑蓝图（V2-03）：只用关卡里合法的预留地，不合法的在搭建关卡时已经丢掉
+	var slot_rects: Array = _bases.get("ally_blueprint_slots", [])
+	blueprints = AllyBlueprints.new()
+	blueprints.name = "AllyBlueprints"
+	add_child(blueprints)
+	var blueprint_rng := RandomNumberGenerator.new()
+	blueprint_rng.randomize()
+	var round_seed := blueprint_seed_override if blueprint_seed_override >= 0 else blueprint_rng.randi()
+	blueprints.configure(self, _bases["ally"]["ai"], slot_rects, round_seed)
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)
@@ -152,6 +166,8 @@ func get_hero_bonus_rows() -> Array:
 	var rows: Array = []
 	for src in _hero_bonus_sources:
 		rows.append({"audience": "hero", "label": String(src.get("title", "")), "text": String(src.get("text", "")), "source_id": String(src.get("source_id", ""))})
+	if is_instance_valid(blueprints):
+		rows.append_array(blueprints.get_unit_effects(hero))
 	return rows
 
 
@@ -176,6 +192,10 @@ func get_ally_bonus_rows() -> Array:
 				next = "暂无可用基地"
 			rows.append({"audience": "ally", "label": camp.name_cn,
 				"text": "援军 %d/%d · %s" % [int(st["count"]), int(st["cap"]), next]})
+	if is_instance_valid(blueprints):
+		for job: Dictionary in blueprints.active_effects():
+			for line: Dictionary in job["lines"]:
+				rows.append({"audience": "ally", "label": job["title"], "text": line["text"]})
 	return rows
 
 
@@ -233,6 +253,9 @@ func _end(result: String) -> void:
 	ended = true
 	if sustain != null and is_instance_valid(sustain):
 		sustain.finish_match()
+	if is_instance_valid(blueprints):
+		blueprints.finish_match()
+	hud.set_build_picker_open(false)
 	EventBus.level_ended.emit(result)
 
 

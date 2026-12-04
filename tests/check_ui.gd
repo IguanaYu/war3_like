@@ -42,6 +42,17 @@ func _run() -> void:
 	await physics_frame
 	shell.start_level(TUTORIAL)
 	problems += await _check(validator, "game hud")
+	var first_camp = world.camps[0]
+	shell.game.hero.teleport_to(first_camp.global_position)
+	for guard in first_camp.guards.duplicate():
+		guard.take_damage(10000.0, shell.game.hero, "spell", true)
+	problems += await _check(validator, "blueprint ready")
+	shell.game.hud.set_build_picker_open(true)
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(800, 450)]:
+		root.size = viewport_size
+		problems += await _check(validator, "blueprint picker %s" % viewport_size)
+	shell.game.hud.set_build_picker_open(false)
+	root.size = Vector2i(1280, 720)
 	# 战报与详情面板（V2-01）：先发一条战报，再打开详情面板检查布局
 	bus.battle_feedback.emit({
 		"kind": "camp_capture",
