@@ -35,6 +35,8 @@ const RELAXED_ARRIVE_PX := 28.0
 ## 被人群挡住时不会立刻放弃：先等 RETRY_DELAY 秒再试，最多重试 MAX_RETRIES 次
 const MAX_RETRIES := 4
 const RETRY_DELAY := 1.0
+## 相邻两个生成序号的固定方向相差这个角度（金角，约 137.5°），重叠的单位总能分开
+const SEPARATION_ANGLE_STEP := 2.399963229728653
 
 const ProjectileScript := preload("res://scripts/units/projectile.gd")
 const CampFx := preload("res://scripts/fx/fx.gd")
@@ -96,6 +98,7 @@ var _probe_history: Array[Vector2] = []   # 最近几次卡住采样的位置
 var _probe_timer: float = 0.0
 var _jitter_dir := Vector2.ZERO
 var _jitter_time: float = 0.0
+var _separation_index: int = 0     # 本局生成序号，决定完全重叠时的固定方向（见 _unique_dir）
 var _pass_through_time: float = 0.0  # > 0 期间不和其他单位碰撞
 var _passing_through: bool = false
 var _relax_arrive: bool = true      # 这次的移动是否允许"接近就算到"
@@ -170,6 +173,7 @@ func _ready() -> void:
 		var autocast: Node = AutocastScript.new()
 		autocast.name = "Autocast"
 		add_child(autocast)
+	_separation_index = World.units.size()
 	World.register_unit(self)
 
 
@@ -511,9 +515,10 @@ func _steer(dir: Vector2) -> Vector2:
 	return out.normalized() if out.length_squared() > 0.0001 else dir
 
 
-## 每个单位一个固定方向（0~360 度），完全重叠时用它分开
+## 每个单位一个固定方向，完全重叠时用它分开。
+## 按本局生成序号算，不用 instance_id：它随运行环境变，模拟结果就不能跨目录复现
 func _unique_dir() -> Vector2:
-	return Vector2.RIGHT.rotated(TAU * float(get_instance_id() % 360) / 360.0)
+	return Vector2.RIGHT.rotated(_separation_index * SEPARATION_ANGLE_STEP)
 
 
 ## 待命时的位置微调（每 6 帧一次）：
