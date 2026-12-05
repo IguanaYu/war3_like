@@ -1,0 +1,32 @@
+生成工具  内置 ImageGen
+参考图  ../hq-ground-decal/ground-decal.png（材质、设色与透明边缘参考）
+
+每张独立生成，实际提示词由共用段和相应建筑段组成。
+
+共用段
+
+Create a NEW, standalone GROUND-ONLY transparent decal sprite for an original frontier fantasy RTS, visually matching the supplied human HQ ground decal ONLY in matte hand-painted surface, subdued warm-gray taupe earth, aged stone tones, game-like scale, and feathered soil edges. Room for grass to visually come through at the edges. Entire decal strictly flat on the ground, exact vertical 90 degree orthographic overhead, game plane aligned horizontal and vertical, bottom of canvas faces player. Clear arrangement of large readable elements when rendered only 95-150 pixels wide. Concentrate useful recognizable marks in the LOWER HALF and slightly down from center so a building sprite, added separately later, does not cover them. Keep upper half comparatively quiet with just bare ground as needed. One coherent decal on a true RGBA transparent background with fully transparent outer margin on all sides. No checkerboard, building, building silhouette, walls, upright objects, plants standing up, exaggerated overall cast shadow, floating rocks, raised pad edges, logos, text, road gates, or white backplate. Use soft alpha around earthy material and short irregular erosion at perimeter. Avoid cloned HQ layout and large uninterrupted gray-brown apron: only cover ground relevant to the following building.
+
+barracks.png
+
+Barracks drill ground. Horizontal composition, a low and WIDE shallow band of boot-worn earth and sand, extending equally left and right of the entrance across about 75% of the width. Its front/bottom edge has a single interrupted lateral line of seven large flat, muted rectangular gray-tan cobbles laid like a regiment's muster line. Keep that stone line in the lower half, exact horizontal orientation and clearly legible. A few low-contrast scuffed narrow ground marks above it, with the playable grass fading in immediately past the strip. Broad horizontal silhouette is primary. No upright targets, painted arrows, markings that look like a sports field, or distinct separate road.
+
+farm.png
+
+Farm vegetable plot. Three short, parallel broad earth furrows with two green or straw-colored strips of very low flat seedlings integrated into their surface, oriented diagonally from upper left to lower right, visible as distinct rhythm. Position the rows along the front-LEFT of the future small farmhouse, from roughly 20% to 60% of width and 43% to 80% of height. Leave a narrower warm brown short tamped footpath opening toward lower right. Furrows muted chestnut ochre, seedlings subtly olive yellow, still the same frontier world. Avoid white gravel, individual plants standing or cast shadows, objects, and any uniform tan rectangular surround. Shape small and feathered with dirt between rows.
+
+blacksmith.png
+
+Blacksmith work apron. A compact irregular broad dark charcoal-brown work surface, with a short group of 3 large cracked charcoal-brown slabs with subdued edge highlights sitting FLAT in the lower RIGHT half. Fade soot stain immediately around the stone and continue the wet dark-brown floor just at the doorway. One or two isolated very muted orange-brown specks of cold cinders may be on the floor. The big readable shape is dense dark slate and ash stain pushed to the right, with little soil behind. No visible anvil, forge, fire, glowing rim, smoke, hot coals, or weapons.
+
+arcane-sanctum.png
+
+Arcane workshop (a fantasy spellcaster's training academy). A shallow open arc of six large worn palest warm-gray wedge-shaped inlaid flagstones, curving from lower-left through front and ending further up on the RIGHT at about 48% of image height. Bow faces the bottom; the empty middle of the arc is subtle taupe packed dirt. The arc is OPEN in the back where a building will sit, has chipped ends and thin earthy joints. Some sparse charcoal blue-gray hairline ornament etched only in two stones, with almost no saturation. One clearly legible open curve at small size. No complete circle, glowing, magic effects, pentacles, text, standalone symbol or elaborate ring.
+
+altar-of-kings.png
+
+Royal altar. Compact narrow straight ceremonial walkway of broad rectangular aged pale taupe limestone slabs with dark but quiet seams. Center it around 45% of the image width, running precisely straight from the building footprint at middle to the front edge at bottom, top-down axis aligned. Four broad ranks of slabs, narrowing a little in the last rank, all FLAT with the surrounding chaparral earth. Some grit dissolves into full transparency along both sides. Quiet sparse background dirt and no surrounding plaza. The clear long vertical stripe is the primary cue. Do not show an altar, raised stairs, tomb, banners, weapons, emblem or magical effects.
+
+guard-tower.png
+
+Guard tower base with a very tightly hugged sparse apron of ashen brown grit and a broken edging of flat rough slate pieces against soil around a small slightly squarish tower footprint. Keep the visible stones in the near/lower and right sides, 4-6 rough subdued stones, almost buried and barely extending from the tower's future edge. Ground mark small and compact, centered, naturally irregular and mostly sparse. Clear faint dark broken rim, no pathway, no flagstones across the middle, never a continuous circular ring, target, outline or raised foundation. Plenty of transparent margin.
