@@ -274,7 +274,9 @@ func test_prepare_before_camp() -> void:
 	eq(String(bot.state), "camp", "不整备，召唤没转好也直接去打")
 
 
-## 熟练画像打巨魔哨营撤了以后人活着回来（原来的写法每次撤退都被追死）
+## 熟练画像打巨魔哨营撤了以后人活着回来（原来的写法每次撤退都被追死）。
+## "在巨魔哨营撤过"看轨迹里的那一行，不数撤退次数：02b 的"不被贴身"让英雄掉血变慢，
+## 第 2 次撤退推迟到第 137 秒，120 秒里只数得到 1 次
 func test_expert_retreat_survives() -> void:
 	await frames(2)
 	_open_level("tutorial")
@@ -292,39 +294,62 @@ func test_expert_retreat_survives() -> void:
 		else:
 			saw_other = true
 	eq(int(hero_deaths[0]), 0, "120 秒里英雄阵亡 0 次（实际 %d）" % int(hero_deaths[0]))
-	ok(int(bot.counts["retreats"]) >= 2, "撤退至少 2 次（实际 %s）" % str(bot.counts["retreats"]))
+	ok(_trace_has_state("retreat", "tutorial_trolls"), "在巨魔哨营撤过（轨迹里有 state=retreat、camp=tutorial_trolls 的行）")
 	ok(saw_retreat, "状态出现过 retreat")
 	ok(saw_other, "状态出现过不是 retreat 的（撤退结束过，人活着回来了）")
 
 
-## 同一个营地撤够 2 次就先放着；give_up_after_retreats 为 0 就永不放弃
+## 同一个营地撤够 2 次就先放着；give_up_after_retreats 为 0 就永不放弃。
+## "放着"看两头：放着之后不再去打它；轨迹里记了放着的是哪个营地。
+## 不能看"之后状态有没有变回 camp"：撤退一结束机器人会去打路线上的下一个营地，那是对的
 func test_give_up_after_retreats() -> void:
 	await frames(2)
 	_open_level("tutorial")
 	_attach_bot(_profile("expert", {}))
-	var deferred_seen := false
-	for i in 150:
-		await frames(60)
-		if bot._deferred.has("tutorial_trolls"):
-			deferred_seen = true
-			break
-	ok(deferred_seen, "150 秒内 tutorial_trolls 被先放着（实测约 1 分 48 秒）")
+	var waited := 0
+	while not bot._deferred.has("tutorial_trolls") and waited < 200:
+		await seconds(1)
+		waited += 1
+	ok(bot._deferred.has("tutorial_trolls"), "200 秒内 tutorial_trolls 被先放着（实测第 %d 秒）" % waited)
+	var level_then := int(game.hero.level)
 	var went_back := false
-	for i in 20:
-		await frames(60)
-		if String(bot.state) == "camp":
+	for i in 30:
+		await seconds(1)
+		if int(game.hero.level) > level_then:
+			break   # 升了级：放出来重打是对的，不接着看
+		if _target_is("tutorial_trolls"):
 			went_back = true
-	eq(went_back, false, "放着之后的 20 秒里没有去打营地（状态没变回 camp）")
+	eq(went_back, false, "放着之后的 30 秒里没有再去打巨魔哨营")
+	var give_up_rows := 0
+	for row in bot.trace():
+		if row is Dictionary and String(row.get("kind", "")) == "give_up" \
+				and String(row.get("camp", "")) == "tutorial_trolls":
+			give_up_rows += 1
+	eq(give_up_rows, 1, "轨迹里“巨魔哨营先放着”的行正好一条")
 	# 第二局：永不放弃
 	_open_level("tutorial")
 	_attach_bot(_profile("expert", {"give_up_after_retreats": 0}))
 	var deferred_seen_2 := false
 	for i in 150:
-		await frames(60)
+		await seconds(1)
 		if not bot._deferred.is_empty():
 			deferred_seen_2 = true
 			break
 	eq(deferred_seen_2, false, "give_up_after_retreats 为 0 时 _deferred 一直是空的")
+
+
+## 轨迹里有没有这样一行状态记录
+func _trace_has_state(state: String, camp: String) -> bool:
+	for row in bot.trace():
+		if row is Dictionary and String(row.get("kind", "")) == "state" \
+				and String(row.get("state", "")) == state and String(row.get("camp", "")) == camp:
+			return true
+	return false
+
+
+## 机器人现在的目标营地是不是这个名字的营地
+func _target_is(camp: String) -> bool:
+	return is_instance_valid(bot.target_camp) and bot._camp_id(bot.target_camp) == camp
 
 
 ## 同一个种子两次 20 秒的轨迹一样
@@ -372,3 +397,29 @@ func test_push_waits_for_army() -> void:
 	bot._route.clear()
 	await seconds(3)
 	eq(String(bot.state), "idle", "不让跟团就闲着")
+
+
+## 营地的名字把同名的两个营地分开（02c）：标准关每种营地有两个、都没有实例 id
+func test_camp_names_tell_twins_apart() -> void:
+	await frames(2)
+	_open_level("standard")
+	_attach_bot(_profile("expert", {}))
+	var names: Array[String] = []
+	var ruin_names: Array[String] = []
+	for camp in World.camps:
+		if not is_instance_valid(camp):
+			continue
+		var camp_name := String(bot._camp_id(camp))
+		if String(camp.camp_instance_id) == "":
+			var expected := "%s@%d,%d" % [String(camp.camp_key), int(camp.global_position.x), int(camp.global_position.y)]
+			eq(camp_name, expected, "没有实例 id 的营地，名字是“key@x,y”")
+		else:
+			eq(camp_name, String(camp.camp_instance_id), "有实例 id 的营地，名字就是它")
+		if not names.has(camp_name):
+			names.append(camp_name)
+		if String(camp.camp_key) == "ruin":
+			ruin_names.append(camp_name)
+	eq(names.size(), World.camps.size(), "8 个营地的名字各不相同")
+	eq(ruin_names.size(), 2, "标准关有两个古老废墟")
+	ok(ruin_names.has("ruin@200,700") and ruin_names.has("ruin@2360,1220"),
+		"两个废墟的名字是 ruin@200,700 和 ruin@2360,1220（实际 %s）" % str(ruin_names))

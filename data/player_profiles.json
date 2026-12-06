@@ -22,6 +22,9 @@
   "retry_seconds": 120.0,
   "field_supply": true,
   "dodge_stomp": true,
+  "keep_distance": true,
+  "keep_distance_hp_ratio": 0.85,
+  "keep_distance_min_guards": 3,
   "signal_camp": true,
   "signal_after_seconds": 25.0,
   "signal_cooldown_seconds": 20.0,
@@ -49,6 +52,7 @@
     "retreat_hp_ratio": 0.45,
     "prepare_before_camp": false,
     "give_up_after_retreats": 0,
+    "keep_distance": false,
     "blueprint_delay_seconds": 20.0
    }
   },
@@ -69,6 +73,7 @@
     "heal_use": false,
     "field_supply": false,
     "dodge_stomp": false,
+    "keep_distance": false,
     "signal_camp": false,
     "defend": false,
     "join_push": false,

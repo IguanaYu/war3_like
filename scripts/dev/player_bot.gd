@@ -1,12 +1,13 @@
 extends Node
-## 代打机器人（PT-02a，核心）：替玩家操作英雄——按路线打营地、学技能、放技能、残血
-## 撤退回血、用补给、选三选一、开打新营地之前先整备、打不动的营地先放着。
-## 02b 再补：点名营地（5.4 的 d 步）、防守信号与回防（5.10）、轨迹（5.11）；
-## signal_camp / signal_after_seconds / signal_cooldown_seconds / defend 四个参数已在
-## 数据里，这里先不读。
+## 代打机器人（PT-02）：替玩家操作英雄——按路线打营地、学技能、放技能、残血
+## 撤退回血、用补给、选三选一、开打新营地之前先整备、打不动的营地先放着；
+## 配合和走位（02b）：点名营地（5.4 的 d 步）、远程英雄不被贴身（5.4 的 b2 步、5.9）、
+## 防守信号与回防（5.10）、轨迹（5.11）。
+## 轨迹通过记录器的 extras 并进记录（03 的启动器来做）。
 ## 不进正式场景，由单局启动器（PT-03）挂到关卡场景上；测试里自己挂。
 ## 只走玩家的正式入口（PT 总览 3.4）：issue_move / issue_attack / issue_attack_move、
-## learn_skill / cast_skill、blueprints.choose、hero_command.request_use_field_supply；
+## learn_skill / cast_skill、blueprints.choose、hero_command.request_use_field_supply、
+## hero_command._send_signal；
 ## 不直接改英雄、守卫、营地的任何状态。随机数只用自己的 _rng（种子 = 本局种子 ^
 ## "bot:画像名" 的 hash），不碰 World.rng；计时一律 GameClock.now。
 ## 规格：docs/plans/pt/02_代打机器人.md（b93529b 修订版）
@@ -34,6 +35,14 @@ var _learn_at: float = 0.0           # 到这个时间才学
 var _offer_key: String = ""          # 正在等的三选一候选（营地 id | 槽位号）
 var _offer_seen_at: float = 0.0      # 第一次看到这份候选的时间
 var _camp_retreats: Dictionary = {}  # 营地 id -> 这一轮连续撤退了几次
+var _director_connected := false    # 波次导演的信号连上了没有
+var _director_retry := 0.0
+var _warned_at := -INF              # 最近一次敌军预警的时间
+var _active_waves: Dictionary = {}  # 出发了还没结束的波次 id
+var _camp_effort: Dictionary = {}   # 营地 id -> 在它身上累计花的时间
+var _last_signal_at := -INF
+var _trace: Array = []              # 轨迹
+var _last_state := ""
 var _deferred: Dictionary = {}       # 营地 id -> {"level": 升到几级再来, "until": 到什么时候无论如何再试}
 
 
@@ -93,11 +102,16 @@ func setup(game_node: Node, profile_data: Dictionary, run_seed: int) -> void:
 	_build_route()
 	_next_think = GameClock.now + _pf("decide_seconds")
 	EventBus.camp_captured.connect(_on_camp_captured)
+	_try_connect_director()
 
 
 func _exit_tree() -> void:
 	if EventBus.camp_captured.is_connected(_on_camp_captured):
 		EventBus.camp_captured.disconnect(_on_camp_captured)
+	if _director_connected and game != null and is_instance_valid(game):
+		var director = game.enemy_wave_controller()
+		if director != null and is_instance_valid(director) and director.wave_state_changed.is_connected(_on_wave_state):
+			director.wave_state_changed.disconnect(_on_wave_state)
 
 
 func _pf(key: String) -> float:
@@ -117,8 +131,28 @@ func _hp_ratio() -> float:
 
 
 ## 想（5.3）。没到下一次想的时间就什么都不做；到了先设下一次的时间再按顺序判断，
-## 遇到 return 就等下一次
-func _physics_process(_delta: float) -> void:
+## 遇到 return 就等下一次。想完以后比较 state，变了就在轨迹里记一行（5.11）
+func _physics_process(delta: float) -> void:
+	if game == null or not is_instance_valid(game) or game.ended:
+		return
+	if not _director_connected:
+		_director_retry += delta
+		if _director_retry >= 1.0:
+			_director_retry = 0.0
+			_try_connect_director()
+	_think()
+	if state != _last_state:
+		_last_state = state
+		_trace.append({"t": GameClock.now, "kind": "state", "state": state,
+			"camp": _camp_id(target_camp) if is_instance_valid(target_camp) else ""})
+
+
+## 轨迹（5.11）：机器人做过什么的流水
+func trace() -> Array:
+	return _trace
+
+
+func _think() -> void:
 	if game == null or not is_instance_valid(game) or game.ended:
 		return
 	if hero == null or not is_instance_valid(hero):
@@ -149,6 +183,8 @@ func _physics_process(_delta: float) -> void:
 		counts["retreats"] += 1
 		state = "retreat"
 		_note_retreat_from_camp()
+		return
+	if _tick_defend():
 		return
 	var camp = _current_camp()
 	if camp == null:
@@ -261,7 +297,7 @@ func _nearest(arr: Array, pos: Vector2):
 	return best
 
 
-## 打营地（5.4）。d 步（点名营地）02b 才做
+## 打营地（5.4）。顺序：躲践踏 → 读条不打断 → 退开（b2）→ 放技能 → 点名营地（d）→ 攻击
 func _fight(camp) -> void:
 	if not is_instance_valid(camp):
 		return
@@ -280,8 +316,17 @@ func _fight(camp) -> void:
 		return
 	if hero.channel_count() > 0:
 		return
+	if _pb("keep_distance") and _back_off(camp, guards):
+		counts["orders"] += 1
+		return
 	if _ps("cast_mode") != "never" and _cast(camp, guards):
 		counts["casts"] += 1
+	if _pb("signal_camp"):
+		var camp_key := _camp_id(camp)
+		_camp_effort[camp_key] = float(_camp_effort.get(camp_key, 0.0)) + _pf("decide_seconds")
+		if float(_camp_effort[camp_key]) >= _pf("signal_after_seconds") \
+				and GameClock.now - _last_signal_at >= _pf("signal_cooldown_seconds"):
+			_signal("attack", camp.global_position)
 	var target = _nearest(guards, hero.global_position)
 	if hero.attack_target != target:
 		hero.issue_attack(target)
@@ -334,11 +379,13 @@ func _cast(camp, guards: Array) -> bool:
 				if nearest_pos.distance_to(hero.global_position) > data.radius_px:
 					continue
 			if hero.cast_skill(i):
+				_trace.append({"t": GameClock.now, "kind": "cast", "skill": i})
 				return true
 		elif kind == "enemy":
 			if nearest == null or not is_instance_valid(nearest):
 				continue
 			if hero.can_cast(i, nearest_pos, nearest) and hero.cast_skill(i, nearest_pos, nearest):
+				_trace.append({"t": GameClock.now, "kind": "cast", "skill": i})
 				return true
 		elif kind == "point":
 			var point: Dictionary = _cast_point(guards, float(data.radius_px))
@@ -346,6 +393,7 @@ func _cast(camp, guards: Array) -> bool:
 				continue
 			var pos: Vector2 = point["pos"]
 			if hero.can_cast(i, pos) and hero.cast_skill(i, pos):
+				_trace.append({"t": GameClock.now, "kind": "cast", "skill": i})
 				return true
 		# passive、ally：不放
 	return false
@@ -451,6 +499,7 @@ func _pick_blueprint() -> void:
 		choice = pick
 	if game.blueprints.choose(String(offer.get("camp_instance_id", "")), choice):
 		_offer_key = ""
+		_trace.append({"t": GameClock.now, "kind": "blueprint", "id": choice})
 
 
 ## 该不该撤退（5.7）。低于阈值第一次发现记下时间，过了 reaction_seconds 才返回真
@@ -484,22 +533,51 @@ func _tick_retreat() -> void:
 	if _pb("field_supply") and field_state == "ready":
 		if game.hero_command.request_use_field_supply():
 			counts["supplies"] += 1
+			_trace.append({"t": GameClock.now, "kind": "supply"})
 		return
 	if not _pb("heal_use"):
 		return
-	var ally: Dictionary = game.side("ally")
-	var hall = ally.get("hall")
-	if not is_instance_valid(hall) or hall.dead:
+	var stand: Vector2 = _stand_point()
+	if stand == Vector2.INF:
 		return
-	var edge: Vector2 = hall.hit_point(hero.global_position)
-	var outward: Vector2 = edge - hall.global_position
-	if outward.length() < 0.01:
-		outward = Vector2.DOWN
-	var stand: Vector2 = edge + outward.normalized() * 60.0
 	if hero.global_position.distance_to(stand) > 40.0:
 		hero.issue_move(stand)
 		counts["orders"] += 1
 	# 到了那个点附近：什么都不做，等回血。基地补给是自动领的
+
+
+## 回家的点：友军主基地边缘外 60 像素。主基地没了返回 Vector2.INF
+func _stand_point() -> Vector2:
+	var ally: Dictionary = game.side("ally")
+	var hall = ally.get("hall")
+	if not is_instance_valid(hall) or hall.dead:
+		return Vector2.INF
+	var edge: Vector2 = hall.hit_point(hero.global_position)
+	var outward: Vector2 = edge - hall.global_position
+	if outward.length() < 0.01:
+		outward = Vector2.DOWN
+	return edge + outward.normalized() * 60.0
+
+
+## 远程英雄不被贴身（5.9）：守卫进了 120 像素就往营地外侧退 200 像素。退了返回真
+func _back_off(camp, guards: Array) -> bool:
+	if float(hero.stats.attack_range_px) <= 100.0:
+		return false
+	if _hp_ratio() >= _pf("keep_distance_hp_ratio"):
+		return false
+	if guards.size() < int(_pf("keep_distance_min_guards")):
+		return false
+	var close := 0
+	for guard in guards:
+		if is_instance_valid(guard) and hero.global_position.distance_to(guard.global_position) <= 120.0:
+			close += 1
+	if close == 0:
+		return false
+	var away: Vector2 = hero.global_position - camp.global_position
+	if away.length() < 1.0:
+		away = Vector2.DOWN
+	hero.issue_move(hero.global_position + away.normalized() * 200.0)
+	return true
 
 
 ## 开打一个新营地之前先整备（5.7）。返回假之前已经把该做的做了（回家、原地等）
@@ -547,12 +625,16 @@ func _note_retreat_from_camp() -> void:
 		_camp_retreats[id] = 0
 		_deferred[id] = {"level": hero.level + 1, "until": GameClock.now + _pf("retry_seconds")}
 		target_camp = null
+		_trace.append({"t": GameClock.now, "kind": "give_up", "camp": id})
 
 
-## 营地 id：camp_instance_id，空串就用 camp_key
+## 营地的名字：有 camp_instance_id 就用它；没有就用"营地 key@x,y"。标准和 Boss 关
+## 同一种营地有两个、都没有实例 id，只带 key 的话两个分不开
 func _camp_id(camp) -> String:
 	var id := String(camp.camp_instance_id)
-	return id if id != "" else String(camp.camp_key)
+	if id != "":
+		return id
+	return "%s@%d,%d" % [String(camp.camp_key), int(camp.global_position.x), int(camp.global_position.y)]
 
 
 ## 这个营地是不是被先放着了。升到要求等级、或者过了期限，就放出来再试
@@ -565,6 +647,69 @@ func _is_deferred(camp) -> bool:
 		_deferred.erase(id)
 		return false
 	return true
+
+
+func _try_connect_director() -> void:
+	if _director_connected or game == null or not is_instance_valid(game):
+		return
+	var director = game.enemy_wave_controller()
+	if director == null or not is_instance_valid(director):
+		return
+	director.wave_state_changed.connect(_on_wave_state)
+	_director_connected = true
+
+
+func _on_wave_state(id, wave_state, at) -> void:
+	match String(wave_state):
+		"warned":
+			_warned_at = float(at)
+		"active":
+			_active_waves[String(id)] = true
+		"resolved", "canceled":
+			_active_waves.erase(String(id))
+
+
+## 回防的一想（5.10）。用了这一想返回真
+func _tick_defend() -> bool:
+	if not _pb("defend"):
+		return false
+	if _warned_at > -INF and GameClock.now >= _warned_at + _pf("reaction_seconds"):
+		var point: Vector2 = _stand_point()
+		if point != Vector2.INF:
+			_signal("defend", point)
+		_warned_at = -INF
+	if _active_waves.is_empty():
+		return false
+	state = "defend"
+	var enemy = null
+	var best_d := 400.0
+	var enemy_player = game.side("enemy").get("player")
+	for unit in World.units:
+		if not is_instance_valid(unit) or unit.dead or unit.player != enemy_player:
+			continue
+		if unit.stats == null or unit.stats.kind != "unit":
+			continue
+		var d: float = unit.global_position.distance_to(hero.global_position)
+		if d < best_d:
+			best_d = d
+			enemy = unit
+	if enemy != null:
+		if hero.attack_target != enemy:
+			hero.issue_attack(enemy)
+			counts["orders"] += 1
+		return true
+	var home: Vector2 = _stand_point()
+	if home != Vector2.INF and hero.global_position.distance_to(home) > 40.0:
+		hero.issue_move(home)   # 纯移动：不被身后的野怪缠住；附近有敌人上一步已经处理了
+		counts["orders"] += 1
+	return true
+
+
+func _signal(kind: String, pos: Vector2) -> void:
+	game.hero_command._send_signal(kind, pos)
+	_last_signal_at = GameClock.now
+	counts["signals"] += 1
+	_trace.append({"t": GameClock.now, "kind": "signal", "signal": kind})
 
 
 ## 清完营地（5.8）。这个营地正是自己在打的：清空目标、发呆
