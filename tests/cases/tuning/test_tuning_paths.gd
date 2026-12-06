@@ -415,7 +415,9 @@ func test_manual_number_check_detects_stale_numbers() -> void:
 	if not FileAccess.file_exists(manual_path):
 		fail("找不到手册 %s，改坏的副本做不出来" % manual_path)
 		return
-	var text := FileAccess.get_file_as_string(manual_path)
+	# 下面拿整行做“完全相等”的比较：git 检出时换行符可能是 CRLF（本机 core.autocrlf=true，重新克隆或新建 worktree 都是这样），
+	# 行尾多一个 \r 就对不上。先统一成 LF，换行符是什么样的都能查
+	var text := FileAccess.get_file_as_string(manual_path).replace("\r\n", "\n")
 	eq(_manual_number_problems(text), [], "没改坏的原文查不出问题")
 	# 开头那一行：取到四个数字才做得出改坏开头的副本
 	var regex := RegEx.new()
