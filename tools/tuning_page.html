@@ -286,10 +286,16 @@ function pivotRows(list) {
   return html;
 }
 
+// 标题上的生效时机：整节都一样就写那一个；混着两种的写"部分要重开本局"，具体是哪几行看行内的标记
+function headerBadge(list) {
+  if (!mixedEffects(list)) return badge(list[0]);
+  return '<span class="badge restart" title="这一节里标了「重开本局生效」的几行要重开本局，其余的立刻生效">部分要重开本局</span>';
+}
+
 function sectionHtml(title, list) {
   const pivot = wantsPivot(list);
   const rows = pivot ? pivotRows(list) : flatRows(list);
-  return '<section class="card"><h2>' + esc(title) + badge(list[0]) + '</h2><table' + (pivot ? '' : ' class="flat"') + '>' + rows + '</table></section>';
+  return '<section class="card"><h2>' + esc(title) + headerBadge(list) + '</h2><table' + (pivot ? '' : ' class="flat"') + '>' + rows + '</table></section>';
 }
 
 function heroPreviewHtml() {
