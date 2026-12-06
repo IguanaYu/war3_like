@@ -166,11 +166,12 @@ func _capture(killer: Node) -> void:
 	EventBus.camp_captured.emit(self)
 
 
-## 有归属方时的清营：先快照，再发奖，最后把实际到账的差值发成一条战报（V2-01）
+## 有归属方时的清营：先快照，再让各系统给东西（钱包的金币行等），然后发奖，最后把实际到账的差值发成一条战报（V2-01）
 func _capture_with_reward(team: PlayerState) -> void:
 	var audience := "ally" if team.team == World.TEAM_ALLY else "enemy"
 	var lines: Array = []
 	var hero_snaps := _snapshot_heroes(team)
+	EventBus.camp_capture_rewards.emit(self, lines)
 	_apply_reward(team, lines, audience)
 	_give_xp(team)
 	_hero_delta_lines(hero_snaps, lines)

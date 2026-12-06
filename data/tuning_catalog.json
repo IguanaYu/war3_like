@@ -447,6 +447,24 @@
    ]
   },
   {
+   "key": "wallet",
+   "name_cn": "玩家的钱",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "收入",
+     "items": [
+      {"path": "constants.wallet.start_gold", "name_cn": "开局有多少金币", "int": true, "min": 0, "effect": "restart", "note": "开局时抄进钱包，重开本局才生效"},
+      {"path": "constants.wallet.gold_bounty_by_level[]", "name_cn": "英雄杀掉它得到的金币", "int": true, "min": 0, "index_label": "杀 %d 级单位时", "index_from_zero": true},
+      {"path": "constants.wallet.hero_kill_gold", "name_cn": "杀掉敌方英雄得到的金币", "int": true, "min": 0},
+      {"path": "constants.wallet.camp_gold_by_tier.*", "name_cn": "清掉据点得到的金币", "int": true, "min": 0, "names": {"light": "清掉轻档据点", "medium": "清掉中档据点", "heavy": "清掉重档据点"}},
+      {"path": "constants.wallet.bounty_report_seconds", "name_cn": "赏金战报最少隔多久出一张", "unit": "秒", "min": 0.5},
+      {"path": "constants.wallet.gain_text_seconds", "name_cn": "金币变化的提示保留多久", "unit": "秒", "min": 0.5}
+     ]
+    }
+   ]
+  },
+  {
    "key": "meta",
    "name_cn": "局外养成",
    "effect": "live",

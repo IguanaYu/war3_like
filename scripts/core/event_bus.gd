@@ -19,6 +19,9 @@ signal tier_changed(player_id: int, tier: int)
 ## 中立营地被清掉（PR6）
 signal camp_captured(camp)
 
+## 营地发清营奖励卡之前发一次。要在清营时给东西的系统，这时给，并往 lines 里追加自己的行（V3-02）
+signal camp_capture_rewards(camp: Node, lines: Array)
+
 ## 英雄升级（PR5）
 signal hero_leveled_up(hero, new_level: int)
 

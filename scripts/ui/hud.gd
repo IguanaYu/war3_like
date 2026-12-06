@@ -46,6 +46,8 @@ var hp_bar: StatBar
 var mana_bar: StatBar
 var xp_bar: StatBar
 var skill_buttons: Array = []        # 四个 SkillButton
+var wallet_label: Label              # 英雄面板第二行的金币（V3-02）
+var wallet_delta_label: Label        # 金币变化的"+N"提示
 var minimap: Minimap
 var pause_menu: PauseMenu
 var battle_feedback: BattleFeedback
@@ -62,6 +64,9 @@ var _gold_delta: int = 0
 var _lumber_delta: int = 0
 var _gold_delta_until: float = -1.0
 var _lumber_delta_until: float = -1.0
+var _wallet_last: int = -1
+var _wallet_delta: int = 0
+var _wallet_delta_until: float = -1.0
 
 
 func _ready() -> void:
@@ -132,6 +137,7 @@ func refresh() -> void:
 		_next_wave_refresh_at = GameClock.now + 0.2
 		_refresh_enemy_wave()
 	_refresh_hero(hero)
+	_refresh_wallet()
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
 		alert_label.text = ""
@@ -185,6 +191,27 @@ func _refresh_resource_delta(ally: PlayerState) -> void:
 		_lumber_delta = 0
 	resource_delta_label.visible = not parts.is_empty()
 	resource_delta_label.text = "  ".join(parts)
+
+
+## 英雄面板第二行的金币（V3-02）。变化提示照资源差值的做法：
+## 增加累进 _wallet_delta 并保留 wallet.gain_text_seconds（可调，立刻生效），
+## 减少只把累计减掉、最少到 0，到期归零。钱包不在时显示"金币 0"
+func _refresh_wallet() -> void:
+	var wallet = main.wallet
+	var gold := int(wallet.gold) if wallet != null and is_instance_valid(wallet) else 0
+	wallet_label.text = "金币 %d" % gold
+	var now := GameClock.now
+	if _wallet_last >= 0:
+		if gold > _wallet_last:
+			_wallet_delta += gold - _wallet_last
+			_wallet_delta_until = now + float(DataRegistry.const_value("wallet.gain_text_seconds", 1.5))
+		elif gold < _wallet_last:
+			_wallet_delta = maxi(0, _wallet_delta - (_wallet_last - gold))
+	if _wallet_delta_until < now:
+		_wallet_delta = 0
+	_wallet_last = gold
+	wallet_delta_label.visible = _wallet_delta > 0
+	wallet_delta_label.text = ("+%d" % _wallet_delta) if _wallet_delta > 0 else ""
 
 
 ## 关闭已打开的战报详情面板，供 04 的 Esc 优先级使用。有打开项时返回 true
@@ -354,7 +381,7 @@ func _build() -> void:
 	camp_label = _right_label(top_right, UITheme.FONT_BODY)
 	time_label = _right_label(top_right, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
 
-	# 底中：英雄面板
+	# 底中：英雄面板（V3-02 起两行，y 572–712，底边距 -8 不变）
 	var panel := PanelContainer.new()
 	panel.name = "HeroPanel"
 	panel.anchor_left = 0.5
@@ -363,15 +390,20 @@ func _build() -> void:
 	panel.anchor_bottom = 1.0
 	panel.offset_left = -300.0
 	panel.offset_right = 300.0
-	panel.offset_top = -100.0
+	panel.offset_top = -148.0
 	panel.offset_bottom = -8.0
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	root.add_child(panel)
+	# 第一行头像 / 名字 / 条 / 技能，第二行金币和物品栏（04 放格子）
+	var rows := VBoxContainer.new()
+	rows.name = "Rows"
+	rows.add_theme_constant_override("separation", 8)
+	panel.add_child(rows)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	panel.add_child(row)
+	rows.add_child(row)
 	portrait = TextureRect.new()
 	portrait.name = "Portrait"
 	portrait.custom_minimum_size = Vector2(72.0, 72.0)
@@ -411,6 +443,26 @@ func _build() -> void:
 		b.setup(i, SKILL_KEYS[i])
 		skills.add_child(b)
 		skill_buttons.append(b)
+	# 第二行：金币（V3-02），04 以后右边放 6 个物品格
+	var item_row := HBoxContainer.new()
+	item_row.name = "ItemRow"
+	item_row.add_theme_constant_override("separation", 4)
+	item_row.custom_minimum_size = Vector2(0.0, 40.0)
+	item_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.add_child(item_row)
+	wallet_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_GOLD)
+	wallet_label.name = "WalletLabel"
+	wallet_label.custom_minimum_size = Vector2(150.0, 40.0)
+	wallet_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wallet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	wallet_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item_row.add_child(wallet_label)
+	wallet_delta_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_GOOD)
+	wallet_delta_label.name = "WalletDeltaLabel"
+	wallet_delta_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wallet_delta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wallet_delta_label.visible = false
+	item_row.add_child(wallet_delta_label)
 
 	# 左下：小地图
 	var map_frame := PanelContainer.new()
@@ -470,7 +522,7 @@ func _build() -> void:
 	sustain_strip.name = "SustainStrip"
 	root.add_child(sustain_strip)
 
-	# 命令提示（V2-04）：底中，补给条上方
+	# 命令提示（V2-04）：底中，补给条上方（V3-02 起面板加高一行，这块整体上移）
 	command_hint_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_ALERT)
 	command_hint_label.name = "CommandHint"
 	command_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -481,8 +533,8 @@ func _build() -> void:
 	command_hint_label.anchor_bottom = 1.0
 	command_hint_label.offset_left = -300.0
 	command_hint_label.offset_right = 300.0
-	command_hint_label.offset_top = -188.0
-	command_hint_label.offset_bottom = -156.0
+	command_hint_label.offset_top = -224.0
+	command_hint_label.offset_bottom = -192.0
 	command_hint_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	command_hint_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	command_hint_label.visible = false

@@ -14,7 +14,7 @@ var _field_button: Button
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# 底中锚定：横向 ±248，底偏移 -144 ~ -108（参考 x=392–888、y=576–612）
+	# 底中锚定：横向 ±248，底偏移 -188 ~ -152（V3-02 起英雄面板加高一行，上移 44；参考 x=392–888、y=532–568）
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	anchor_left = 0.5
 	anchor_right = 0.5
@@ -22,8 +22,8 @@ func _init() -> void:
 	anchor_bottom = 1.0
 	offset_left = -248.0
 	offset_right = 248.0
-	offset_top = -144.0
-	offset_bottom = -108.0
+	offset_top = -188.0
+	offset_bottom = -152.0
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
 

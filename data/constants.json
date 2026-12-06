@@ -96,5 +96,14 @@
   "field_hp_ratio": 0.25,
   "field_mana_ratio": 0.25,
   "float_text_interval": 3.0
+ },
+ "wallet": {
+  "_note": "玩家自己的钱（V3-02），和队友的金木各归各的。gold_bounty_by_level 按被杀单位的等级查杀它得多少金币；camp_gold_by_tier 按据点档位查清掉它得多少",
+  "start_gold": 0,
+  "gold_bounty_by_level": [0, 4, 7, 10, 14, 18, 24, 32, 42, 55, 70],
+  "hero_kill_gold": 45,
+  "camp_gold_by_tier": {"light": 50, "medium": 110, "heavy": 200},
+  "bounty_report_seconds": 3.0,
+  "gain_text_seconds": 1.5
  }
 }
