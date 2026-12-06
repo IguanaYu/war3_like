@@ -1,6 +1,7 @@
 extends "res://tests/support/test_case.gd"
 ## 调数值（Tuning）：可调目录能展开、每一类数值都能按路径读写、改动表的保存 / 读取 / 恢复默认。
 ## 这里的改动都写进内存里的数据，所以每个测试结束后重读一遍底表还原。
+## 末尾两个测试还核对 docs/调数值手册.md 里的数字：改了可调目录忘了同步手册，测试会失败并写出两边的数字。
 
 const TEST_FILE := "user://test_tuning_paths.json"
 const BLIZZARD := "skills.skills.blizzard.levels[0].wave_damage"
@@ -326,3 +327,130 @@ func test_hero_preview_follows_tuning() -> void:
 	near(float(preview[1]["lv1_hp"]), 700.0, 0.001, "山丘之王 1 级血量 = 75 + 25 × 25")
 	_tuning.set_value("heroes.rules.hp_per_str", 30.0, false)
 	near(float(_tuning.state()["hero_preview"][0]["lv1_hp"]), 530.0, 0.001, "每点力量 30 血之后跟着变")
+
+
+## 手册 docs/调数值手册.md 里的数字和程序里实际展开出来的对一遍：开头“现在的数据”那一行，加“能调什么”表。
+## 全对得上返回空数组；对不上的返回问题说明，每条都写着手册里写的和实际的各是多少。
+func _manual_number_problems(text: String) -> Array:
+	var problems: Array = []
+	var entries: Array = _tuning.entries()
+	var groups: Array = _tuning.groups()
+	var restart := 0
+	for entry in entries:
+		if entry.get("effect", "") == "restart":
+			restart += 1
+	var actual := [entries.size(), groups.size(), entries.size() - restart, restart]
+	# 第一处：开头“现在的数据”那一行里的四个数字
+	var regex := RegEx.new()
+	regex.compile("能调 \\*\\*(\\d+)\\*\\* 项，分 \\*\\*(\\d+)\\*\\* 组；其中 \\*\\*(\\d+)\\*\\* 项立刻生效，\\*\\*(\\d+)\\*\\* 项要重开本局")
+	var found := regex.search(text)
+	var written: Array = []
+	if found != null:
+		for i in 4:
+			written.append(int(found.get_string(i + 1)))
+	if found == null or written.size() != 4:
+		problems.append("手册里找不到“现在的数据”那一行（“能调 **N** 项，分 **N** 组；其中 **N** 项立刻生效，**N** 项要重开本局”的格式）")
+	else:
+		if int(written[0]) != int(actual[0]):
+			problems.append("手册开头写能调 %d 项，实际是 %d 项" % [int(written[0]), int(actual[0])])
+		if int(written[1]) != int(actual[1]):
+			problems.append("手册开头写分 %d 组，实际是 %d 组" % [int(written[1]), int(actual[1])])
+		if int(written[2]) != int(actual[2]):
+			problems.append("手册开头写 %d 项立刻生效，实际是 %d 项" % [int(written[2]), int(actual[2])])
+		if int(written[3]) != int(actual[3]):
+			problems.append("手册开头写 %d 项要重开本局，实际是 %d 项" % [int(written[3]), int(actual[3])])
+	# 第二处：“能调什么”表：数据行的行数、每行的分组名和项数
+	var lines: PackedStringArray = []
+	for raw_line in text.split("\n"):
+		lines.append(raw_line.strip_edges())
+	var header := "| 分组 | 能调什么 | 要重开本局的 | 项数 |"
+	var header_index := -1
+	for i in lines.size():
+		if lines[i] == header:
+			header_index = i
+			break
+	if header_index < 0:
+		problems.append("手册里找不到“能调什么”表（表头 | 分组 | 能调什么 | 要重开本局的 | 项数 |）")
+	else:
+		var rows: Array = []
+		var row_index := header_index + 2
+		while row_index < lines.size() and lines[row_index].begins_with("|"):
+			rows.append(lines[row_index])
+			row_index += 1
+		if rows.size() != groups.size():
+			problems.append("“能调什么”表有 %d 行数据，实际分 %d 组" % [rows.size(), groups.size()])
+		for g in groups.size():
+			if g >= rows.size():
+				break
+			var cells: PackedStringArray = String(rows[g]).split("|")
+			if cells.size() < 3:
+				problems.append("“能调什么”表第 %d 行：按 | 切出来的格子不够，格式不对（%s）" % [g + 1, rows[g]])
+				continue
+			var written_name := cells[1].strip_edges()
+			var written_count := cells[cells.size() - 2].strip_edges()
+			if written_name != String(groups[g]["name"]):
+				problems.append("“能调什么”表第 %d 行：写的分组是“%s”，实际是“%s”" % [g + 1, written_name, groups[g]["name"]])
+			if written_count != str(groups[g]["count"]):
+				problems.append("“能调什么”表第 %d 行：写的项数是 %s，实际是 %d" % [g + 1, written_count, groups[g]["count"]])
+	return problems
+
+
+## 手册里的数字过期了要能查出来：核对结果必须是空数组
+func test_manual_numbers_are_current() -> void:
+	var manual_path := "res://docs/调数值手册.md"
+	if not FileAccess.file_exists(manual_path):
+		fail("找不到手册 %s，没法核对手册里的数字" % manual_path)
+		return
+	var problems: Array = _manual_number_problems(FileAccess.get_file_as_string(manual_path))
+	for problem in problems:
+		print("    手册数字过期：%s" % problem)
+	if not problems.is_empty():
+		problems.append("改了 data/tuning_catalog.json 就要同步改 docs/调数值手册.md（AGENTS.md 硬规矩 11）")
+	eq(problems, [], "手册里的数字和程序里的实际数字一致")
+
+
+## 证明上面的检查真的能发现过期：把手册改坏几种，每一种都得查出问题来
+func test_manual_number_check_detects_stale_numbers() -> void:
+	var manual_path := "res://docs/调数值手册.md"
+	if not FileAccess.file_exists(manual_path):
+		fail("找不到手册 %s，改坏的副本做不出来" % manual_path)
+		return
+	var text := FileAccess.get_file_as_string(manual_path)
+	eq(_manual_number_problems(text), [], "没改坏的原文查不出问题")
+	# 开头那一行：取到四个数字才做得出改坏开头的副本
+	var regex := RegEx.new()
+	regex.compile("能调 \\*\\*(\\d+)\\*\\* 项，分 \\*\\*(\\d+)\\*\\* 组；其中 \\*\\*(\\d+)\\*\\* 项立刻生效，\\*\\*(\\d+)\\*\\* 项要重开本局")
+	var found := regex.search(text)
+	if found == null:
+		fail("手册里找不到“现在的数据”那一行，改坏开头的副本做不出来")
+		return
+	var numbers: Array = []
+	for i in 4:
+		numbers.append(int(found.get_string(i + 1)))
+	# 表里第一行数据：取到才做得出改坏表的副本
+	var lines := text.split("\n")
+	var header_index := -1
+	for i in lines.size():
+		if lines[i] == "| 分组 | 能调什么 | 要重开本局的 | 项数 |":
+			header_index = i
+			break
+	if header_index < 0 or header_index + 2 >= lines.size() or not lines[header_index + 2].begins_with("|"):
+		fail("手册里找不到“能调什么”表的数据行，改坏表的副本做不出来")
+		return
+	var first_row := lines[header_index + 2]
+	var cells := first_row.split("|")
+	if cells.size() < 6:
+		fail("“能调什么”表第一行格子不够，改坏表的副本做不出来（%s）" % first_row)
+		return
+	var name_cell := cells[1].strip_edges()
+	var count_cell := cells[cells.size() - 2].strip_edges()
+	var stale_cases := [
+		["总项数加 1", text.replace("能调 **%d** 项" % numbers[0], "能调 **%d** 项" % (int(numbers[0]) + 1))],
+		["要重开本局的项数加 1", text.replace("**%d** 项要重开本局" % numbers[3], "**%d** 项要重开本局" % (int(numbers[3]) + 1))],
+		["第一个分组的项数加 1", text.replace(first_row, first_row.replace("| %s |" % count_cell, "| %s |" % str(int(count_cell) + 1)))],
+		["删掉表里第一行的分组", text.replace(first_row + "\n", "")],
+		["第一个分组的名字改掉一个字", text.replace(first_row, first_row.replace("| %s |" % name_cell, "| %s |" % ("X" + name_cell.substr(1))))],
+	]
+	for case in stale_cases:
+		var problems: Array = _manual_number_problems(case[1])
+		ok(not problems.is_empty(), "改坏了能查出来（%s）" % case[0])
