@@ -272,3 +272,62 @@ func test_no_file_without_out_path() -> void:
 	var record: Dictionary = rec.finish("timeout")
 	ok(not record.is_empty(), "返回了记录")
 	ok(not FileAccess.file_exists(TEST_RECORD), "没有写文件")
+
+
+## 时间线（01b）：每 10 秒一行，结束时补一行；每行字段齐全，开局快照的数对得上
+func test_timeline_rows() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	await seconds(25)
+	var record: Dictionary = rec.finish("timeout")
+	var timeline: Array = record["timeline"]
+	ok(timeline.size() >= 3, "时间线至少 3 行（10 秒、20 秒各一行，结束时补一行，实际 %d）" % timeline.size())
+	if timeline.is_empty():
+		return
+	near(float(timeline[0]["t"]), 10.0, 0.5, "第一行在 10 秒附近")
+	for row: Dictionary in timeline:
+		ok(row.has("hero") and row.has("ally") and row.has("enemy") and row.has("camps_cleared"),
+			"每一行都有 hero、ally、enemy、camps_cleared")
+	var first: Dictionary = timeline[0]
+	eq(int(first["hero"]["level"]), 1, "第一行英雄是 1 级")
+	near(float(first["ally"]["hall"]), 1.0, 0.001, "第一行友军主基地满血")
+	eq(int(first["camps_cleared"]), 0, "第一行还没清营")
+	ok(float(first["ally"]["gold"]) >= 0.0, "第一行友军的金不小于 0")
+
+
+## 时钟被拨快（01b）：时间线对齐，最多一行，不连补 16 行
+func test_timeline_aligns_after_clock_jump() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	GameClock.now = 160.0
+	await frames(2)
+	var record: Dictionary = rec.finish("timeout")
+	ok(record["timeline"].size() <= 1, "时间线最多 1 行（对齐了，实际 %d）" % record["timeline"].size())
+
+
+## extras（01b）：Callable 并进记录顶层，不是 Callable 的跳过；挨的打按"谁打的"分组
+func test_extras_and_damage_by_source() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	rec.extras["answer"] = func() -> int: return 42
+	rec.extras["not_callable"] = 7
+	var camp = _find_camp("tutorial_scouts")
+	var guard = null
+	if camp != null:
+		for candidate in camp.guards:
+			if is_instance_valid(candidate) and not candidate.dead:
+				guard = candidate
+				break
+	ok(guard != null, "找到了还活着的斥候营守卫")
+	if guard == null:
+		return
+	game.hero.take_damage(30.0, guard, "hero", true)
+	await frames(2)
+	var record: Dictionary = rec.finish("timeout")
+	eq(int(record.get("answer", -1)), 42, "extras 里的 Callable 被调了一次，结果并进记录")
+	ok(not record.has("not_callable"), "不是 Callable 的跳过")
+	var taken: Dictionary = record["damage_taken_by"]
+	var guard_key := String(guard.stats.key)
+	ok(taken.has(guard_key) and float(taken[guard_key]) > 0.0, "守卫的 key 在 damage_taken_by 里且大于 0")
+	near(float(taken.get(guard_key, -1.0)), float(record["per_minute"][0]["hero_damage_taken"]), 0.001,
+		"按来源分组的伤害和当分钟的 hero_damage_taken 一致")

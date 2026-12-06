@@ -5,12 +5,13 @@ extends Node
 ## 挂着它和没挂，对局结果必须一样：这里不改任何游戏状态、不发信号、不碰 World.rng。
 ## 规格：docs/plans/pt/01_对局记录器.md
 
-const VERSION := 1
+const VERSION := 2
 const SAMPLE_SECONDS := 1.0            # 多少游戏秒采一次样
 const DEFAULT_STUCK_SECONDS := 120.0   # 连续这么多秒没进展算"卡住"
 const COMBAT_MEMORY_SECONDS := 3.0     # 最近一次交战后这么多秒内算"在打架"
 const CAMP_ENTER_MARGIN := 50.0        # 走进营地圈外这么多像素算"到过这个营地"
 const DEATH_NEAR_MARGIN := 60.0        # 死在营地追击范围外这么多像素内算"死在这个营地"
+const TIMELINE_SECONDS := 10.0         # 多少游戏秒记一行时间线（01b）
 
 var game: Node = null                  # 关卡场景（main.gd）
 var run_meta: Dictionary = {}          # 这一局是谁、怎么跑的，见规格 4.1
@@ -18,9 +19,13 @@ var stuck_seconds: float = DEFAULT_STUCK_SECONDS
 var out_path: String = ""              # 写到哪；空 = 不写文件
 var last_record: Dictionary = {}       # finish() 算出来的记录
 var finished: bool = false
+var extras: Dictionary = {}            # 结束时要并进记录的附加内容：名字 -> Callable（01b），见规格 4.2
 
 var _start_ms: int = 0
 var _next_sample_at: float = 0.0
+var _next_timeline_at: float = 0.0
+var _timeline: Array = []              # 每 TIMELINE_SECONDS 一行的整局快照（01b，4.5）
+var _damage_taken_by: Dictionary = {}  # 英雄挨的打按"谁打的"分组：stats.key -> 总伤害（01b）
 var _min_hero_hp_ratio: float = 1.0
 var _min_ally_hall_ratio: float = 1.0
 var _ally_hall = null                  # 友军主基地（可能是已释放的建筑，不标类型）
@@ -79,6 +84,7 @@ func setup(game_node: Node) -> void:
 		"bot": {},
 		"max_minutes": float(minutes_arg) if minutes_arg != "" else 0.0,
 		"tag": arg_value("--tag="),
+		"build": "",
 	}
 	if out_arg != "":
 		out_path = out_arg
@@ -118,6 +124,8 @@ func setup(game_node: Node) -> void:
 	_try_connect_director()
 	_start_ms = Time.get_ticks_msec()
 	_next_sample_at = GameClock.now + SAMPLE_SECONDS
+	_next_timeline_at = GameClock.now + TIMELINE_SECONDS
+	_damage_taken_by = {}
 
 
 func _exit_tree() -> void:
@@ -186,7 +194,14 @@ func _physics_process(delta: float) -> void:
 	if _pending_respawn and hero != null:
 		_deaths[-1]["respawn_seconds"] = hero.respawn_seconds
 		_pending_respawn = false
-	# 5 波次导演没连上就再试一次（每秒最多一次）
+	# 5 时间线（01b）：和采样一样，时钟被拨快就对齐、不补行
+	while GameClock.now >= _next_timeline_at:
+		if GameClock.now - _next_timeline_at > 2.0:
+			_next_timeline_at = GameClock.now   # 时钟被拨快了：对齐，不补行
+		else:
+			_timeline.append(_timeline_row())
+			_next_timeline_at += TIMELINE_SECONDS
+	# 6 波次导演没连上就再试一次（每秒最多一次）
 	if not _director_connected:
 		_director_retry_timer += delta
 		if _director_retry_timer >= 1.0:
@@ -265,6 +280,9 @@ func finish(result: String) -> Dictionary:
 	var per_minute: Array = []
 	for m in minutes:
 		per_minute.append(_minute_bins[m])
+	# 时间线收尾（01b）：空的，或者最后一行比结束早 2 秒以上，补一行
+	if _timeline.is_empty() or seconds - float(_timeline[-1]["t"]) > 2.0:
+		_timeline.append(_timeline_row())
 	var record := {
 		"version": VERSION,
 		"run_meta": run_meta,
@@ -278,9 +296,16 @@ func finish(result: String) -> Dictionary:
 		"feedback": _feedback,
 		"time_budget": _time_budget,
 		"per_minute": per_minute,
+		"damage_taken_by": _damage_taken_by,
+		"timeline": _timeline,
 		"stuck": stuck,
 		"wall_seconds": float(Time.get_ticks_msec() - _start_ms) / 1000.0,
 	}
+	# extras（01b）：值是 Callable 就调一次，结果放进记录顶层；不是 Callable 的跳过
+	for extra_name in extras:
+		var extra_value = extras[extra_name]
+		if extra_value is Callable:
+			record[extra_name] = extra_value.call()
 	last_record = record
 	if out_path != "":
 		DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
@@ -352,6 +377,64 @@ func _classify_sample() -> void:
 		if String(supply.get("base_state", "")) == "restoring" or String(supply.get("field_state", "")) == "channeling":
 			category = "heal"
 	_time_budget[category] += SAMPLE_SECONDS
+
+
+## 时间线的一行（01b，4.5）：整局在这个游戏时刻的快照，一行是一个切片不是一段时间
+func _timeline_row() -> Dictionary:
+	var row := {
+		"t": GameClock.now,
+		"hero": {"x": -1.0, "y": -1.0, "hp": -1.0, "mana": -1.0, "level": -1, "xp": -1.0},
+		"ally": _timeline_side_row("ally"),
+		"enemy": _timeline_side_row("enemy"),
+		"camps_cleared": 0,
+	}
+	if game != null and is_instance_valid(game):
+		row["camps_cleared"] = game.camps_cleared_by(game.ally_player())
+		if game.hero != null and is_instance_valid(game.hero):
+			var hero = game.hero
+			var mana_max: float = hero.max_mana()
+			row["hero"] = {
+				"x": hero.global_position.x,
+				"y": hero.global_position.y,
+				"hp": _node_hp_ratio(hero),
+				"mana": 0.0 if mana_max <= 0.0 else clampf(hero.mana / mana_max, 0.0, 1.0),
+				"level": int(hero.level),
+				"xp": float(hero.xp),
+			}
+	return row
+
+
+## 时间线里一个势力的快照；这一边取不到（关卡没有这一边）就写空字典
+func _timeline_side_row(side_name: String) -> Dictionary:
+	if game == null or not is_instance_valid(game):
+		return {}
+	var side: Dictionary = game.side(side_name)
+	var player = side.get("player")
+	if player == null or not is_instance_valid(player):
+		return {}
+	var units := 0
+	var workers := 0
+	for unit in World.units:
+		if not is_instance_valid(unit) or unit.dead or unit.get("stats") == null:
+			continue
+		if unit.player != player:
+			continue
+		var kind: String = unit.stats.kind
+		if kind == "unit":
+			units += 1
+		elif kind == "worker":
+			workers += 1
+	var hall = side.get("hall")
+	var hall_ratio := 0.0
+	if hall != null and is_instance_valid(hall) and not hall.dead:
+		hall_ratio = _node_hp_ratio(hall)
+	return {
+		"gold": int(player.gold),
+		"lumber": int(player.lumber),
+		"units": units,
+		"workers": workers,
+		"hall": hall_ratio,
+	}
 
 
 # ---------------------------------------------------------------------------
@@ -438,6 +521,13 @@ func _on_unit_damaged(unit, amount, source) -> void:
 	if unit == game.hero:
 		var bin: Dictionary = _minute_bin()
 		bin["hero_damage_taken"] = float(bin["hero_damage_taken"]) + float(amount)
+		# 挨的打按"谁打的"分组（01b）；来源不明的记在空串下
+		var source_key := ""
+		if source != null and is_instance_valid(source):
+			var source_stats = source.get("stats")
+			if source_stats != null and source_stats.get("key") is String:
+				source_key = source_stats.get("key")
+		_damage_taken_by[source_key] = float(_damage_taken_by.get(source_key, 0.0)) + float(amount)
 		return
 	if source == game.hero:
 		var bin: Dictionary = _minute_bin()
