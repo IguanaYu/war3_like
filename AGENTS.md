@@ -27,7 +27,7 @@ PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的�
 
 ## 常用命令
 
-命令都在工程根目录 `E:\godot\war3_like` 下执行。下表的 `GODOT` 指 `E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe`。`tools\verify.bat` 和 `tools\tune.bat` 会先用环境变量 `GODOT`，没设才用这个路径。
+命令都在工程根目录 `E:\godot\war3_like` 下执行。下表的 `GODOT` 指 `E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe`。`tools\verify.bat` 和 `tools\tune.bat` 会先用环境变量 `GODOT`；没设就用这个路径；这个路径不存在时，再用 `E:\godot\Godot_v4.6.1-stable_win64_console.exe`。
 
 | 做什么 | PowerShell / cmd | Git Bash |
 |---|---|---|

@@ -301,9 +301,9 @@
   3. 立刻生效：`unit`、`worker`、`hero`、`building`、`faction_ai`、`army_brain`、`ally_blueprints` 各加 `refresh_from_data()`，`main.gd` 监听新信号 `EventBus.tuning_changed`。只新增函数，原来 `setup()` / `_ready()` 里读数据的几行原样挪进函数。
   4. 页面和本地小服务：`scripts/dev/tuning_server.gd`（`TCPServer` 手写的最小 HTTP，只监听 127.0.0.1，POST 只收 JSON）、`tools/tuning_page.html`（单文件，不依赖网络）、`shell.gd` 带窗口运行时启动并打印网址，游戏里按 F8 打开。
   5. 游戏没开时的启动器：`tools\tune.bat` + `tools/tune_server.gd`，改的是下次启动用的数值。
-  6. `tools\verify.bat` 认环境变量 `GODOT`（本机引擎在 `E:\godot\Godot_v4.6.1-stable_win64_console.exe`，不在原来的默认路径）。
+  6. `tools\verify.bat` 和 `tools\tune.bat` 找引擎的顺序相同：先看环境变量 `GODOT`，没设用项目事实表里的路径，那个路径不存在再试 `E:\godot\Godot_v4.6.1-stable_win64_console.exe`（本机的引擎在这里，原来的默认路径在本机不存在）。所以这两个脚本在本机不设环境变量也能直接跑。
   7. 文档：新建 `docs/design/数值调整方案.md`；`AGENTS.md` / `CLAUDE.md` 加硬规矩 11（两份逐字节相同）；总纲第 3、4、6、8、9 节；`docs/README.md`。
-- 验证输出：`tools\verify.bat`（配 `GODOT`）-> ALL PASSED（脚本 104 / 测试 330 / 检查 6570，界面检查全部通过）；`tools\verify.bat tuning` -> 30 测试 / 3644 检查。三关 12 分钟模拟全部 `SIM RESULT: PASS`，和开工前（`main@f5b303a`）逐行一致：tutorial 34 行（友方 2 次、敌方 4 次；死亡 42；最大交战 8）；standard 26 行（2 / 3；死亡 55；最大交战 9）；boss 26 行（0 / 4；死亡 58；最大交战 5，交火判据 6 / 6）。所有输出无 SCRIPT ERROR 或 ERROR:。
+- 验证输出：`tools\verify.bat` -> ALL PASSED（脚本 104 / 测试 330 / 检查 6570，界面检查全部通过）。最后一次是不设 `GODOT` 直接跑的：退出码 0，没有 SCRIPT ERROR 或 ERROR: 开头的行；`tools\verify.bat tuning` -> 30 测试 / 3644 检查。两个启动脚本"找引擎"的那一段另外干跑过 16 种情况（环境变量设没设、项目事实表里的路径在不在、本机的路径在不在），只打印选中的路径，不启动引擎。三关 12 分钟模拟全部 `SIM RESULT: PASS`，和开工前（`main@f5b303a`）逐行一致：tutorial 34 行（友方 2 次、敌方 4 次；死亡 42；最大交战 8）；standard 26 行（2 / 3；死亡 55；最大交战 9）；boss 26 行（0 / 4；死亡 58；最大交战 5，交火判据 6 / 6）。所有输出无 SCRIPT ERROR 或 ERROR:。
 - 页面实测（本机 Chrome，真实的鼠标点击和键盘输入）：接口 28 项、流程 50 项全过。包括：打开、切分组、暴风雪每波伤害 40 改 80（那一行变黄、保存按钮亮并写"1 项没保存"）、越界值被拒并说明原因、保存后 `data/tuning.json` 里是 `{"base": 40.0, "value": 80.0}`、单项撤销、恢复全部默认（先弹确认框）、保存后文件清空、搜索、只看改过的、九个分组在 1280 宽的窗口里都不被撑宽、改了英雄力量后血量预览跟着变。截图在 `C:\temp\tuning_shots\`（10 到 23 号是流程，30 号是游戏运行中的页面，31 到 37 号是标记改动之后的分组）。
 - 带窗口实测：游戏启动后打印 `TUNING PAGE: http://127.0.0.1:8765/`；按 F8 打印 `TUNING PAGE: F8 -> …`，浏览器打开页面后打印 `TUNING PAGE: 页面已加载 …`；页面顶上显示"● 游戏运行中 · 标题画面"；两次运行都是正常关窗（退出码 0），没有 ERROR 行。
 - 和规格不一致的地方：没有规格，按用户批准的计划做。计划之外动了产品代码的地方：
