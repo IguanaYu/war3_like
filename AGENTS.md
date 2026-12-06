@@ -23,16 +23,18 @@ PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的�
 | 旧工程 | `E:\godot\rts\godot_rts_start`：以前做的 RTS，只用来借鉴思路，不复制代码 |
 | 界面校验插件 | `E:\godot\rts\godot-ui-safety`（MIT）：PR7 把它的 5 个文件复制进 `addons\ui_safety\`，原样用，不要改 |
 | 存档 | `user://war3_like_save.json`（功勋、进度、养成）。测试里把它指到别的文件，别写玩家的真存档 |
+| 调数值 | 网页：游戏里按 F8，游戏没开时双击 `tools\tune.bat`。改动存 `data/tuning.json`，能调哪些在 `data/tuning_catalog.json`。设计见 `docs/design/数值调整方案.md` |
 
 ## 常用命令
 
-命令都在工程根目录 `E:\godot\war3_like` 下执行。下表的 `GODOT` 指 `E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe`。
+命令都在工程根目录 `E:\godot\war3_like` 下执行。下表的 `GODOT` 指 `E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe`。`tools\verify.bat` 和 `tools\tune.bat` 会先用环境变量 `GODOT`，没设才用这个路径。
 
 | 做什么 | PowerShell / cmd | Git Bash |
 |---|---|---|
 | 一键验证：导入、脚本检查、全部测试、界面越界检查（PR7 起四步） | `tools\verify.bat` | `cmd //c "tools\verify.bat"` |
-| 只跑某个 PR 的测试 | `tools\verify.bat pr2` | `cmd //c "tools\verify.bat pr2"` |
-| 带窗口运行游戏（PR7 起从标题画面开始） | `"GODOT" --path .` | `"/e/godot/tools/godot461/Godot_v4.6.1-stable_win64_console.exe" --path .` |
+| 只跑某个 PR 的测试（调数值相关的用 `tuning`） | `tools\verify.bat pr2` | `cmd //c "tools\verify.bat pr2"` |
+| 打开调数值页面（游戏没开时；改的是下次启动用的数值） | `tools\tune.bat` | `cmd //c "tools\tune.bat"` |
+| 带窗口运行游戏（PR7 起从标题画面开始；调数值页面同时在后台启动，按 F8 打开） | `"GODOT" --path .` | `"/e/godot/tools/godot461/Godot_v4.6.1-stable_win64_console.exe" --path .` |
 | 12 分钟双 AI 模拟，加速跑（PR2 起） | `"GODOT" --headless --fixed-fps 60 --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12` | 同左，路径换成 Git Bash 写法 |
 | 指定关卡的模拟（PR7 起：`tutorial` / `standard` / `boss`） | 同上加 `--level=boss` | 同左 |
 | 带窗口观看模拟，真实速度 | `"GODOT" --path . res://scenes/dev/sim_ai_vs_ai.tscn -- --minutes=12` | 同上 |
@@ -55,6 +57,7 @@ PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的�
 8. 规格没写到的地方，选最简单的做法，并记进 `PROGRESS.md` 的"偏离与待定"，不要停下来等。
 9. **改了显示（贴图、颜色、图层、界面）必须存截图看**。无头测试对"东西被盖住了""跑到屏幕外了"一无所知。
 10. **不要改 `PROGRESS.md` 里别人写的回执**，只在文末追加自己的。
+11. **新功能的玩法数值写进 `data/` 的数据表，不要写死在脚本里；要给人调的在 `data/tuning_catalog.json` 登记**（名字、分组、单位、范围、什么时候生效）。登记前想清楚这个数是"用到时才去读"还是"开局 / 生成时抄了一份"：后者要么写 `refresh_from_data()`，要么标 `restart`，不能标错。`data/tuning.json` 是用页面存下来的调参结果：规格没写就不要动它，也不要拿它当默认值去改。怎么判断、检查清单见 `docs/design/数值调整方案.md` 第 4、7 节。
 
 ## 完成一个 PR
 
@@ -78,4 +81,7 @@ PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的�
 - 退出时报"resources still in use"：多半是测试里覆盖了 `teardown()` 却没调 `super.teardown()`，或者把场景树暂停了没解除。
 - 想看 AI 在干什么：模拟命令加 `--verbose`，会打印每次建造、研究、升级和军队的状态切换。
 - 看不到单位、或者东西被盖住了：存一张截图，先查 `z_index`（地面 -10、营地 -5、营地装饰 -4、单位 0、特效 2 到 4）。
+- 调数值页面打不开：带窗口运行时看控制台有没有 `TUNING PAGE:` 这一行。没有就是无头运行、导出版，或者加了 `--tuning=off`；端口被占会往后挪，网址以打印出来的为准。
+- 页面改了数值，游戏里没变：先看那一项标的是不是"重开本局生效"。标着"立刻生效"却没变，多半是那个系统开局时抄了一份、又没有 `refresh_from_data()`，按 `docs/design/数值调整方案.md` 第 4 节处理。
+- 规格把数据文件整份替换之后，控制台出现 `TUNING: … 不在可调目录里，忽略了`，或者页面提示"底表已变"：是玩家以前用页面保存过的旧路径，预期行为，不用修。
 - 想知道更多调试手段：总纲第 12 节。
