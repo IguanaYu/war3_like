@@ -122,6 +122,10 @@ var _base_modulate := Color.WHITE    # 贴图的本色（数据里的 tint），
 # 限时效果（PR5）：到点自动消失的属性加成、召唤物的存活时间
 var _timed_modifiers: Array = []    # 每项 {"source": 来源, "stat": 属性, "until": 到期时间}
 var timed_life_until: float = -1.0  # > 0 表示活到这个游戏时间为止（召唤物用）
+## 召唤物按技能等级放大血量和攻击的倍数（1 = 不放大）。skill_effects._summon 召唤时记下，
+## refresh_from_data 重算基础值时要乘上，不然一调数值召唤物就被打回原形
+var summon_hp_scale: float = 1.0
+var summon_damage_scale: float = 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -143,6 +147,12 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 	})
 	hp = float(stats.hp)
 	mana = float(stats.mana)
+	_load_unit_rules()
+	_overlay_phase = World.rng.randi_range(0, 5)
+
+
+## 从 data/constants.json 的 unit 一节读规则常量
+func _load_unit_rules() -> void:
 	var unit_cfg: Dictionary = DataRegistry.constants.get("unit", {})
 	acquire_range = float(unit_cfg.get("acquire_range_px", 240.0))
 	guard_leash = float(unit_cfg.get("guard_leash_px", 320.0))
@@ -154,7 +164,28 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 	separation_weight = float(unit_cfg.get("separation_weight", 1.2))
 	projectile_speed = float(unit_cfg.get("projectile_speed_px", 600.0))
 	corpse_seconds = float(unit_cfg.get("corpse_seconds", 0.6))
-	_overlay_phase = World.rng.randi_range(0, 5)
+
+
+## 按数据表里现在的数值重算这个单位（调数值页面改了兵种数值时由 main.gd 调）。
+## 单位生成时把血量上限、攻击、护甲、移速、索敌范围这些抄了一份，这里换成新值；
+## 升级、光环、减速这些修正是另记的，不受影响。当前的血量和法力超过新上限才会被截掉。
+## 死了的单位不处理
+func refresh_from_data() -> void:
+	if dead or stats == null:
+		return
+	modifiers.set_base("max_hp", float(stats.hp) * summon_hp_scale)
+	modifiers.set_base("move_speed", stats.move_speed_px)
+	modifiers.set_base("armor", stats.armor)
+	modifiers.set_base("attack_damage", (stats.damage_min + stats.damage_max) * 0.5 * summon_damage_scale)
+	modifiers.set_base("attack_cooldown", stats.attack_cooldown)
+	modifiers.set_base("max_mana", float(stats.mana))
+	modifiers.set_base("mana_regen", stats.mana_regen)
+	_load_unit_rules()
+	# 攻防升级的加成是研究完那一下加上的：同一个来源再加一次会覆盖旧值，所以已经研究完的等级也跟着新数值走
+	apply_upgrades()
+	hp = minf(hp, max_hp())
+	mana = minf(mana, max_mana())
+	overlay.queue_redraw()
 
 
 func _ready() -> void:

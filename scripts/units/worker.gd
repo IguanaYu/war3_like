@@ -30,11 +30,21 @@ var _chop_time: float = 4.0
 
 func setup(stats_key: String, owner_player: PlayerState) -> void:
 	super.setup(stats_key, owner_player)
+	_load_economy()
+
+
+func _load_economy() -> void:
 	var eco: Dictionary = DataRegistry.constants.get("economy", {})
 	_gold_per_trip = float(eco.get("gold_per_trip", 10))
 	_lumber_per_trip = float(eco.get("lumber_per_trip", 10))
 	_mine_time = float(eco.get("mine_time", 2.0))
 	_chop_time = float(eco.get("chop_time", 4.0))
+
+
+## 调数值页面改了采集参数之后跟上（见 unit.gd 的 refresh_from_data）
+func refresh_from_data() -> void:
+	super.refresh_from_data()
+	_load_economy()
 
 
 # ---------------------------------------------------------------------------

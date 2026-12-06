@@ -36,6 +36,10 @@ var _respawn_left: float = -1.0
 var _channel: Dictionary = {}       # 正在引导的技能（暴风雪的几波）
 var _summon_timer: float = 0.0
 var _spawn_pos := Vector2.ZERO
+# 三围里有多少是升级长出来的（_growth）、多少是额外加的（_bonus：天赋、装备、营地奖励）。
+# 平时只是跟着记；调数值页面改了英雄数据后 refresh_from_data() 靠它们重算，成长和加成都不会丢
+var _growth := {"str": 0.0, "agi": 0.0, "int": 0.0}
+var _bonus := {"str": 0.0, "agi": 0.0, "int": 0.0}
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +206,9 @@ func _level_up() -> void:
 	strength += hero_stats.strength_growth
 	agility += hero_stats.agility_growth
 	intelligence += hero_stats.intelligence_growth
+	_growth["str"] += hero_stats.strength_growth
+	_growth["agi"] += hero_stats.agility_growth
+	_growth["int"] += hero_stats.intelligence_growth
 	var hp_gain := hero_stats.strength_growth * float(rules.get("hp_per_str", 25))
 	_refresh_bases()
 	# 升级长出来的那部分血量直接回满
@@ -247,9 +254,29 @@ func add_bonus_stats(s: float, a: float, i: float) -> void:
 	strength += s
 	agility += a
 	intelligence += i
+	_bonus["str"] += s
+	_bonus["agi"] += a
+	_bonus["int"] += i
 	_refresh_bases()
 	hp = maxf(1.0, hp_ratio * max_hp())
 	mana = mana_ratio * max_mana()
+	overlay.queue_redraw()
+
+
+## 调数值页面改了英雄的数据之后按新数值重算（见 unit.gd 的 refresh_from_data）。
+## 三围 = 数据表里的初始值 + 升级长出来的 + 额外加的；血量、法力、护甲、攻击由三围算出来，跟着一起变。
+## 死了的英雄不处理，复活时自然用新值
+func refresh_from_data() -> void:
+	if dead or hero_stats == null:
+		return
+	strength = hero_stats.strength + float(_growth["str"]) + float(_bonus["str"])
+	agility = hero_stats.agility + float(_growth["agi"]) + float(_bonus["agi"])
+	intelligence = hero_stats.intelligence + float(_growth["int"]) + float(_bonus["int"])
+	super.refresh_from_data()
+	# 父类按单位表重算了血量上限和护甲；英雄这两项要按三围算
+	_refresh_bases()
+	hp = minf(hp, max_hp())
+	mana = minf(mana, max_mana())
 	overlay.queue_redraw()
 
 

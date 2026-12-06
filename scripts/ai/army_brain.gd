@@ -75,6 +75,18 @@ func configure(owner_player: PlayerState, home: BuildingScript, rally: Vector2) 
 
 
 func _ready() -> void:
+	_load_defaults()
+	if player.tier >= 2:
+		attack_size = attack_size_t2
+	EventBus.ally_signal.connect(_on_ally_signal)
+	EventBus.tier_changed.connect(_on_tier_changed)
+	World.building_damaged.connect(_on_base_damaged)
+	World.unit_damaged.connect(_on_base_damaged)
+	World.building_died.connect(_on_building_died)
+
+
+## 从 data/constants.json 的 ai.army 一节读默认参数
+func _load_defaults() -> void:
 	var c: Dictionary = DataRegistry.constants.get("ai", {}).get("army", {})
 	think_interval = float(c.get("think_interval", 1.0))
 	attack_size = int(c.get("attack_size", 6))
@@ -91,13 +103,14 @@ func _ready() -> void:
 	regroup_seconds = float(c.get("regroup_seconds", 12.0))
 	signal_hold_seconds = float(c.get("signal_hold_seconds", 20.0))
 	signal_cooldown = float(c.get("signal_cooldown", 4.0))
+
+
+## 调数值页面改了军队大脑的参数之后重读默认值（见 unit.gd 的 refresh_from_data）。
+## 关卡配置里的覆盖由 main.gd 紧接着用 apply_overrides() 再叠一遍
+func refresh_from_data() -> void:
+	_load_defaults()
 	if player.tier >= 2:
 		attack_size = attack_size_t2
-	EventBus.ally_signal.connect(_on_ally_signal)
-	EventBus.tier_changed.connect(_on_tier_changed)
-	World.building_damaged.connect(_on_base_damaged)
-	World.unit_damaged.connect(_on_base_damaged)
-	World.building_died.connect(_on_building_died)
 
 
 func _exit_tree() -> void:

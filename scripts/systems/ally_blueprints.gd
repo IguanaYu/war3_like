@@ -211,6 +211,28 @@ func _on_building_completed(building: Node, id: String) -> void:
 	_publish("blueprint_completed", "%s已完工" % _name_of(id), "blueprint:" + id, building.center(), lines)
 
 
+## 按数据表里现在的数值重算（调数值页面改了三选一建筑的效果时由 main.gd 调）。
+## 军械工坊、英雄工坊、募兵所、攻城器械所的效果是完工那一下加上的；同一个来源再加一次会覆盖旧值
+## （StatSet 的规矩），所以对已经生效的几样照完工时的做法再加一遍。狗头人营房和战地医馆每次干活都重新读表，不用管
+func refresh_from_data() -> void:
+	if not _is_running():
+		return
+	if _has_active(ARMORY):
+		for unit in World.alive_units_of(game.ally_player()):
+			_apply_armory(unit)
+	if _charm_granted and is_instance_valid(game.hero):
+		var hero = game.hero
+		var before: float = hero.max_hp()
+		hero.modifiers.add_modifier(CHARM_SOURCE, "max_hp", float(_effect(HERO_WORKSHOP)["hp_flat"]))
+		if not hero.dead:
+			hero.heal(maxf(0.0, hero.max_hp() - before))
+			hero.hp = minf(hero.hp, hero.max_hp())
+	if _has_active(RECRUITING_POST):
+		game.ally_player().ally_blueprint_training_rate = float(_effect(RECRUITING_POST)["training_rate"])
+	if _has_active(SIEGE_WORKSHOP):
+		game.ally_player().ally_blueprint_vs_building_mult = float(_effect(SIEGE_WORKSHOP)["attack_vs_building_mult"])
+
+
 func _on_building_destroyed(building: Node, id: String) -> void:
 	var entry: Dictionary = _buildings.get(id, {})
 	if entry.get("building") != building:

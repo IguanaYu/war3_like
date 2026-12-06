@@ -78,6 +78,16 @@ func configure(faction_name: String) -> void:
 
 
 func _ready() -> void:
+	_load_defaults()
+	for resource in World.resource_nodes:
+		if resource.resource_kind() == "lumber":
+			_forest_rects.append(resource.cells)
+	World.unit_trained.connect(_on_unit_trained)
+	EventBus.tier_changed.connect(_on_tier_changed)
+
+
+## 从 data/constants.json 的 ai 一节读默认参数
+func _load_defaults() -> void:
 	var c: Dictionary = DataRegistry.constants.get("ai", {})
 	think_interval = float(c.get("think_interval", 2.0))
 	target_workers = int(c.get("target_workers", 12))
@@ -87,11 +97,13 @@ func _ready() -> void:
 	army_cap_t1 = int(c.get("army_cap_t1", 12))
 	army_cap_t2 = int(c.get("army_cap_t2", 24))
 	army_cap = army_cap_t1
-	for resource in World.resource_nodes:
-		if resource.resource_kind() == "lumber":
-			_forest_rects.append(resource.cells)
-	World.unit_trained.connect(_on_unit_trained)
-	EventBus.tier_changed.connect(_on_tier_changed)
+
+
+## 调数值页面改了 AI 参数之后重读默认值（见 unit.gd 的 refresh_from_data）。
+## 关卡配置里的覆盖由 main.gd 紧接着用 apply_overrides() 再叠一遍
+func refresh_from_data() -> void:
+	_load_defaults()
+	army_cap = army_cap_t2 if player.tier >= 2 else army_cap_t1
 
 
 ## 用关卡配置覆盖参数。加进场景树之后调用（_ready 已经把默认值填好了）

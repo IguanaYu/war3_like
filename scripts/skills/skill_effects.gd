@@ -53,6 +53,9 @@ static func _summon(hero, data: SkillData, p: Dictionary) -> void:
 	for i in count:
 		var pos: Vector2 = hero.global_position + Vector2.from_angle(TAU * float(i) / float(count) + 0.5) * 80.0
 		var unit = World.spawn_unit(data.summon_key, hero.player, pos)
+		# 记下放大的倍数：调数值页面重算基础值时（unit.refresh_from_data）要乘上
+		unit.summon_hp_scale = hp_scale
+		unit.summon_damage_scale = damage_scale
 		unit.modifiers.set_base("max_hp", float(unit.stats.hp) * hp_scale)
 		unit.hp = unit.max_hp()
 		unit.modifiers.set_base("attack_damage", (unit.stats.damage_min + unit.stats.damage_max) * 0.5 * damage_scale)

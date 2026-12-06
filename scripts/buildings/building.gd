@@ -209,6 +209,16 @@ func max_hp() -> float:
 	return float(stats.hp)
 
 
+## 按数据表里现在的数值重算（调数值页面改了建筑数值时由 main.gd 调）。
+## 同一种建筑共用一份数据，护甲、塔的射程和伤害、造价这些是用到时才读的，本来就跟着变；
+## 这里只把当前血量压到新的上限之内（上限调低了才用得上），再让血条重画
+func refresh_from_data() -> void:
+	if dead or stats == null:
+		return
+	hp = minf(hp, _construction_hp_limit() if not is_constructed else max_hp())
+	overlay.queue_redraw()
+
+
 # ---------------------------------------------------------------------------
 # 建造
 # ---------------------------------------------------------------------------

@@ -94,7 +94,13 @@ func _ready() -> void:
 	_publish_loadout_report()
 	World.unit_died.connect(_on_unit_died)
 	World.unit_damaged.connect(_on_unit_damaged)
+	EventBus.tuning_changed.connect(_on_tuning_changed)
 	Audio.play("level_start")
+
+
+func _exit_tree() -> void:
+	if EventBus.tuning_changed.is_connected(_on_tuning_changed):
+		EventBus.tuning_changed.disconnect(_on_tuning_changed)
 
 
 ## 把局外养成应用到这一局：天赋加到英雄或队友身上，带着的装备开局就生效。
@@ -305,6 +311,33 @@ func _on_unit_damaged(unit, amount: float, source) -> void:
 		Fx.text(unit.global_position + Vector2(0.0, -unit.sprite_height() - 26.0), "-%d" % int(amount), Fx.BLOOD)
 	elif hero_dealt:
 		Fx.text(unit.global_position + Vector2(0.0, -unit.sprite_height() - 22.0), "-%d" % int(amount), Fx.DAMAGE)
+
+
+## 调数值页面改了一个数值（EventBus.tuning_changed）。场上的单位、工人、英雄和两个 AI 在开局时
+## 把参数抄了一份，这里让它们按新数据重算；关卡配置里写了的 AI 参数仍然优先。
+## 建筑只把血量压到新上限内（别的用到时才读）；三选一建筑里完工时一次性加上的效果重新加一遍。
+## path 是空串表示"全部恢复默认了"，处理方式一样
+func _on_tuning_changed(_path: String) -> void:
+	if ended or level.is_empty():
+		return
+	for u in World.units:
+		if is_instance_valid(u):
+			u.refresh_from_data()
+	for b in World.buildings:
+		if is_instance_valid(b):
+			b.refresh_from_data()
+	if blueprints != null and is_instance_valid(blueprints):
+		blueprints.refresh_from_data()
+	var sides = level.get("sides", {})
+	for side_name in ["ally", "enemy"]:
+		var side_cfg: Dictionary = sides.get(side_name, {}) if sides is Dictionary else {}
+		var side_base: Dictionary = side(side_name)
+		for part in ["ai", "army"]:
+			var brain = side_base.get(part)
+			var values = side_cfg.get(part, {})
+			if brain != null and is_instance_valid(brain) and values is Dictionary:
+				brain.refresh_from_data()
+				brain.apply_overrides(values)
 
 
 func _unhandled_input(event: InputEvent) -> void:
