@@ -1,0 +1,374 @@
+extends "res://tests/support/test_case.gd"
+## PT-02a 代打机器人核心的测试。规格：docs/plans/pt/02_代打机器人.md 第 6.1 节
+## （b93529b 修订版，共 10 条）。
+## 起正式关卡的测试把存档指到别的文件，别写玩家的真存档。
+
+const Bot := preload("res://scripts/dev/player_bot.gd")
+const MAIN := preload("res://scenes/main.tscn")
+const TEST_SAVE := "user://test_pt_02_save.json"
+
+var game: Node = null
+var bot: Node = null
+var real_save_path: String = ""
+
+
+func setup() -> void:
+	World.reset()
+	GameClock.reset()
+	World.rng.seed = 20261128
+	tree.paused = false
+	tree.root.size = Vector2i(1280, 720)
+	real_save_path = SaveData.file_path
+	SaveData.file_path = TEST_SAVE
+	SaveData.reset()
+
+
+func teardown() -> void:
+	super.teardown()
+	if bot != null and is_instance_valid(bot):
+		bot.free()
+	bot = null
+	if game != null and is_instance_valid(game):
+		game.free()
+	game = null
+	tree.paused = false
+	World.reset()
+	GameClock.reset()
+	SaveData.file_path = real_save_path
+	SaveData.load_data()
+
+
+## merged() 的结果，先断言 errors 是空的，返回合并后的参数（含 name）
+func _profile(key: String, overrides: Dictionary) -> Dictionary:
+	var result: Dictionary = Bot.merged(key, overrides)
+	ok(result["errors"].is_empty(), "画像 %s 合并没有错误（%s）" % [key, str(result["errors"])])
+	return result["profile"]
+
+
+## 开一局教学关（重开时先清掉上一局的世界、机器人、关卡场景）
+func _open_level(key: String) -> void:
+	if bot != null and is_instance_valid(bot):
+		bot.free()
+	bot = null
+	if game != null and is_instance_valid(game):
+		game.free()
+	game = null
+	World.reset()
+	GameClock.reset()
+	World.rng.seed = 20261128
+	game = MAIN.instantiate()
+	game.level_key = key
+	game.hero_key = "hu_archmage"
+	game.blueprint_seed_override = 20261128
+	tree.root.add_child(game)
+
+
+func _attach_bot(profile_data: Dictionary) -> void:
+	bot = Bot.new()
+	bot.name = "PlayerBot"
+	game.add_child(bot)
+	bot.setup(game, profile_data, 20261128)
+
+
+func _find_camp(id: String):
+	for camp in World.camps:
+		if is_instance_valid(camp) and String(camp.camp_instance_id) == id:
+			return camp
+	return null
+
+
+## 学过的召唤技能里排在前面的那个的下标（大法师的水元素是 1）；没有返回 -1
+func _summon_skill(hero) -> int:
+	for i in hero.skill_count():
+		var data = hero.skill_data(i)
+		if data.target == "none" and data.summon_key != "":
+			return i
+	return -1
+
+
+## 等斥候营被清掉，最多 45 秒。返回营地节点（null = 没等到）
+func _clear_scouts():
+	var camp = _find_camp("tutorial_scouts")
+	ok(camp != null, "找到了斥候营")
+	if camp == null:
+		return null
+	var waited := 0
+	while not camp.is_captured and waited < 45 * 60:
+		await frames(15)
+		waited += 15
+	ok(camp.is_captured, "45 秒内清掉了斥候营（用了 %.1f 秒）" % (waited / 60.0))
+	if not camp.is_captured:
+		return null
+	return camp
+
+
+## 不开局：画像表能读、合并正确、defaults 不被改到
+func test_profiles_load_and_merge() -> void:
+	await frames(2)
+	var all: Dictionary = Bot.load_profiles()
+	ok(all.has("defaults"), "表里有 defaults")
+	var profiles: Dictionary = all.get("profiles", {})
+	for key in ["expert", "average", "novice"]:
+		ok(profiles.has(key), "表里有画像 %s" % key)
+	var novice: Dictionary = Bot.merged("novice", {})
+	ok(novice["errors"].is_empty(), "novice 合并没有错误")
+	eq(String(novice["profile"]["route"]), "nearest", "novice 的 route 是 nearest")
+	var expert: Dictionary = Bot.merged("expert", {})
+	ok(expert["errors"].is_empty(), "expert 合并没有错误")
+	eq(String(expert["profile"]["route"]), "briefing", "合并过 novice 之后 defaults 的 route 还是 briefing")
+	var nobody: Dictionary = Bot.merged("nobody", {})
+	ok(not nobody["errors"].is_empty(), "画像不存在要记错误")
+	var unknown: Dictionary = Bot.merged("expert", {"nope": 1.0})
+	ok(not unknown["errors"].is_empty(), "不认识的参数要记错误")
+	var tweaked: Dictionary = Bot.merged("expert", {"decide_seconds": 2.0})
+	near(float(tweaked["profile"]["decide_seconds"]), 2.0, 0.001, "调用方的 overrides 生效")
+
+
+## 熟练画像：45 秒内清掉斥候营、升到 2 级、放过技能、英雄没倒
+func test_expert_clears_first_camp() -> void:
+	await frames(2)
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {}))
+	if await _clear_scouts() == null:
+		return
+	eq(int(game.hero.level), 2, "英雄升到 2 级")
+	ok(int(bot.counts["casts"]) >= 1, "放过技能（%s 次）" % str(bot.counts["casts"]))
+	ok(not game.hero.dead, "英雄没倒")
+
+
+## 新手画像：就近走（先去巨魔哨营）、不放技能、学技能要等 10 秒
+func test_novice_goes_to_nearest_camp() -> void:
+	await frames(2)
+	_open_level("tutorial")
+	_attach_bot(_profile("novice", {}))
+	ok(not bot._route.is_empty(), "路线至少一座营")
+	if bot._route.is_empty():
+		return
+	eq(String(bot._route[0].camp_key), "v2_troll_watch", "就近走先去巨魔哨营（它离出生点 322 像素，斥候营 339）")
+	await seconds(5)
+	eq(int(bot.counts["casts"]), 0, "新手不放技能")
+	eq(int(game.hero.skill_points), 1, "学技能还没开始（要等 10 秒）")
+
+
+## 清完营发呆：发呆时长 4 秒乘 0.5 到 1.5 的随机数，最短 2 秒；
+## 每 0.5 秒看一次，不管随机数是多少都能看到 3 次以上
+func test_daze_after_camp() -> void:
+	await frames(2)
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {"daze_after_camp": 4.0}))
+	if await _clear_scouts() == null:
+		return
+	var daze_count := 0
+	var moving_in_daze := 0
+	var saw_other := false
+	for i in 16:
+		await frames(30)
+		if String(bot.state) == "daze":
+			daze_count += 1
+			if game.hero.is_moving():
+				moving_in_daze += 1
+		else:
+			saw_other = true
+	ok(daze_count >= 3, "至少 3 次在发呆（实际 %d）" % daze_count)
+	eq(moving_in_daze, 0, "发呆时英雄都不在移动")
+	ok(saw_other, "16 次里出现过不是 daze 的状态")
+
+
+## 残血撤退、回血、回来接着打：看到撤退结束就停，不跑满固定秒数
+## （回去接着打营地血量还会掉，会开始第二次撤退）。
+## 阈值 0.6 必须小于回血出口 0.8：原来的 0.9 大于出口，血一回到 80% 撤退就结束、
+## 下一想又低于阈值再撤，永远出不了撤退状态
+func test_retreat_heal_and_return() -> void:
+	await frames(2)
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {"retreat_hp_ratio": 0.6}))
+	var hero = game.hero
+	hero.hp = hero.max_hp() * 0.5
+	var retreated := false
+	for i in 10:
+		await frames(60)
+		if String(bot.state) == "retreat":
+			retreated = true
+			break
+	ok(retreated, "10 秒内开始撤退（state=%s retreats=%s）" % [str(bot.state), str(bot.counts["retreats"])])
+	if not retreated:
+		return
+	var final_state := ""
+	var ratio_at_end := -1.0
+	for i in 45:
+		await frames(60)
+		if String(bot.state) != "retreat":
+			final_state = String(bot.state)
+			ratio_at_end = float(hero.hp) / float(hero.max_hp())
+			break
+	ok(final_state != "", "45 秒内撤退结束（state=%s retreats=%s ratio=%.3f）"
+		% [String(bot.state), str(bot.counts["retreats"]), float(hero.hp) / float(hero.max_hp())])
+	eq(int(bot.counts["retreats"]), 1, "只撤退了一次（实际 %s）" % str(bot.counts["retreats"]))
+	eq(final_state, "camp", "回完血回来接着打营地")
+	ok(ratio_at_end >= 0.8, "撤退结束时血量比例 ≥ 0.8（实际 %.3f）" % ratio_at_end)
+
+
+## 开打新营地之前先整备：血不到八成先回家领补给；召唤在冷却就原地等，转好了出发的那一下就召唤。
+## 条件都由测试直接摆，不照实战写：血量要测试设（一场架挨多少打每次不一样）；
+## "等召唤"要测试先放一次（野怪追到基地门口时英雄站着自动还手，一次撤退拖到 47 秒，
+## 水元素的冷却早就转好了，撤退回来不会出现 wait）
+func test_prepare_before_camp() -> void:
+	await frames(2)
+	# 1. 血量 75%：先回家，回到八成才再去打
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {}))
+	await seconds(2)
+	var hero = game.hero
+	hero.hp = hero.max_hp() * 0.75
+	bot.target_camp = null
+	var saw_retreat := false
+	var final_ratio := -1.0
+	for i in 70:
+		await frames(60)
+		if String(bot.state) == "retreat":
+			saw_retreat = true
+		if saw_retreat and String(bot.state) == "camp":
+			final_ratio = float(hero.hp) / float(hero.max_hp())
+			break
+	ok(saw_retreat, "血量不到八成，先回家")
+	ok(final_ratio >= 0.8, "再去打营地的时候血量比例 >= 0.8（实际 %.3f）" % final_ratio)
+	eq(int(bot.counts["casts"]), 2, "回家以后又召唤了一次水元素")
+	# 2. 召唤在冷却：血是满的也不出发，站在原地等；转好了出发的那一下就召唤
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {}))
+	await frames(2)
+	hero = game.hero
+	var skill := _summon_skill(hero)
+	eq(hero.learn_skill(skill), true, "测试替机器人先学召唤技能")
+	eq(hero.cast_skill(skill), true, "测试替机器人先放一次，让召唤进入冷却")
+	var spawn: Vector2 = hero.global_position
+	await seconds(2)
+	eq(String(bot.state), "wait", "召唤没转好，先等着")
+	near(hero.global_position.distance_to(spawn), 0.0, 10.0, "等着的时候站在原地")
+	eq(int(bot.counts["casts"]), 0, "等着的时候不放技能")
+	var waited := 0
+	while String(bot.state) == "wait" and waited < 45:
+		await seconds(1)
+		waited += 1
+	eq(String(bot.state), "camp", "召唤转好了就出发（等了 %d 秒）" % waited)
+	eq(int(bot.counts["casts"]), 1, "出发的那一下就把水元素召唤出来")
+	# 3. 不整备：带着 75% 的血直接去打
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {"prepare_before_camp": false}))
+	await seconds(2)
+	hero = game.hero
+	hero.hp = hero.max_hp() * 0.75
+	bot.target_camp = null
+	await seconds(2)
+	eq(String(bot.state), "camp", "不整备，带着 75% 的血直接去打")
+	eq(int(bot.counts["casts"]), 1, "没有重新召唤")
+	# 4. 不整备：召唤没转好也直接去打
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {"prepare_before_camp": false}))
+	await frames(2)
+	hero = game.hero
+	skill = _summon_skill(hero)
+	hero.learn_skill(skill)
+	hero.cast_skill(skill)
+	await seconds(2)
+	eq(String(bot.state), "camp", "不整备，召唤没转好也直接去打")
+
+
+## 熟练画像打巨魔哨营撤了以后人活着回来（原来的写法每次撤退都被追死）
+func test_expert_retreat_survives() -> void:
+	await frames(2)
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {}))
+	var hero_deaths := [0]
+	listen(World.unit_died, func(unit, _killer) -> void:
+		if unit == game.hero:
+			hero_deaths[0] += 1)
+	var saw_retreat := false
+	var saw_other := false
+	for i in 120:
+		await frames(60)
+		if String(bot.state) == "retreat":
+			saw_retreat = true
+		else:
+			saw_other = true
+	eq(int(hero_deaths[0]), 0, "120 秒里英雄阵亡 0 次（实际 %d）" % int(hero_deaths[0]))
+	ok(int(bot.counts["retreats"]) >= 2, "撤退至少 2 次（实际 %s）" % str(bot.counts["retreats"]))
+	ok(saw_retreat, "状态出现过 retreat")
+	ok(saw_other, "状态出现过不是 retreat 的（撤退结束过，人活着回来了）")
+
+
+## 同一个营地撤够 2 次就先放着；give_up_after_retreats 为 0 就永不放弃
+func test_give_up_after_retreats() -> void:
+	await frames(2)
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {}))
+	var deferred_seen := false
+	for i in 150:
+		await frames(60)
+		if bot._deferred.has("tutorial_trolls"):
+			deferred_seen = true
+			break
+	ok(deferred_seen, "150 秒内 tutorial_trolls 被先放着（实测约 1 分 48 秒）")
+	var went_back := false
+	for i in 20:
+		await frames(60)
+		if String(bot.state) == "camp":
+			went_back = true
+	eq(went_back, false, "放着之后的 20 秒里没有去打营地（状态没变回 camp）")
+	# 第二局：永不放弃
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {"give_up_after_retreats": 0}))
+	var deferred_seen_2 := false
+	for i in 150:
+		await frames(60)
+		if not bot._deferred.is_empty():
+			deferred_seen_2 = true
+			break
+	eq(deferred_seen_2, false, "give_up_after_retreats 为 0 时 _deferred 一直是空的")
+
+
+## 同一个种子两次 20 秒的轨迹一样
+func test_same_seed_same_trace() -> void:
+	await frames(2)
+	var a: Dictionary = await _run_and_sample()
+	var b: Dictionary = await _run_and_sample()
+	ok(Vector2(b["pos_x"], b["pos_y"]).is_equal_approx(Vector2(a["pos_x"], a["pos_y"])),
+		"两次英雄位置一样（%s 对 %s）" % [str(a["pos_x"]) + "," + str(a["pos_y"]), str(b["pos_x"]) + "," + str(b["pos_y"])])
+	near(float(b["hp"]), float(a["hp"]), 0.001, "两次血量一样")
+	near(float(b["xp"]), float(a["xp"]), 0.001, "两次经验一样")
+	eq(int(b["gold"]), int(a["gold"]), "两次友军的金一样（%d 对 %d）" % [int(b["gold"]), int(a["gold"])])
+
+
+## 开一局、挂熟练机器人、跑 20 秒，取英雄位置、血量、经验和友军的金
+func _run_and_sample() -> Dictionary:
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {}))
+	await frames(2)
+	await seconds(20)
+	var hero = game.hero
+	var ally: Dictionary = game.side("ally")
+	return {
+		"pos_x": float(hero.global_position.x),
+		"pos_y": float(hero.global_position.y),
+		"hp": float(hero.hp),
+		"xp": float(hero.xp),
+		"gold": int(ally["player"].gold),
+	}
+
+
+## 路线打完之后：友军大脑还在集结就在等；不让跟团就闲着
+func test_push_waits_for_army() -> void:
+	await frames(2)
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {}))
+	bot._route.clear()
+	await seconds(3)
+	var ally: Dictionary = game.side("ally")
+	var brain = ally.get("army")
+	ok(is_instance_valid(brain) and brain.state != brain.State.ATTACK, "第一局友军大脑还没进攻")
+	eq(String(bot.state), "wait", "路线空了就在等队友集结")
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {"join_push": false}))
+	bot._route.clear()
+	await seconds(3)
+	eq(String(bot.state), "idle", "不让跟团就闲着")

@@ -1,0 +1,80 @@
+{
+ "_note": "代打机器人（PT-02）的参数。defaults 是会玩的打法；每个画像在它之上改几项，就是给机器人戴的让手。批量跑器可以用 --bot 键=值 再覆盖。改这个文件重启就生效，不用重新导入。",
+ "defaults": {
+  "decide_seconds": 0.5,
+  "reaction_seconds": 0.3,
+  "daze_after_camp": 0.0,
+  "daze_after_respawn": 1.0,
+  "route": "briefing",
+  "routes": {
+   "tutorial": ["tutorial_scouts", "tutorial_trolls", "tutorial_ogres"],
+   "standard": ["ruin", "troll_tribe", "gnoll_camp", "boss_camp"],
+   "boss": ["ruin", "gnoll_camp", "troll_tribe", "boss_camp"]
+  },
+  "learn_delay_seconds": 0.0,
+  "cast_mode": "smart",
+  "retreat_hp_ratio": 0.6,
+  "heal_use": true,
+  "heal_exit_ratio": 0.8,
+  "retreat_max_seconds": 100.0,
+  "prepare_before_camp": true,
+  "give_up_after_retreats": 2,
+  "retry_seconds": 120.0,
+  "field_supply": true,
+  "dodge_stomp": true,
+  "signal_camp": true,
+  "signal_after_seconds": 25.0,
+  "signal_cooldown_seconds": 20.0,
+  "defend": true,
+  "join_push": true,
+  "blueprint_delay_seconds": 0.0,
+  "blueprint_pick": "first"
+ },
+ "profiles": {
+  "expert": {
+   "name_cn": "熟练",
+   "_note": "不让手",
+   "overrides": {}
+  },
+  "average": {
+   "name_cn": "普通",
+   "_note": "让时间：想得慢一点、清完营发一会儿呆、学技能晚一点、三选一拖一会儿；让操作：技能不做判断，冷却好就放；不懂先整备、该撤的时候撤得晚、打不动也死磕",
+   "overrides": {
+    "decide_seconds": 1.5,
+    "reaction_seconds": 1.0,
+    "daze_after_camp": 4.0,
+    "daze_after_respawn": 4.0,
+    "learn_delay_seconds": 5.0,
+    "cast_mode": "cooldown",
+    "retreat_hp_ratio": 0.45,
+    "prepare_before_camp": false,
+    "give_up_after_retreats": 0,
+    "blueprint_delay_seconds": 20.0
+   }
+  },
+  "novice": {
+   "name_cn": "新手",
+   "_note": "让时间、让操作、让信息、让配合：就近乱走、不躲践踏、不放技能、残血硬撑、不点名、不回防、不跟团、三选一很久才选",
+   "overrides": {
+    "decide_seconds": 3.0,
+    "reaction_seconds": 2.0,
+    "daze_after_camp": 6.0,
+    "daze_after_respawn": 6.0,
+    "route": "nearest",
+    "learn_delay_seconds": 10.0,
+    "cast_mode": "never",
+    "retreat_hp_ratio": 0.3,
+    "prepare_before_camp": false,
+    "give_up_after_retreats": 0,
+    "heal_use": false,
+    "field_supply": false,
+    "dodge_stomp": false,
+    "signal_camp": false,
+    "defend": false,
+    "join_push": false,
+    "blueprint_delay_seconds": 120.0,
+    "blueprint_pick": "random"
+   }
+  }
+ }
+}

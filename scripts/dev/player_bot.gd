@@ -1,0 +1,606 @@
+extends Node
+## 代打机器人（PT-02a，核心）：替玩家操作英雄——按路线打营地、学技能、放技能、残血
+## 撤退回血、用补给、选三选一、开打新营地之前先整备、打不动的营地先放着。
+## 02b 再补：点名营地（5.4 的 d 步）、防守信号与回防（5.10）、轨迹（5.11）；
+## signal_camp / signal_after_seconds / signal_cooldown_seconds / defend 四个参数已在
+## 数据里，这里先不读。
+## 不进正式场景，由单局启动器（PT-03）挂到关卡场景上；测试里自己挂。
+## 只走玩家的正式入口（PT 总览 3.4）：issue_move / issue_attack / issue_attack_move、
+## learn_skill / cast_skill、blueprints.choose、hero_command.request_use_field_supply；
+## 不直接改英雄、守卫、营地的任何状态。随机数只用自己的 _rng（种子 = 本局种子 ^
+## "bot:画像名" 的 hash），不碰 World.rng；计时一律 GameClock.now。
+## 规格：docs/plans/pt/02_代打机器人.md（b93529b 修订版）
+
+const PROFILE_PATH := "res://data/player_profiles.json"
+
+var game: Node = null                # 关卡场景（main.gd）
+var hero = null                      # 不标类型：关卡重开时它会变成已释放的对象
+var profile: Dictionary = {}         # 合并后的参数
+var state: String = "idle"           # 现在在干什么，见 5.1
+var counts: Dictionary = {"orders": 0, "casts": 0, "signals": 0, "retreats": 0, "supplies": 0}
+var target_camp = null               # 现在在打的营地；用之前先 is_instance_valid
+
+var _rng := RandomNumberGenerator.new()
+var _route: Array = []               # 打营地的顺序（营地节点），用时先 is_instance_valid
+var _next_think: float = 0.0         # 下一次想的时间
+var _daze_until: float = -INF        # 发呆到什么时候
+var _was_dead: bool = false          # 上一次想的时候英雄是死的
+var _camp_arrived_at: float = 0.0    # 开始打当前营地的时间
+var _retreating: bool = false        # 在撤退
+var _retreat_started_at: float = 0.0 # 这次撤退从什么时候开始
+var _low_hp_since: float = -INF      # 第一次发现血量低于阈值的时间
+var _learn_waiting: bool = false     # 已经在等学技能
+var _learn_at: float = 0.0           # 到这个时间才学
+var _offer_key: String = ""          # 正在等的三选一候选（营地 id | 槽位号）
+var _offer_seen_at: float = 0.0      # 第一次看到这份候选的时间
+var _camp_retreats: Dictionary = {}  # 营地 id -> 这一轮连续撤退了几次
+var _deferred: Dictionary = {}       # 营地 id -> {"level": 升到几级再来, "until": 到什么时候无论如何再试}
+
+
+## 读画像表。读不了返回空字典，并 print 一行原因（读不懂不要让引擎打 ERROR）
+static func load_profiles() -> Dictionary:
+	if not FileAccess.file_exists(PROFILE_PATH):
+		print("PLAYER_BOT: 找不到画像文件 ", PROFILE_PATH)
+		return {}
+	var json := JSON.new()
+	var err: int = json.parse(FileAccess.get_file_as_string(PROFILE_PATH))
+	if err != OK:
+		print("PLAYER_BOT: 画像文件读不了（行 %d：%s）" % [json.get_error_line(), json.get_error_message()])
+		return {}
+	var data = json.get_data()
+	if not (data is Dictionary):
+		print("PLAYER_BOT: 画像文件不是 JSON 对象")
+		return {}
+	return data
+
+
+## 合出一份参数：defaults 深拷贝，画像 overrides 合进去，再把调用方的 overrides 合上去；
+## 不认识的键记一条错误但照合。defaults 本身不会被改到。
+static func merged(profile_key: String, overrides: Dictionary) -> Dictionary:
+	var errors: Array[String] = []
+	var all: Dictionary = load_profiles()
+	var params: Dictionary = {}
+	if all.has("defaults") and all["defaults"] is Dictionary:
+		params = all["defaults"].duplicate(true)
+	else:
+		errors.append("defaults 不存在")
+	var profiles: Dictionary = all.get("profiles", {})
+	if profiles.has(profile_key):
+		var entry: Dictionary = profiles[profile_key]
+		_merge_overrides(params, entry.get("overrides", {}), errors, profile_key)
+	else:
+		errors.append("画像 %s 不存在" % profile_key)
+	_merge_overrides(params, overrides, errors, "调用方")
+	params["name"] = profile_key
+	return {"profile": params, "errors": errors}
+
+
+static func _merge_overrides(params: Dictionary, overrides: Dictionary, errors: Array[String], source: String) -> void:
+	for key in overrides:
+		if String(key).begins_with("_"):
+			continue
+		if not params.has(key):
+			errors.append("%s 的参数 %s 不认识，照合" % [source, key])
+		params[key] = overrides[key]
+
+
+## 关卡场景进场景树之后调用。profile_data 要是 merged() 的结果里的 "profile"（含 "name"）
+func setup(game_node: Node, profile_data: Dictionary, run_seed: int) -> void:
+	game = game_node
+	hero = game.hero
+	profile = profile_data
+	_rng.seed = run_seed ^ ("bot:%s" % profile["name"]).hash()
+	_build_route()
+	_next_think = GameClock.now + _pf("decide_seconds")
+	EventBus.camp_captured.connect(_on_camp_captured)
+
+
+func _exit_tree() -> void:
+	if EventBus.camp_captured.is_connected(_on_camp_captured):
+		EventBus.camp_captured.disconnect(_on_camp_captured)
+
+
+func _pf(key: String) -> float:
+	return float(profile.get(key, 0.0))
+
+
+func _pb(key: String) -> bool:
+	return bool(profile.get(key, false))
+
+
+func _ps(key: String) -> String:
+	return String(profile.get(key, ""))
+
+
+func _hp_ratio() -> float:
+	return float(hero.hp) / float(hero.max_hp())
+
+
+## 想（5.3）。没到下一次想的时间就什么都不做；到了先设下一次的时间再按顺序判断，
+## 遇到 return 就等下一次
+func _physics_process(_delta: float) -> void:
+	if game == null or not is_instance_valid(game) or game.ended:
+		return
+	if hero == null or not is_instance_valid(hero):
+		return
+	var now := GameClock.now
+	if now < _next_think:
+		return
+	_next_think = now + _pf("decide_seconds")
+	if hero.dead:
+		_was_dead = true
+		state = "dead"
+		return
+	if _was_dead:
+		_was_dead = false
+		target_camp = null
+		_daze(_pf("daze_after_respawn"))
+	if now < _daze_until:
+		state = "daze"
+		return
+	_pick_blueprint()
+	_learn()
+	if _retreating:
+		_tick_retreat()
+		return
+	if _should_retreat():
+		_retreating = true
+		_retreat_started_at = now
+		counts["retreats"] += 1
+		state = "retreat"
+		_note_retreat_from_camp()
+		return
+	var camp = _current_camp()
+	if camp == null:
+		_push()
+		return
+	if target_camp != camp and not _ready_to_engage():
+		return
+	_fight(camp)
+
+
+## 打营地的顺序（3.2）。route 可以是 briefing / nearest / random / 直接一个列表
+func _build_route() -> void:
+	target_camp = null
+	_route = []
+	var camps: Array = []
+	for camp in World.camps:
+		if is_instance_valid(camp):
+			camps.append(camp)
+	if camps.is_empty():
+		return
+	var spawn := Vector2.ZERO
+	if hero != null and is_instance_valid(hero):
+		spawn = hero.global_position
+	var mode: Variant = profile.get("route", "nearest")
+	if mode is Array:
+		_route = _route_from_names(mode, camps, spawn)
+		return
+	var mode_text := String(mode)
+	if mode_text == "briefing":
+		var routes: Dictionary = profile.get("routes", {})
+		var level_key := ""
+		if game != null and is_instance_valid(game):
+			level_key = String(game.level.get("key", ""))
+		if routes.has(level_key):
+			var names: Array = routes[level_key]
+			_route = _route_from_names(names, camps, spawn)
+			return
+		mode_text = "nearest"
+	if mode_text == "nearest":
+		_route = _route_nearest(camps, spawn)
+	elif mode_text == "random":
+		_route = camps.duplicate()
+		_shuffle(_route)
+
+
+## 列表里的名字可以是营地的 id 或 key；同一类营地有多个时，离出生点近的排前面
+func _route_from_names(names: Array, camps: Array, spawn: Vector2) -> Array:
+	var route: Array = []
+	for name_value in names:
+		var wanted := String(name_value)
+		var matches: Array = []
+		for camp in camps:
+			if String(camp.camp_instance_id) == wanted or String(camp.camp_key) == wanted:
+				matches.append(camp)
+		if matches.size() > 1:
+			matches.sort_custom(func(a, b):
+				return a.global_position.distance_to(spawn) < b.global_position.distance_to(spawn))
+		route.append_array(matches)
+	return route
+
+
+## 从出生点出发，每次去最近的那个
+func _route_nearest(camps: Array, spawn: Vector2) -> Array:
+	var remaining: Array = camps.duplicate()
+	var route: Array = []
+	var from := spawn
+	while not remaining.is_empty():
+		var best = null
+		var best_d := INF
+		for camp in remaining:
+			var d: float = camp.global_position.distance_to(from)
+			if d < best_d:
+				best_d = d
+				best = camp
+		if best == null:
+			break
+		route.append(best)
+		remaining.erase(best)
+		from = best.global_position
+	return route
+
+
+## 自己的随机数洗牌，不用全局 shuffle
+func _shuffle(arr: Array) -> void:
+	for i in range(arr.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var tmp = arr[i]
+		arr[i] = arr[j]
+		arr[j] = tmp
+
+
+## 路线上第一个有效、没被清掉、也没有被先放着的营地；都打完了返回 null
+func _current_camp():
+	for camp in _route:
+		if is_instance_valid(camp) and not camp.is_captured and not _is_deferred(camp):
+			return camp
+	return null
+
+
+func _nearest(arr: Array, pos: Vector2):
+	var best = null
+	var best_d := INF
+	for item in arr:
+		if not is_instance_valid(item):
+			continue
+		var d: float = item.global_position.distance_to(pos)
+		if d < best_d:
+			best_d = d
+			best = item
+	return best
+
+
+## 打营地（5.4）。d 步（点名营地）02b 才做
+func _fight(camp) -> void:
+	if not is_instance_valid(camp):
+		return
+	var guards: Array = []
+	for guard in camp.guards:
+		if is_instance_valid(guard) and not guard.dead:
+			guards.append(guard)
+	if guards.is_empty():
+		return
+	if target_camp != camp:
+		target_camp = camp
+		_camp_arrived_at = GameClock.now
+	state = "camp"
+	if _pb("dodge_stomp") and _dodge_stomp(guards):
+		counts["orders"] += 1
+		return
+	if hero.channel_count() > 0:
+		return
+	if _ps("cast_mode") != "never" and _cast(camp, guards):
+		counts["casts"] += 1
+	var target = _nearest(guards, hero.global_position)
+	if hero.attack_target != target:
+		hero.issue_attack(target)
+		counts["orders"] += 1
+
+
+## 看到踩地板的圈就走出去（5.4）。用了返回真
+func _dodge_stomp(guards: Array) -> bool:
+	for guard in guards:
+		if not is_instance_valid(guard):
+			continue
+		var warning: Dictionary = guard.camp_stomp_warning()
+		if warning.is_empty():
+			continue
+		var center: Vector2 = warning["center"]
+		var radius: float = warning["radius"]
+		var to_hero: Vector2 = hero.global_position - center
+		if to_hero.length() <= radius - 12.0:
+			var dir := Vector2.DOWN
+			if to_hero.length() > 0.01:
+				dir = to_hero.normalized()
+			hero.issue_move(center + dir * (radius + 50.0))
+			return true
+	return false
+
+
+## 放技能（5.4）。从 Q 到 R 扫一遍，学到过、冷却好就按技能的 target 处理，放成一个就返回真
+func _cast(camp, guards: Array) -> bool:
+	var tier := ""
+	if is_instance_valid(camp):
+		tier = String(camp.data.get("tier", ""))
+	var nearest = _nearest(guards, hero.global_position)
+	var nearest_pos := Vector2.ZERO
+	if nearest != null and is_instance_valid(nearest):
+		nearest_pos = nearest.global_position
+	for i in hero.skill_count():
+		if hero.skill_level(i) <= 0:
+			continue
+		if not hero.can_cast(i):
+			continue
+		var data: SkillData = hero.skill_data(i)
+		var kind: String = data.target
+		if kind == "none":
+			# 大招只在重营（档位是 heavy 或没有档位）放
+			if data.ultimate and tier != "" and tier != "heavy":
+				continue
+			if data.radius_px > 0.0:
+				if nearest == null or not is_instance_valid(nearest):
+					continue
+				if nearest_pos.distance_to(hero.global_position) > data.radius_px:
+					continue
+			if hero.cast_skill(i):
+				return true
+		elif kind == "enemy":
+			if nearest == null or not is_instance_valid(nearest):
+				continue
+			if hero.can_cast(i, nearest_pos, nearest) and hero.cast_skill(i, nearest_pos, nearest):
+				return true
+		elif kind == "point":
+			var point: Dictionary = _cast_point(guards, float(data.radius_px))
+			if point.is_empty():
+				continue
+			var pos: Vector2 = point["pos"]
+			if hero.can_cast(i, pos) and hero.cast_skill(i, pos):
+				return true
+		# passive、ally：不放
+	return false
+
+
+## 地面技能的落点（5.4）。smart：挑盖住活守卫最多的守卫位置，一样多时取离英雄近的；
+## cooldown：最近的守卫的位置。两种都是转好就放，不要求至少盖住几个。
+## 没有可用守卫返回空字典
+func _cast_point(guards: Array, radius: float) -> Dictionary:
+	var nearest = _nearest(guards, hero.global_position)
+	if nearest == null or not is_instance_valid(nearest):
+		return {}
+	if _ps("cast_mode") != "smart":
+		return {"pos": nearest.global_position}
+	var best_pos: Vector2 = nearest.global_position
+	var best_count := -1
+	var best_d := INF
+	for guard in guards:
+		if not is_instance_valid(guard):
+			continue
+		var center: Vector2 = guard.global_position
+		var count := 0
+		for other in guards:
+			if not is_instance_valid(other):
+				continue
+			var other_pos: Vector2 = other.global_position
+			if other_pos.distance_to(center) <= radius:
+				count += 1
+		var d: float = center.distance_to(hero.global_position)
+		if count > best_count or (count == best_count and d < best_d):
+			best_count = count
+			best_pos = center
+			best_d = d
+	if best_count < 0:
+		return {}
+	return {"pos": best_pos}
+
+
+## 学技能（5.5）。有技能点就开始等，等够 learn_delay_seconds 才学；
+## 还有技能点就重新等一次（下一想重新计时），否则清掉等待
+func _learn() -> void:
+	if hero.skill_points <= 0:
+		_learn_waiting = false
+		return
+	if not _learn_waiting:
+		_learn_waiting = true
+		_learn_at = GameClock.now + _pf("learn_delay_seconds")
+	if GameClock.now < _learn_at:
+		return
+	var best := -1
+	var best_rank := 99
+	for i in hero.skill_count():
+		if not hero.can_learn(i):
+			continue
+		var data: SkillData = hero.skill_data(i)
+		var rank := _skill_rank(data)
+		if rank < best_rank:
+			best_rank = rank
+			best = i
+	if best >= 0:
+		hero.learn_skill(best)
+	_learn_waiting = false
+
+
+## 学哪个（5.5）：召唤物 > 点 / 敌人目标 > 其余 none > passive > ally
+func _skill_rank(data: SkillData) -> int:
+	var t: String = data.target
+	if t == "none" and data.summon_key != "":
+		return 1
+	if t == "point" or t == "enemy":
+		return 2
+	if t == "none":
+		return 3
+	if t == "passive":
+		return 4
+	if t == "ally":
+		return 5
+	return 6
+
+
+## 三选一（5.6）。第一次看到这份候选记下时间，等够才选
+func _pick_blueprint() -> void:
+	if game.blueprints == null or not is_instance_valid(game.blueprints):
+		return
+	var offer: Dictionary = game.blueprints.current_offer()
+	if offer.is_empty():
+		_offer_key = ""
+		return
+	var key := String(offer.get("camp_instance_id", "")) + "|" + str(offer.get("slot_index", -1))
+	if key != _offer_key:
+		_offer_key = key
+		_offer_seen_at = GameClock.now
+	if GameClock.now - _offer_seen_at < _pf("blueprint_delay_seconds"):
+		return
+	var options: Array = offer.get("options", [])
+	if options.is_empty():
+		return
+	var pick := _ps("blueprint_pick")
+	var choice := String(options[0])
+	if pick == "random":
+		choice = String(options[_rng.randi_range(0, options.size() - 1)])
+	elif pick != "first" and options.has(pick):
+		choice = pick
+	if game.blueprints.choose(String(offer.get("camp_instance_id", "")), choice):
+		_offer_key = ""
+
+
+## 该不该撤退（5.7）。低于阈值第一次发现记下时间，过了 reaction_seconds 才返回真
+func _should_retreat() -> bool:
+	var threshold := _pf("retreat_hp_ratio")
+	if threshold <= 0.0:
+		return false
+	var ratio := _hp_ratio()
+	if ratio >= threshold:
+		_low_hp_since = -INF
+		return false
+	if _low_hp_since == -INF:
+		_low_hp_since = GameClock.now
+	return GameClock.now - _low_hp_since >= _pf("reaction_seconds")
+
+
+## 撤退中的一想（5.7）。回家指令每一次想都下，不管英雄是不是在动：
+## 赶路状态的单位被打了不理会（unit.gd 的 take_damage），下了移动令才走得出
+func _tick_retreat() -> void:
+	var ratio := _hp_ratio()
+	if ratio >= _pf("heal_exit_ratio") or GameClock.now - _retreat_started_at >= _pf("retreat_max_seconds"):
+		_retreating = false
+		target_camp = null   # 回来算是重新开打，要重新过一遍整备
+		return
+	if game.sustain == null or not is_instance_valid(game.sustain):
+		return
+	var supply: Dictionary = game.sustain.get_hero_supply_state()
+	var field_state := String(supply.get("field_state", "empty"))
+	if field_state == "channeling":
+		return
+	if _pb("field_supply") and field_state == "ready":
+		if game.hero_command.request_use_field_supply():
+			counts["supplies"] += 1
+		return
+	if not _pb("heal_use"):
+		return
+	var ally: Dictionary = game.side("ally")
+	var hall = ally.get("hall")
+	if not is_instance_valid(hall) or hall.dead:
+		return
+	var edge: Vector2 = hall.hit_point(hero.global_position)
+	var outward: Vector2 = edge - hall.global_position
+	if outward.length() < 0.01:
+		outward = Vector2.DOWN
+	var stand: Vector2 = edge + outward.normalized() * 60.0
+	if hero.global_position.distance_to(stand) > 40.0:
+		hero.issue_move(stand)
+		counts["orders"] += 1
+	# 到了那个点附近：什么都不做，等回血。基地补给是自动领的
+
+
+## 开打一个新营地之前先整备（5.7）。返回假之前已经把该做的做了（回家、原地等）
+func _ready_to_engage() -> bool:
+	if _pb("prepare_before_camp"):
+		if _hp_ratio() < _pf("heal_exit_ratio") and _pf("retreat_hp_ratio") > 0.0 and _pb("heal_use"):
+			_retreating = true
+			_retreat_started_at = GameClock.now
+			_low_hp_since = -INF
+			counts["retreats"] += 1
+			state = "retreat"
+			return false
+		var skill := _engage_skill()
+		# 只等冷却，不等法力：法力不够也照常去打，蓝够了 _fight 会再召唤
+		if skill >= 0 and hero.cooldown_left(skill) > 0.0:
+			state = "wait"
+			if hero.channel_count() <= 0:
+				hero.stop()
+			return false
+	return true
+
+
+## 学过的召唤技能里排在前面的那个；没有返回 -1
+func _engage_skill() -> int:
+	for i in hero.skill_count():
+		if hero.skill_level(i) <= 0:
+			continue
+		var data: SkillData = hero.skill_data(i)
+		if data.target == "none" and data.summon_key != "":
+			return i
+	return -1
+
+
+## 打不动先放着（5.9）：同一个营地撤够 give_up_after_retreats 次，等升一级或过了
+## retry_seconds 无论如何再试。撤退结束时 target_camp 还没清空，正好在这记一笔
+func _note_retreat_from_camp() -> void:
+	if not is_instance_valid(target_camp):
+		return
+	var give_up := int(_pf("give_up_after_retreats"))
+	if give_up <= 0:
+		return
+	var id := _camp_id(target_camp)
+	_camp_retreats[id] = int(_camp_retreats.get(id, 0)) + 1
+	if int(_camp_retreats[id]) >= give_up:
+		_camp_retreats[id] = 0
+		_deferred[id] = {"level": hero.level + 1, "until": GameClock.now + _pf("retry_seconds")}
+		target_camp = null
+
+
+## 营地 id：camp_instance_id，空串就用 camp_key
+func _camp_id(camp) -> String:
+	var id := String(camp.camp_instance_id)
+	return id if id != "" else String(camp.camp_key)
+
+
+## 这个营地是不是被先放着了。升到要求等级、或者过了期限，就放出来再试
+func _is_deferred(camp) -> bool:
+	var id := _camp_id(camp)
+	if not _deferred.has(id):
+		return false
+	var info: Dictionary = _deferred[id]
+	if hero.level >= int(info["level"]) or GameClock.now >= float(info["until"]):
+		_deferred.erase(id)
+		return false
+	return true
+
+
+## 清完营地（5.8）。这个营地正是自己在打的：清空目标、发呆
+func _on_camp_captured(captured_camp) -> void:
+	if captured_camp == target_camp:
+		target_camp = null
+		_daze(_pf("daze_after_camp"))
+
+
+## 发呆（5.8）。秒数 ≤ 0 什么都不做；时长乘 0.5 到 1.5 的随机数
+func _daze(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	_daze_until = GameClock.now + seconds * _rng.randf_range(0.5, 1.5)
+	if hero.channel_count() <= 0:
+		hero.stop()
+
+
+## 路线打完之后（5.9）：跟团，或者等队友集结
+func _push() -> void:
+	if not _pb("join_push"):
+		state = "idle"
+		return
+	var ally: Dictionary = game.side("ally")
+	var brain = ally.get("army")
+	if not is_instance_valid(brain) or brain.state != brain.State.ATTACK:
+		state = "wait"
+		return
+	state = "push"
+	var enemy: Dictionary = game.side("enemy")
+	var hall = enemy.get("hall")
+	if not is_instance_valid(hall) or hall.dead:
+		return
+	var has_target := false
+	if hero.attack_target != null and is_instance_valid(hero.attack_target):
+		has_target = true
+	if not has_target and not hero.is_moving():
+		hero.issue_attack_move(hall.hit_point(hero.global_position))
+		counts["orders"] += 1
