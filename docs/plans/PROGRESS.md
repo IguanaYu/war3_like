@@ -294,7 +294,7 @@
 
 ### 调数值页面（无独立规格，设计见 `docs/design/数值调整方案.md`） · 已完成 · 2026-12-06 · 执行者：ZCode（GLM）
 
-- 需求：用户要"通过页面快速调整一些数值（比如英雄血量、技能的一些数值）"，游戏外也能调，改了先试、满意再存，能恢复默认；并且以后设计新功能时要知道哪些数值得分离出来。在 worktree `F:\godot_game\rts_war3-tuning`、分支 `tuning-page` 上做的（自 `main@f5b303a` 分出，五个提交），主目录里没提交的改动没碰。
+- 需求：用户要"通过页面快速调整一些数值（比如英雄血量、技能的一些数值）"，游戏外也能调，改了先试、满意再存，能恢复默认；并且以后设计新功能时要知道哪些数值得分离出来。在 worktree `F:\godot_game\rts_war3-tuning`、分支 `tuning-page` 上做的（自 `main@f5b303a` 分出，分支上的提交都以"调数值页面"开头），主目录里没提交的改动没碰。
 - 做了什么：
   1. 三层数值：底表（`data/*.json`，页面不改）、改动表（`data/tuning.json`，只存页面上保存过的）、当前值（内存里 `DataRegistry` 正在用的对象，就地改那一个数）。新增全局单例 `Tuning`（`scripts/data/tuning.gd`），`DataRegistry.raw_defaults` 留一份干净的底表当默认值。
   2. 可调目录 `data/tuning_catalog.json`：同类的数值用模板登记（`each`、`items_from`、`[]`、`*`），154 条模板展开成 805 项、9 组。
