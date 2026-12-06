@@ -331,3 +331,37 @@ func test_extras_and_damage_by_source() -> void:
 	ok(taken.has(guard_key) and float(taken[guard_key]) > 0.0, "守卫的 key 在 damage_taken_by 里且大于 0")
 	near(float(taken.get(guard_key, -1.0)), float(record["per_minute"][0]["hero_damage_taken"]), 0.001,
 		"按来源分组的伤害和当分钟的 hero_damage_taken 一致")
+
+
+## 同名的营地分得开（01c）：标准和 Boss 关每种营地有两个、都没有实例 id，名字带位置
+func test_camp_ids_tell_twins_apart() -> void:
+	# 换成标准关（setup() 开的是教学关）
+	if game != null and is_instance_valid(game):
+		game.free()
+	game = null
+	World.reset()
+	GameClock.reset()
+	World.rng.seed = 20261128
+	game = MAIN.instantiate()
+	game.level_key = "standard"
+	game.hero_key = "hu_archmage"
+	game.blueprint_seed_override = 20261128
+	tree.root.add_child(game)
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	await seconds(2)
+	var record: Dictionary = rec.finish("timeout")
+	var camps: Array = record["camps"]
+	eq(camps.size(), 8, "标准关有 8 个营地")
+	var ids: Array[String] = []
+	var ruin_ids: Array[String] = []
+	for entry in camps:
+		var camp_id := String(entry["id"])
+		if not ids.has(camp_id):
+			ids.append(camp_id)
+		eq(entry["pos"].size(), 2, "每个营地都有 pos（两个数）")
+		if String(entry["key"]) == "ruin":
+			ruin_ids.append(camp_id)
+	eq(ids.size(), camps.size(), "8 个营地的 id 各不相同")
+	ok(ruin_ids.has("ruin@200,700") and ruin_ids.has("ruin@2360,1220"),
+		"两个古老废墟的 id 是 ruin@200,700 和 ruin@2360,1220（实际 %s）" % str(ruin_ids))

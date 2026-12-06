@@ -97,8 +97,10 @@ func setup(game_node: Node) -> void:
 			continue
 		_camp_nodes.append(camp)
 		var instance_id := String(camp.camp_instance_id)
+		var camp_pos: Vector2 = camp.global_position
 		_camps.append({
-			"id": instance_id if instance_id != "" else String(camp.camp_key),
+			"id": instance_id if instance_id != "" else "%s@%d,%d" % [String(camp.camp_key), int(camp_pos.x), int(camp_pos.y)],
+			"pos": [int(camp_pos.x), int(camp_pos.y)],
 			"key": String(camp.camp_key),
 			"name": String(camp.name_cn),
 			"tier": String(camp.data.get("tier", "")),
