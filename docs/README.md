@@ -12,6 +12,7 @@
 | [../AGENTS.md](../AGENTS.md) | 执行 AI 进来第一件事：项目事实、常用命令、硬规矩 |
 | [plans/00_实施总纲.md](plans/00_实施总纲.md) | 接手任何 PR 之前通读；不确定规范、命令、架构时回来查 |
 | [plans/PROGRESS.md](plans/PROGRESS.md) | 领 PR 之前看上一个 PR 的回执；做完 PR 之后在这里回写 |
+| [plans/v3/00_总览.md](plans/v3/00_总览.md) | **做 V3 之前先读**：怎么用规格、公共约定、每一步要交的东西、代定的起步值。同目录的 01 到 19 是每一步的规格，按编号做；不附整文件代码 |
 | [plans/PR0_工程骨架.md](plans/PR0_工程骨架.md) | 执行 PR0 |
 | [plans/PR1_地图与寻路.md](plans/PR1_地图与寻路.md) | 执行 PR1 |
 | [plans/PR2_AI完整运营.md](plans/PR2_AI完整运营.md) | 执行 PR2 |
