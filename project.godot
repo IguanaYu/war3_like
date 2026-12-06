@@ -14,6 +14,7 @@ config/features=PackedStringArray("4.6", "GL Compatibility")
 GameClock="*res://scripts/core/game_clock.gd"
 EventBus="*res://scripts/core/event_bus.gd"
 DataRegistry="*res://scripts/data/data_registry.gd"
+Tuning="*res://scripts/data/tuning.gd"
 World="*res://scripts/core/world.gd"
 UnitGrid="*res://scripts/core/unit_grid.gd"
 PathGrid="*res://scripts/core/path_grid.gd"

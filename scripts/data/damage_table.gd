@@ -13,6 +13,11 @@ static func load_table(json: Dictionary) -> void:
 	_table = json.get("table", {})
 
 
+## 克制表本体（攻击类型 -> 护甲类型 -> 百分比）。调数值页面就地改它，改动立刻生效
+static func table() -> Dictionary:
+	return _table
+
+
 ## 克制倍率。未知类型按 1.0 处理
 static func multiplier(attack_type: String, armor_type: String) -> float:
 	var row: Dictionary = _table.get(attack_type, {})

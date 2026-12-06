@@ -17,6 +17,12 @@ func _initialize() -> void:
 func _run() -> void:
 	# 物理世界在第一帧之后才建立，之前调用 move_and_slide 会报 "get_space() is null"
 	await process_frame
+	# 测试不吃 data/tuning.json 里保存的调参改动，基线永远是底表（见 scripts/data/tuning.gd 文件头）。
+	# --script 里不能直接写全局单例名，要用 root.get_node()
+	var tuning = root.get_node_or_null("Tuning")
+	if tuning != null:
+		tuning.forget_saved()
+		root.get_node("DataRegistry").reload_all()
 	var filter := ""
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--"):

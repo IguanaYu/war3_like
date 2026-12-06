@@ -28,3 +28,7 @@ signal level_ended(result: String)
 ## 玩家在暂停菜单里选了"重新开始"或"返回关卡选择"（PR7）。由 shell.gd 处理
 signal restart_requested
 signal return_to_menu_requested
+
+## 调数值页面改了一个数值，path 是数据路径（格式见 scripts/data/tuning.gd 文件头）。
+## 开局时抄了一份参数的对象（场上的单位、势力 AI）监听它，调 refresh_from_data() 跟上新值
+signal tuning_changed(path: String)

@@ -4,6 +4,7 @@ extends Node
 ## 或 data/constants.json（规则参数）、data/heroes.json 和 data/skills.json（英雄与技能）、
 ## data/camps.json（中立营地）、data/levels.json（关卡）、data/meta.json（局外养成），
 ## 然后重跑导入脚本（只有兵种建筑数值需要）、重启游戏。
+## 也可以在调数值页面里改（scripts/data/tuning.gd）：改动存进 data/tuning.json，叠在这些表之上。
 
 var units: Dictionary = {}        # key -> UnitStats（含召唤物）
 var buildings: Dictionary = {}    # key -> BuildingStats
@@ -20,6 +21,9 @@ var talents: Dictionary = {}      # key -> 天赋定义
 var items: Dictionary = {}        # key -> 装备定义
 var meta_heroes: Dictionary = {}  # key -> 英雄在养成里的定义（价钱、介绍）
 var constants: Dictionary = {}
+## 干净的底表副本：文件名 -> 解析后的 JSON（深拷贝）。调数值页面（Tuning）拿它当"默认值"，
+## 运行时的调参不会改到这里。DataRegistry 里真正在用的那些字典和对象才是被改的对象
+var raw_defaults: Dictionary = {}
 var load_errors: PackedStringArray = PackedStringArray()
 
 
@@ -41,6 +45,7 @@ func reload_all() -> void:
 	talents.clear()
 	items.clear()
 	meta_heroes.clear()
+	raw_defaults.clear()
 	load_errors = PackedStringArray()
 	constants = _read_json("constants.json")
 	DamageTable.load_table(_read_json("damage_table.json"))
@@ -322,4 +327,5 @@ func _read_json(file_name: String) -> Dictionary:
 	if parsed == null or not (parsed is Dictionary):
 		load_errors.append("JSON 解析失败: %s" % path)
 		return {}
+	raw_defaults[file_name.get_basename()] = parsed.duplicate(true)
 	return parsed

@@ -1,0 +1,513 @@
+{
+ "_note": "可调目录：调数值页面显示哪些数值、叫什么、改了什么时候生效。path 是 data/ 下的文件名加点号路径：[3] 是数组第 3 项（从 0 数），[名字] 是列表里 key 等于名字的那一项，[字段=值] 按别的字段找，[] 展开成整个列表，* 展开成一个字典里的全部数字字段。each 对每一个（每个技能、每个兵种、每一关）各展开一遍，写成数组就是层层嵌套；where 只留符合条件的。effect：live = 改了立刻生效，restart = 重开本局才生效。新增玩法数值时在这里登记，页面才看得到。说明见 docs/design/数值调整方案.md",
+ "item_sets": {
+  "unit_stats": [
+   {"path": "hp", "name_cn": "血量", "min": 1, "int": true},
+   {"path": "mana", "name_cn": "法力", "min": 0, "int": true},
+   {"path": "mana_regen", "name_cn": "每秒回魔", "min": 0},
+   {"path": "armor", "name_cn": "护甲"},
+   {"path": "damage_min", "name_cn": "最小攻击", "min": 0},
+   {"path": "damage_max", "name_cn": "最大攻击", "min": 0},
+   {"path": "attack_cooldown", "name_cn": "攻击间隔", "unit": "秒", "min": 0.1},
+   {"path": "attack_range_px", "name_cn": "攻击距离", "unit": "像素", "min": 0},
+   {"path": "move_speed_px", "name_cn": "移动速度", "unit": "像素/秒", "min": 0},
+   {"path": "gold", "name_cn": "造价（金）", "min": 0, "int": true},
+   {"path": "lumber", "name_cn": "造价（木）", "min": 0, "int": true},
+   {"path": "food", "name_cn": "占用人口", "min": 0, "int": true},
+   {"path": "build_time", "name_cn": "训练时间", "unit": "秒", "min": 0},
+   {"path": "level", "name_cn": "单位等级（决定杀它得多少经验）", "min": 1, "int": true}
+  ],
+  "fighter_stats": [
+   {"path": "hp", "name_cn": "血量", "min": 1, "int": true},
+   {"path": "mana", "name_cn": "法力", "min": 0, "int": true},
+   {"path": "mana_regen", "name_cn": "每秒回魔", "min": 0},
+   {"path": "armor", "name_cn": "护甲"},
+   {"path": "damage_min", "name_cn": "最小攻击", "min": 0},
+   {"path": "damage_max", "name_cn": "最大攻击", "min": 0},
+   {"path": "attack_cooldown", "name_cn": "攻击间隔", "unit": "秒", "min": 0.1},
+   {"path": "attack_range_px", "name_cn": "攻击距离", "unit": "像素", "min": 0},
+   {"path": "move_speed_px", "name_cn": "移动速度", "unit": "像素/秒", "min": 0},
+   {"path": "level", "name_cn": "单位等级（决定杀它得多少经验）", "min": 1, "int": true}
+  ],
+  "hero_unit_stats": [
+   {"path": "damage_min", "name_cn": "最小攻击", "min": 0},
+   {"path": "damage_max", "name_cn": "最大攻击", "min": 0},
+   {"path": "attack_cooldown", "name_cn": "攻击间隔", "unit": "秒", "min": 0.1},
+   {"path": "attack_range_px", "name_cn": "攻击距离", "unit": "像素", "min": 0},
+   {"path": "move_speed_px", "name_cn": "移动速度", "unit": "像素/秒", "min": 0},
+   {"path": "mana_regen", "name_cn": "每秒回魔", "min": 0}
+  ],
+  "building_stats": [
+   {"path": "hp", "name_cn": "血量", "min": 1, "int": true},
+   {"path": "armor", "name_cn": "护甲"},
+   {"path": "gold", "name_cn": "造价（金）", "min": 0, "int": true},
+   {"path": "lumber", "name_cn": "造价（木）", "min": 0, "int": true},
+   {"path": "build_time", "name_cn": "建造时间", "unit": "秒", "min": 0},
+   {"path": "provides_food", "name_cn": "提供的人口", "int": true}
+  ],
+  "tower_stats": [
+   {"path": "tower_damage_min", "name_cn": "最小攻击", "min": 0},
+   {"path": "tower_damage_max", "name_cn": "最大攻击", "min": 0},
+   {"path": "tower_cooldown", "name_cn": "攻击间隔", "unit": "秒", "min": 0.1},
+   {"path": "tower_range_px", "name_cn": "射程", "unit": "像素", "min": 0}
+  ],
+  "ai_params": [
+   {"path": "target_workers", "name_cn": "农民养到几个为止", "int": true, "min": 0},
+   {"path": "gold_workers", "name_cn": "其中几个采金", "int": true, "min": 0},
+   {"path": "tier2_minute", "name_cn": "第几分钟开始升二本", "min": 0},
+   {"path": "food_margin", "name_cn": "剩余人口少于几就造房子", "int": true},
+   {"path": "army_cap_t1", "name_cn": "一本时的兵力上限", "int": true, "min": 0},
+   {"path": "army_cap_t2", "name_cn": "二本时的兵力上限", "int": true, "min": 0},
+   {"path": "think_interval", "name_cn": "思考间隔", "unit": "秒", "min": 0.1}
+  ],
+  "army_params": [
+   {"path": "attack_size", "name_cn": "集结几个兵就自行进攻", "int": true, "min": 1},
+   {"path": "attack_size_t2", "name_cn": "二本后集结几个兵就进攻", "int": true, "min": 1},
+   {"path": "min_signal_force", "name_cn": "响应进攻信号至少要几个兵", "int": true, "min": 1},
+   {"path": "hero_assist_bonus", "name_cn": "英雄跟队时进攻门槛减几个", "int": true, "min": 0},
+   {"path": "defend_radius", "name_cn": "基地多大范围遇袭要回防", "unit": "像素", "min": 0},
+   {"path": "min_threat_force", "name_cn": "几个敌人靠近基地就回防", "int": true, "min": 1},
+   {"path": "attack_wave_seconds", "name_cn": "进攻多久没拆建筑就撤", "unit": "秒", "min": 0},
+   {"path": "attack_wave_limit_seconds", "name_cn": "一轮进攻最长多久", "unit": "秒", "min": 0},
+   {"path": "first_attack_after", "name_cn": "开局多少秒后才自行进攻", "unit": "秒", "min": 0},
+   {"path": "retreat_ratio", "name_cn": "打到出发时的几成撤退（0.35 = 35%）", "min": 0, "max": 1},
+   {"path": "retreat_ratio_with_hero", "name_cn": "英雄跟队时打到几成撤退（0.22 = 22%）", "min": 0, "max": 1},
+   {"path": "regroup_seconds", "name_cn": "撤退后至少集结多久", "unit": "秒", "min": 0},
+   {"path": "signal_hold_seconds", "name_cn": "防守信号要守多久", "unit": "秒", "min": 0},
+   {"path": "signal_cooldown", "name_cn": "两次响应信号至少隔", "unit": "秒", "min": 0}
+  ]
+ },
+ "groups": [
+  {
+   "key": "hero",
+   "name_cn": "英雄",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "换算规则（两个英雄共用）",
+     "items": [
+      {"path": "heroes.rules.hp_per_str", "name_cn": "每点力量加的血量", "min": 1},
+      {"path": "heroes.rules.mana_per_int", "name_cn": "每点智力加的法力", "min": 1},
+      {"path": "heroes.rules.armor_per_agi", "name_cn": "每点敏捷加的护甲", "min": 0},
+      {"path": "heroes.rules.start_skill_points", "name_cn": "开局技能点", "int": true, "min": 0},
+      {"path": "heroes.rules.points_per_level", "name_cn": "每升一级的技能点", "int": true, "min": 1},
+      {"path": "heroes.rules.skill_min_hero_level[]", "name_cn": "要英雄几级才能学", "int": true, "min": 1, "index_label": "普通技能第 %d 个"},
+      {"path": "heroes.rules.ultimate_min_hero_level[]", "name_cn": "要英雄几级才能学", "int": true, "min": 1, "index_label": "大招第 %d 个"},
+      {"path": "heroes.rules.respawn_base_seconds", "name_cn": "复活等待的基础时间", "unit": "秒", "min": 0},
+      {"path": "heroes.rules.respawn_seconds_per_level", "name_cn": "每升一级复活多等", "unit": "秒", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "三围与成长",
+     "each": "heroes.heroes",
+     "items": [
+      {"path": "strength", "name_cn": "力量", "min": 0},
+      {"path": "agility", "name_cn": "敏捷", "min": 0},
+      {"path": "intelligence", "name_cn": "智力", "min": 0},
+      {"path": "strength_growth", "name_cn": "每级力量成长", "min": 0},
+      {"path": "agility_growth", "name_cn": "每级敏捷成长", "min": 0},
+      {"path": "intelligence_growth", "name_cn": "每级智力成长", "min": 0},
+      {"path": "base_hp", "name_cn": "基础血量（血量 = 它 + 力量 × 每点力量加的血量）", "min": 0},
+      {"path": "base_mana", "name_cn": "基础法力", "min": 0},
+      {"path": "base_armor", "name_cn": "基础护甲", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "英雄自己的攻击与移动",
+     "each": "wc3_units_buildings.units",
+     "where": {"kind": "hero"},
+     "items": [{"items_from": "hero_unit_stats"}]
+    },
+    {
+     "name_cn": "经验与等级",
+     "items": [
+      {"path": "constants.hero.max_level", "name_cn": "最高等级", "int": true, "min": 1, "max": 10},
+      {"path": "constants.hero.xp_table[]", "name_cn": "需要的累计经验", "int": true, "min": 0, "index_label": "到第 %d 级"},
+      {"path": "constants.hero.xp_range_px", "name_cn": "多远内的友军杀人英雄能分到经验", "unit": "像素", "min": 0},
+      {"path": "constants.hero.xp_bounty_by_level[]", "name_cn": "杀掉它得到的经验", "int": true, "min": 0, "index_label": "杀 %d 级单位时", "index_from_zero": true},
+      {"path": "constants.hero.hero_kill_base", "name_cn": "杀掉英雄的基础经验", "int": true, "min": 0},
+      {"path": "constants.hero.hero_kill_per_level", "name_cn": "杀掉英雄时对方每级再加的经验", "int": true, "min": 0}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "skills",
+   "name_cn": "技能",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "英雄技能（每一级）",
+     "index_label": "%d 级",
+     "each": "skills.skills",
+     "items": [
+      {"path": "range_px", "name_cn": "施法距离", "unit": "像素", "min": 0},
+      {"path": "radius_px", "name_cn": "作用半径", "unit": "像素", "min": 0},
+      {"path": "levels[].mana", "name_cn": "耗蓝", "int": true, "min": 0},
+      {"path": "levels[].cooldown", "name_cn": "冷却", "unit": "秒", "min": 0},
+      {"path": "levels[].waves", "name_cn": "波数", "int": true, "min": 1},
+      {"path": "levels[].wave_damage", "name_cn": "每波伤害", "min": 0},
+      {"path": "levels[].wave_interval", "name_cn": "每波间隔", "unit": "秒", "min": 0.01},
+      {"path": "levels[].count", "name_cn": "召唤数量", "int": true, "min": 1},
+      {"path": "levels[].duration", "name_cn": "持续时间", "unit": "秒", "min": 0},
+      {"path": "levels[].summon_level", "name_cn": "召唤物等级", "int": true, "min": 1},
+      {"path": "levels[].mana_regen", "name_cn": "每秒回魔", "min": 0},
+      {"path": "levels[].damage", "name_cn": "伤害", "min": 0},
+      {"path": "levels[].stun", "name_cn": "眩晕时间", "unit": "秒", "min": 0},
+      {"path": "levels[].slow", "name_cn": "减速后的移速（1 = 不减速，0.5 = 一半）", "min": 0, "max": 1},
+      {"path": "levels[].slow_seconds", "name_cn": "减速持续时间", "unit": "秒", "min": 0},
+      {"path": "levels[].chance", "name_cn": "触发几率（1 = 必定，0.25 = 四分之一）", "min": 0, "max": 1},
+      {"path": "levels[].hp", "name_cn": "增加的血量", "min": 0},
+      {"path": "levels[].armor", "name_cn": "增加的护甲", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "普通单位的自动施法",
+     "each": "skills.autocast",
+     "items": [
+      {"path": "mana", "name_cn": "耗蓝", "int": true, "min": 0},
+      {"path": "cooldown", "name_cn": "冷却", "unit": "秒", "min": 0},
+      {"path": "range_px", "name_cn": "施法距离", "unit": "像素", "min": 0},
+      {"path": "amount", "name_cn": "治疗量", "min": 0},
+      {"path": "hp_threshold", "name_cn": "血量低于多少才治疗（0.85 = 85%）", "min": 0, "max": 1},
+      {"path": "slow", "name_cn": "减速后的移速（0.5 = 一半）", "min": 0, "max": 1},
+      {"path": "duration", "name_cn": "持续时间", "unit": "秒", "min": 0},
+      {"path": "attack_speed", "name_cn": "攻速倍率（1.4 = +40%）", "min": 0.1},
+      {"path": "move_speed", "name_cn": "移速倍率（1.25 = +25%）", "min": 0.1}
+     ]
+    },
+    {
+     "name_cn": "召唤物",
+     "each": "skills.summons",
+     "items": [{"items_from": "fighter_stats"}]
+    }
+   ]
+  },
+  {
+   "key": "units",
+   "name_cn": "兵种与建筑",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "友军兵种",
+     "each": "wc3_units_buildings.units",
+     "where": {"faction": "human", "kind": ["unit", "worker"]},
+     "items": [{"items_from": "unit_stats"}]
+    },
+    {
+     "name_cn": "敌军兵种",
+     "each": "wc3_units_buildings.units",
+     "where": {"faction": "orc", "kind": ["unit", "worker"]},
+     "items": [{"items_from": "unit_stats"}]
+    },
+    {
+     "name_cn": "友军建筑",
+     "each": "wc3_units_buildings.buildings",
+     "where": {"faction": "human"},
+     "items": [{"items_from": "building_stats"}]
+    },
+    {
+     "name_cn": "敌军建筑",
+     "each": "wc3_units_buildings.buildings",
+     "where": {"faction": "orc"},
+     "items": [{"items_from": "building_stats"}]
+    },
+    {
+     "name_cn": "防御塔",
+     "each": "wc3_units_buildings.buildings",
+     "where": {"is_tower": true},
+     "items": [{"items_from": "tower_stats"}]
+    },
+    {
+     "name_cn": "教学关的中路前哨",
+     "each": "pve_structures.buildings",
+     "items": [{"items_from": "building_stats"}]
+    }
+   ]
+  },
+  {
+   "key": "camps",
+   "name_cn": "野怪与营地",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "野怪",
+     "each": "camps.creeps",
+     "items": [{"items_from": "fighter_stats"}]
+    },
+    {
+     "name_cn": "巨魔援军",
+     "each": "camps.units",
+     "items": [{"items_from": "fighter_stats"}]
+    },
+    {
+     "name_cn": "狗头人援军",
+     "each": "ally_blueprints.units",
+     "items": [{"items_from": "fighter_stats"}]
+    },
+    {
+     "name_cn": "营地",
+     "each": "camps.camps",
+     "items": [
+      {"path": "xp", "name_cn": "清营经验", "min": 0},
+      {"path": "radius", "name_cn": "营地半径", "unit": "像素", "min": 1, "effect": "restart"},
+      {"path": "leash_radius", "name_cn": "守卫追击距离", "unit": "像素", "min": 1, "effect": "restart"},
+      {"path": "guards[].count", "name_cn": "守卫数量", "int": true, "min": 0, "effect": "restart", "index_name": "camps.creeps"},
+      {"path": "reward.gold", "name_cn": "奖励金币", "int": true, "min": 0},
+      {"path": "reward.lumber", "name_cn": "奖励木材", "int": true, "min": 0},
+      {"path": "reward.income_mult", "name_cn": "采集收入加成（0.2 = +20%）", "min": 0},
+      {"path": "reward.interval", "name_cn": "援军间隔", "unit": "秒", "min": 1},
+      {"path": "reward.count", "name_cn": "每批援军数", "int": true, "min": 1},
+      {"path": "reward.max_alive", "name_cn": "援军同时存在的上限", "int": true, "min": 1},
+      {"path": "reward.hero_stats", "name_cn": "英雄三围各加几点", "int": true, "min": 0},
+      {"path": "elite_action.*", "name_cn": "践踏", "min": 0, "effect": "restart", "names": {
+        "first_after": "开打几秒后第一次践踏",
+        "cooldown": "践踏间隔（秒）",
+        "windup": "蓄力时间（秒）",
+        "radius": "践踏半径（像素）",
+        "damage": "践踏伤害",
+        "move_speed_mult": "踩中后的移速（0.7 = 70%）",
+        "slow_seconds": "减速持续（秒）"
+      }}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "blueprints",
+   "name_cn": "三选一建筑",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "共用属性",
+     "items": [
+      {"path": "ally_blueprints.building_common.hp", "name_cn": "血量", "int": true, "min": 1},
+      {"path": "ally_blueprints.building_common.armor", "name_cn": "护甲"},
+      {"path": "ally_blueprints.building_common.build_time", "name_cn": "施工时间", "unit": "秒", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "各种效果",
+     "each": "ally_blueprints.blueprints",
+     "items": [
+      {"path": "effect.*", "name_cn": "效果", "min": 0, "names": {
+        "interval_seconds": "每批间隔（秒）",
+        "batch_count": "每批数量",
+        "max_alive": "同时存在的上限",
+        "attack_flat": "攻击加成",
+        "armor_flat": "护甲加成",
+        "hp_flat": "英雄血量加成",
+        "training_rate": "训练速度倍率（1.2 = +20%）",
+        "out_of_combat_seconds": "脱战几秒后开始回血",
+        "regen_per_second": "每秒回血比例（0.02 = 2%）",
+        "regen_ceiling": "最多回到（0.75 = 75%）",
+        "attack_vs_building_mult": "对建筑的伤害倍率（1.25 = +25%）"
+      }, "note": "还没生效的效果用新值；已经加在单位身上的不会变"}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "levels",
+   "name_cn": "关卡",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "开局资源和 AI 强弱",
+     "each": [
+      {"path": "levels.levels"},
+      {"path": "sides", "names": {"ally": "友方", "enemy": "敌方"}}
+     ],
+     "items": [
+      {"path": "start_gold", "name_cn": "开局金币", "int": true, "min": 0, "effect": "restart"},
+      {"path": "start_lumber", "name_cn": "开局木材", "int": true, "min": 0, "effect": "restart"},
+      {"path": "income_mult", "name_cn": "采集收入倍率", "min": 0, "effect": "restart"},
+      {"items_from": "ai_params", "at": "ai"},
+      {"items_from": "army_params", "at": "army"}
+     ],
+     "note": "这里没写的项用“规则参数”里的默认值"
+    },
+    {
+     "name_cn": "功勋奖励",
+     "each": "levels.levels",
+     "items": [
+      {"path": "reward.merit_win", "name_cn": "通关功勋", "int": true, "min": 0},
+      {"path": "reward.merit_per_camp", "name_cn": "每清一个营地的功勋", "int": true, "min": 0}
+     ]
+    },
+    {
+     "name_cn": "教学关的敌军波次",
+     "each": {"path": "levels.levels.tutorial.enemy_layout.waves", "name_field": "id", "label": "第 %d 波"},
+     "effect": "restart",
+     "items": [
+      {"path": "launch_at", "name_cn": "出击时间（开局后第几秒）", "unit": "秒", "min": 0},
+      {"path": "units[].count", "name_cn": "数量", "int": true, "min": 0, "index_name": "wc3_units_buildings.units"}
+     ]
+    },
+    {
+     "name_cn": "教学关的波次规则",
+     "effect": "restart",
+     "items": [
+      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.warn_seconds", "name_cn": "提前几秒预警", "unit": "秒", "min": 0},
+      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.launch_grace_seconds", "name_cn": "出击宽限（人没到齐最多等多久）", "unit": "秒", "min": 0},
+      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.active_limit", "name_cn": "同时在场的波数上限", "int": true, "min": 1},
+      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.attack_limit_seconds", "name_cn": "出击多久后撤退", "unit": "秒", "min": 0},
+      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.return_limit_seconds", "name_cn": "撤退多久没回去就解散", "unit": "秒", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "教学关的驻军",
+     "each": {"path": "levels.levels.tutorial.enemy_layout.garrisons", "name_field": "structure_id", "names": {"orc_main": "主堡驻军", "mid_post": "前哨驻军"}},
+     "effect": "restart",
+     "items": [
+      {"path": "refill_seconds", "name_cn": "补位间隔", "unit": "秒", "min": 0},
+      {"path": "refill_budget", "name_cn": "最多补几次", "int": true, "min": 0},
+      {"path": "acquire_px", "name_cn": "索敌范围", "unit": "像素", "min": 0},
+      {"path": "leash_px", "name_cn": "追击距离", "unit": "像素", "min": 0}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "rules",
+   "name_cn": "规则参数",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "采集",
+     "items": [
+      {"path": "constants.economy.gold_per_trip", "name_cn": "每趟采回的金子", "int": true, "min": 0},
+      {"path": "constants.economy.lumber_per_trip", "name_cn": "每趟砍回的木头", "int": true, "min": 0},
+      {"path": "constants.economy.mine_time", "name_cn": "采一次金的时间", "unit": "秒", "min": 0},
+      {"path": "constants.economy.chop_time", "name_cn": "砍一次树的时间", "unit": "秒", "min": 0},
+      {"path": "constants.economy.tree_lumber", "name_cn": "每棵树的木头", "int": true, "min": 0},
+      {"path": "constants.economy.mine_gold", "name_cn": "每个金矿的储量", "int": true, "min": 0}
+     ]
+    },
+    {
+     "name_cn": "攻防升级",
+     "index_label": "升到第 %d 级",
+     "each": "constants.upgrades",
+     "items": [
+      {"path": "levels[].gold", "name_cn": "花费（金）", "int": true, "min": 0},
+      {"path": "levels[].lumber", "name_cn": "花费（木）", "int": true, "min": 0},
+      {"path": "levels[].time", "name_cn": "研究时间", "unit": "秒", "min": 0},
+      {"path": "levels[].damage_bonus", "name_cn": "每级加的攻击", "min": 0},
+      {"path": "levels[].armor_bonus", "name_cn": "每级加的护甲", "min": 0}
+     ],
+     "note": "下一次研究用新值；已经研究完的等级不变"
+    },
+    {
+     "name_cn": "单位的战斗规则",
+     "items": [
+      {"path": "constants.unit.acquire_range_px", "name_cn": "自动索敌范围", "unit": "像素", "min": 0},
+      {"path": "constants.unit.guard_leash_px", "name_cn": "自动追击距离", "unit": "像素", "min": 0},
+      {"path": "constants.unit.acquire_interval", "name_cn": "索敌检查间隔", "unit": "秒", "min": 0.05},
+      {"path": "constants.unit.repath_interval", "name_cn": "重算路径的间隔", "unit": "秒", "min": 0.05},
+      {"path": "constants.unit.chase_repath_interval", "name_cn": "追击时重算路径的间隔", "unit": "秒", "min": 0.05},
+      {"path": "constants.unit.stuck_seconds", "name_cn": "多久没动算卡住", "unit": "秒", "min": 0.1},
+      {"path": "constants.unit.give_up_seconds", "name_cn": "卡住多久后放弃", "unit": "秒", "min": 0.1},
+      {"path": "constants.unit.separation_radius", "name_cn": "单位之间保持的距离", "unit": "像素", "min": 0},
+      {"path": "constants.unit.separation_weight", "name_cn": "分开的力度", "min": 0},
+      {"path": "constants.unit.projectile_speed_px", "name_cn": "弹道速度", "unit": "像素/秒", "min": 1},
+      {"path": "constants.unit.corpse_seconds", "name_cn": "尸体停留时间", "unit": "秒", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "势力 AI（默认值，关卡里写了的以关卡为准）",
+     "items": [{"items_from": "ai_params", "at": "constants.ai"}]
+    },
+    {
+     "name_cn": "军队大脑（默认值，关卡里写了的以关卡为准）",
+     "items": [{"items_from": "army_params", "at": "constants.ai.army"}]
+    },
+    {
+     "name_cn": "补给",
+     "items": [
+      {"path": "constants.sustain.base_radius", "name_cn": "基地增益的范围", "unit": "像素", "min": 0},
+      {"path": "constants.sustain.hero_out_of_combat", "name_cn": "英雄脱战几秒后能触发", "unit": "秒", "min": 0},
+      {"path": "constants.sustain.hero_trigger_ratio", "name_cn": "英雄血或蓝低于多少触发（0.8 = 80%）", "min": 0, "max": 1},
+      {"path": "constants.sustain.hero_duration", "name_cn": "增益持续时间", "unit": "秒", "min": 0},
+      {"path": "constants.sustain.hero_hp_ratio", "name_cn": "持续期间一共回多少血（0.4 = 40%）", "min": 0},
+      {"path": "constants.sustain.hero_mana_ratio", "name_cn": "持续期间一共回多少蓝（0.4 = 40%）", "min": 0},
+      {"path": "constants.sustain.hero_cooldown", "name_cn": "两次增益之间至少隔", "unit": "秒", "min": 0},
+      {"path": "constants.sustain.army_out_of_combat", "name_cn": "友军脱战几秒后开始回", "unit": "秒", "min": 0},
+      {"path": "constants.sustain.army_hp_per_second", "name_cn": "友军每秒回血比例（0.02 = 2%）", "min": 0},
+      {"path": "constants.sustain.army_mana_per_second", "name_cn": "友军每秒回蓝比例（0.02 = 2%）", "min": 0},
+      {"path": "constants.sustain.army_restore_ceiling", "name_cn": "友军最多回到（0.8 = 80%）", "min": 0, "max": 1},
+      {"path": "constants.sustain.army_scan_interval", "name_cn": "友军恢复的检查间隔", "unit": "秒", "min": 0.05},
+      {"path": "constants.sustain.field_pickup_radius", "name_cn": "拾取野外补给的距离", "unit": "像素", "min": 0},
+      {"path": "constants.sustain.field_stock_cap", "name_cn": "同时能带几瓶野外补给", "int": true, "min": 0},
+      {"path": "constants.sustain.field_cast_time", "name_cn": "喝一瓶要站定几秒", "unit": "秒", "min": 0},
+      {"path": "constants.sustain.field_cancel_distance", "name_cn": "走动多远算打断", "unit": "像素", "min": 0},
+      {"path": "constants.sustain.field_hp_ratio", "name_cn": "每瓶回血比例（0.25 = 25%）", "min": 0},
+      {"path": "constants.sustain.field_mana_ratio", "name_cn": "每瓶回蓝比例（0.25 = 25%）", "min": 0},
+      {"path": "constants.sustain.float_text_interval", "name_cn": "回血飘字的间隔", "unit": "秒", "min": 0}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "meta",
+   "name_cn": "局外养成",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "英雄解锁",
+     "each": "meta.heroes",
+     "items": [{"path": "cost", "name_cn": "解锁价格（功勋）", "int": true, "min": 0}]
+    },
+    {
+     "name_cn": "天赋",
+     "each": "meta.talents",
+     "items": [
+      {"path": "max_level", "name_cn": "最高等级", "int": true, "min": 1},
+      {"path": "costs[]", "name_cn": "要的功勋", "int": true, "min": 0, "index_label": "升到第 %d 级"},
+      {"path": "effect.*", "name_cn": "每级的效果", "names": {
+        "stats": "三围各加几点",
+        "income": "采集收入加成（0.1 = +10%）",
+        "respawn": "复活时间变化（负数 = 更快）"
+      }, "note": "价格马上生效；效果下一局开局才加上"}
+     ]
+    },
+    {
+     "name_cn": "装备",
+     "each": "meta.items",
+     "items": [
+      {"path": "cost", "name_cn": "价格（功勋）", "int": true, "min": 0},
+      {"path": "hp", "name_cn": "血量加成", "min": 0},
+      {"path": "mana", "name_cn": "法力加成", "min": 0},
+      {"path": "damage", "name_cn": "攻击加成", "min": 0},
+      {"path": "stats[]", "name_cn": "三围加成", "min": 0, "index_names": ["力量加成", "敏捷加成", "智力加成"], "note": "价格马上生效；效果下一局开局才加上"}
+     ]
+    },
+    {
+     "name_cn": "装备格",
+     "items": [{"path": "meta.equip_slots", "name_cn": "最多带几件装备", "int": true, "min": 0, "max": 6}]
+    }
+   ]
+  },
+  {
+   "key": "damage",
+   "name_cn": "克制表",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "攻击类型对护甲类型的倍率（100 = 不加不减）",
+     "each": {"path": "damage_table.table", "names": {
+      "normal": "普通攻击", "pierce": "穿刺攻击", "siege": "攻城攻击", "magic": "魔法攻击",
+      "hero": "英雄攻击", "chaos": "混乱攻击", "spell": "法术"
+     }},
+     "items": [
+      {"path": "light", "name_cn": "对轻甲", "unit": "%", "min": 0},
+      {"path": "medium", "name_cn": "对中甲", "unit": "%", "min": 0},
+      {"path": "heavy", "name_cn": "对重甲", "unit": "%", "min": 0},
+      {"path": "unarmored", "name_cn": "对无甲", "unit": "%", "min": 0},
+      {"path": "fortified", "name_cn": "对城甲（建筑）", "unit": "%", "min": 0},
+      {"path": "hero", "name_cn": "对英雄", "unit": "%", "min": 0}
+     ]
+    }
+   ]
+  }
+ ]
+}
