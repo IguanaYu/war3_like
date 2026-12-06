@@ -243,19 +243,15 @@ function noteHtml(e) {
   return e.note ? '<div class="note">' + esc(e.note) + '</div>' : '';
 }
 
-// 生效时机写在每一节的标题上。只有同一节里混着两种时，才在不一样的那几行再标一次
+// 生效时机写在每一节的标题上。同一节里混着两种时，标题写"部分要重开本局"，并且每一行都标出来是哪一种
 function mixedEffects(list) {
   return list.some(e => e.effect !== list[0].effect);
-}
-
-function rowBadge(e, list) {
-  return e.effect !== list[0].effect ? badge(e) : '';
 }
 
 function flatRows(list) {
   const mixed = mixedEffects(list);
   return list.map(e => '<tr><td>' + esc(e.name) + (e.variant ? ' <span class="def">' + esc(e.variant) + '</span>' : '') + noteHtml(e) + '</td>'
-    + cellHtml(e) + (mixed ? '<td>' + rowBadge(e, list) + '</td>' : '') + '</tr>').join('');
+    + cellHtml(e) + (mixed ? '<td>' + badge(e) + '</td>' : '') + '</tr>').join('');
 }
 
 // 同一条目的几种（1 级 / 2 级 / 3 级）排成一行几列，方便对比。要同时满足：
@@ -281,7 +277,7 @@ function pivotRows(list) {
   for (const item of names.values()) {
     html += '<tr><td>' + esc(item.meta.name) + noteHtml(item.meta) + '</td>'
       + cols.map(c => item.cells.has(c) ? cellHtml(item.cells.get(c)) : '<td></td>').join('')
-      + (mixed ? '<td>' + rowBadge(item.meta, list) + '</td>' : '') + '</tr>';
+      + (mixed ? '<td>' + badge(item.meta) + '</td>' : '') + '</tr>';
   }
   return html;
 }
