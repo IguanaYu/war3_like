@@ -1,0 +1,518 @@
+extends Node
+## 对局记录器（PT-01）：一局挂一个，只听信号、只读状态，对局结束（或被叫停）时写一份 JSON。
+## main.gd 带 --record（真人试玩）或 --out=（代打机器人）启动时才创建本节点；
+## 平时启动、跑测试、跑模拟都不挂，不写任何文件。机器人和真人写同一种格式。
+## 挂着它和没挂，对局结果必须一样：这里不改任何游戏状态、不发信号、不碰 World.rng。
+## 规格：docs/plans/pt/01_对局记录器.md
+
+const VERSION := 1
+const SAMPLE_SECONDS := 1.0            # 多少游戏秒采一次样
+const DEFAULT_STUCK_SECONDS := 120.0   # 连续这么多秒没进展算"卡住"
+const COMBAT_MEMORY_SECONDS := 3.0     # 最近一次交战后这么多秒内算"在打架"
+const CAMP_ENTER_MARGIN := 50.0        # 走进营地圈外这么多像素算"到过这个营地"
+const DEATH_NEAR_MARGIN := 60.0        # 死在营地追击范围外这么多像素内算"死在这个营地"
+
+var game: Node = null                  # 关卡场景（main.gd）
+var run_meta: Dictionary = {}          # 这一局是谁、怎么跑的，见规格 4.1
+var stuck_seconds: float = DEFAULT_STUCK_SECONDS
+var out_path: String = ""              # 写到哪；空 = 不写文件
+var last_record: Dictionary = {}       # finish() 算出来的记录
+var finished: bool = false
+
+var _start_ms: int = 0
+var _next_sample_at: float = 0.0
+var _min_hero_hp_ratio: float = 1.0
+var _min_ally_hall_ratio: float = 1.0
+var _ally_hall = null                  # 友军主基地（可能是已释放的建筑，不标类型）
+var _army_brain = null                 # 友军大脑（同上，不标类型）
+var _director_connected: bool = false  # 波次导演的信号连上了没有（只有教学关开局就有）
+var _camps: Array = []                 # 营地记录条目（4.3），按 World.camps 的顺序
+var _camp_nodes: Array = []            # 营地节点，下标和 _camps 一一对应，用时先 is_instance_valid
+var _waves: Dictionary = {}            # 波次 id -> 条目（4.4）
+var _wave_order: Array = []            # 波次 id，按收到信号的顺序
+var _levels: Array = []                # 每次升级 {t, level}
+var _deaths: Array = []                # 每次阵亡 {t, killer, pos, respawn_seconds, t_respawned}
+var _signals: Array = []               # 队友每次接令 {t, text}
+var _army: Array = []                  # 友军大脑每次切换状态 {t, state}
+var _feedback: Array = []              # 每条战报 {t, kind, title, source_id}
+var _minute_bins: Dictionary = {}      # 游戏分钟 -> per_minute 的一格
+var _time_budget: Dictionary = {"fight": 0.0, "move": 0.0, "idle": 0.0, "dead": 0.0, "heal": 0.0, "samples": 0.0}
+var _progress_times: Array = []        # "进展时间"（清营、升级），算 stuck 用，自然升序
+var _pending_respawn: bool = false     # 阵亡那一刻 respawn_seconds 还没算出来，下一帧补记
+var _director_retry_timer: float = 0.0
+
+
+## 启动参数里有 --record 或 --out= 才挂记录器
+static func wanted() -> bool:
+	return arg_value("--out=") != "" or OS.get_cmdline_user_args().has("--record")
+
+
+## 取启动参数 "--xxx=" 的值；没有返回空串
+static func arg_value(prefix: String) -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with(prefix):
+			return arg.substr(prefix.length())
+	return ""
+
+
+## 关卡场景进场景树之后调用（main.gd 的 _ready() 里，hud.setup(self) 之后）
+func setup(game_node: Node) -> void:
+	game = game_node
+	var seed_arg := arg_value("--seed=")
+	var profile := arg_value("--profile=")
+	var minutes_arg := arg_value("--minutes=")
+	var out_arg := arg_value("--out=")
+	var source := "human"
+	if profile != "" and profile != "none":
+		source = "bot"
+	elif out_arg != "":
+		source = "none"
+	run_meta = {
+		"level": String(game.level.get("key", "")),
+		"seed": int(seed_arg) if seed_arg != "" else -1,
+		"profile": profile,
+		"source": source,
+		"hero": String(game.hero.stats.key),
+		"talents": SaveData.talents.duplicate(),
+		"items": SaveData.equipped.duplicate(),
+		"tuning": {},
+		"bot": {},
+		"max_minutes": float(minutes_arg) if minutes_arg != "" else 0.0,
+		"tag": arg_value("--tag="),
+	}
+	if out_arg != "":
+		out_path = out_arg
+	elif OS.get_cmdline_user_args().has("--record"):
+		# Windows 的文件名里不能有冒号，把时间串里的冒号去掉
+		var stamp := Time.get_datetime_string_from_system().replace(":", "")
+		out_path = "user://runs/%s_%s.json" % [String(run_meta["level"]), stamp]
+	for camp in World.camps:
+		if not is_instance_valid(camp):
+			continue
+		_camp_nodes.append(camp)
+		var instance_id := String(camp.camp_instance_id)
+		_camps.append({
+			"id": instance_id if instance_id != "" else String(camp.camp_key),
+			"key": String(camp.camp_key),
+			"name": String(camp.name_cn),
+			"tier": String(camp.data.get("tier", "")),
+			"kind": String(camp.kind),
+			"first_enter_at": -1.0,
+			"t_cleared": -1.0,
+			"hero_level_at_clear": 0,
+			"hero_hp_ratio_at_clear": 0.0,
+			"deaths_near": 0,
+		})
+	var ally: Dictionary = game.side("ally")
+	_ally_hall = ally.get("hall")
+	_army_brain = ally.get("army")
+	EventBus.camp_captured.connect(_on_camp_captured)
+	EventBus.hero_leveled_up.connect(_on_leveled_up)
+	EventBus.level_ended.connect(_on_level_ended)
+	EventBus.battle_feedback.connect(_on_feedback)
+	World.unit_died.connect(_on_unit_died)
+	World.unit_damaged.connect(_on_unit_damaged)
+	game.hero.respawned.connect(_on_hero_respawned)
+	if _army_brain != null and is_instance_valid(_army_brain):
+		_army_brain.state_changed.connect(_on_army_state)
+	_try_connect_director()
+	_start_ms = Time.get_ticks_msec()
+	_next_sample_at = GameClock.now + SAMPLE_SECONDS
+
+
+func _exit_tree() -> void:
+	if EventBus.camp_captured.is_connected(_on_camp_captured):
+		EventBus.camp_captured.disconnect(_on_camp_captured)
+	if EventBus.hero_leveled_up.is_connected(_on_leveled_up):
+		EventBus.hero_leveled_up.disconnect(_on_leveled_up)
+	if EventBus.level_ended.is_connected(_on_level_ended):
+		EventBus.level_ended.disconnect(_on_level_ended)
+	if EventBus.battle_feedback.is_connected(_on_feedback):
+		EventBus.battle_feedback.disconnect(_on_feedback)
+	if World.unit_died.is_connected(_on_unit_died):
+		World.unit_died.disconnect(_on_unit_died)
+	if World.unit_damaged.is_connected(_on_unit_damaged):
+		World.unit_damaged.disconnect(_on_unit_damaged)
+	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero) \
+			and game.hero.respawned.is_connected(_on_hero_respawned):
+		game.hero.respawned.disconnect(_on_hero_respawned)
+	if _army_brain != null and is_instance_valid(_army_brain) and _army_brain.state_changed.is_connected(_on_army_state):
+		_army_brain.state_changed.disconnect(_on_army_state)
+	if _director_connected and game != null and is_instance_valid(game):
+		var director = game.enemy_wave_controller()
+		if director != null and is_instance_valid(director) and director.wave_state_changed.is_connected(_on_wave_state):
+			director.wave_state_changed.disconnect(_on_wave_state)
+
+
+func _physics_process(delta: float) -> void:
+	if finished:
+		return
+	var hero = null
+	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero):
+		hero = game.hero
+	# 1 每帧都要跟的最低值（帧间可能漏掉瞬间的低血量）
+	if hero != null and not hero.dead:
+		_min_hero_hp_ratio = minf(_min_hero_hp_ratio, _node_hp_ratio(hero))
+	for id in _wave_order:
+		var wave: Dictionary = _waves[id]
+		if wave["t_started"] < 0.0 or wave["t_ended"] >= 0.0:
+			continue
+		if hero != null:
+			wave["hero_hp_min"] = minf(wave["hero_hp_min"], 0.0 if hero.dead else _node_hp_ratio(hero))
+		if _ally_hall != null and is_instance_valid(_ally_hall) and not _ally_hall.dead:
+			wave["ally_hall_hp_min"] = minf(wave["ally_hall_hp_min"], _node_hp_ratio(_ally_hall))
+	if _ally_hall != null and is_instance_valid(_ally_hall) and not _ally_hall.dead:
+		_min_ally_hall_ratio = minf(_min_ally_hall_ratio, _node_hp_ratio(_ally_hall))
+	# 2 到过哪些营地
+	if hero != null and not hero.dead:
+		for i in _camps.size():
+			var entry: Dictionary = _camps[i]
+			if entry["first_enter_at"] >= 0.0:
+				continue
+			var camp = _camp_nodes[i]
+			if not is_instance_valid(camp):
+				continue
+			var reach: float = maxf(camp.arena_radius, 96.0) + CAMP_ENTER_MARGIN
+			if hero.global_position.distance_to(camp.global_position) <= reach:
+				entry["first_enter_at"] = GameClock.now
+	# 3 采样
+	while GameClock.now >= _next_sample_at:
+		if GameClock.now - _next_sample_at > 2.0:
+			_next_sample_at = GameClock.now   # 时钟被拨快了（测试里会这样）：对齐，不补采样
+		else:
+			_classify_sample()
+			_next_sample_at += SAMPLE_SECONDS
+	# 4 阵亡后的补记：respawn_seconds 这一帧才从英雄身上读得到
+	if _pending_respawn and hero != null:
+		_deaths[-1]["respawn_seconds"] = hero.respawn_seconds
+		_pending_respawn = false
+	# 5 波次导演没连上就再试一次（每秒最多一次）
+	if not _director_connected:
+		_director_retry_timer += delta
+		if _director_retry_timer >= 1.0:
+			_director_retry_timer = 0.0
+			_try_connect_director()
+
+
+## 对局结束（result 是 "victory" / "defeat" / "timeout"）。重复调用返回同一份记录
+func finish(result: String) -> Dictionary:
+	if finished:
+		return last_record
+	finished = true
+	set_physics_process(false)
+	# 这局改过的可调数值（调数值页面），路径 -> 现在的值
+	var tuning: Dictionary = {}
+	for path in Tuning.changed_paths():
+		tuning[path] = Tuning.current_value(path)
+	run_meta["tuning"] = tuning
+	# 每段波的出发计划时间：导演有效就从快照里取，否则 -1
+	var planned: Dictionary = {}
+	var director = null
+	if game != null and is_instance_valid(game):
+		director = game.enemy_wave_controller()
+	if director != null and is_instance_valid(director):
+		var snapshot: Dictionary = director.snapshot()
+		var snapshot_waves: Dictionary = snapshot.get("waves", {})
+		for wave_id in snapshot_waves:
+			planned[wave_id] = float(snapshot_waves[wave_id].get("launch_at", -1.0))
+	var waves_out: Array = []
+	for wave_id in _wave_order:
+		var wave: Dictionary = _waves[wave_id].duplicate()
+		wave["launch_at"] = planned.get(wave_id, -1.0)
+		waves_out.append(wave)
+	# 结果数字
+	var camps_cleared := 0
+	var camps_total: int = _camps.size()
+	var hero_level := 0
+	var kills_by_hero := 0
+	if game != null and is_instance_valid(game):
+		var stats: Dictionary = game.get_result_stats()
+		camps_cleared = int(stats.get("camps_cleared", 0))
+		camps_total = int(stats.get("camps_total", camps_total))
+		hero_level = int(stats.get("hero_level", 0))
+		kills_by_hero = int(stats.get("kills", 0))
+	var seconds: float = GameClock.now
+	var outcome := {
+		"result": result,
+		"seconds": seconds,
+		"camps_cleared": camps_cleared,
+		"camps_total": camps_total,
+		"hero_level": hero_level,
+		"kills_by_hero": kills_by_hero,
+		"min_hero_hp_ratio": _min_hero_hp_ratio,
+		"min_ally_hall_hp_ratio": _min_ally_hall_ratio,
+	}
+	# 卡住的时段：从 0 秒起，相邻两个进展时间之间、最后一个到 seconds 之间
+	var stuck: Array = []
+	if stuck_seconds > 0.0:
+		var times: Array = _progress_times.duplicate()
+		times.sort()
+		var previous: float = 0.0
+		for item in times:
+			var at: float = float(item)
+			if at - previous >= stuck_seconds:
+				stuck.append({"from": previous, "to": at, "seconds": at - previous})
+			previous = at
+		if seconds - previous >= stuck_seconds:
+			stuck.append({"from": previous, "to": seconds, "seconds": seconds - previous})
+	# 每游戏分钟一格，不足一分钟的最后一格也算一项
+	var last_minute := int(seconds / 60.0)
+	for m in last_minute + 1:
+		if not _minute_bins.has(m):
+			_minute_bins[m] = _new_minute_bin(m)
+	var minutes: Array = _minute_bins.keys()
+	minutes.sort()
+	var per_minute: Array = []
+	for m in minutes:
+		per_minute.append(_minute_bins[m])
+	var record := {
+		"version": VERSION,
+		"run_meta": run_meta,
+		"outcome": outcome,
+		"camps": _camps,
+		"waves": waves_out,
+		"levels": _levels,
+		"deaths": _deaths,
+		"signals": _signals,
+		"army": _army,
+		"feedback": _feedback,
+		"time_budget": _time_budget,
+		"per_minute": per_minute,
+		"stuck": stuck,
+		"wall_seconds": float(Time.get_ticks_msec() - _start_ms) / 1000.0,
+	}
+	last_record = record
+	if out_path != "":
+		DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
+		var file := FileAccess.open(out_path, FileAccess.WRITE)
+		if file == null:
+			# 不要 push_error：测试里的日志记录器会把它算成报错
+			print("RUN RECORD: 写不了 %s（%s）" % [out_path, error_string(FileAccess.get_open_error())])
+		else:
+			file.store_string(JSON.stringify(record))
+			file.close()
+	print("RUN RECORD: level=%s result=%s seconds=%.0f camps=%d/%d hero_level=%d deaths=%d out=%s" % [
+		String(run_meta.get("level", "")), result, seconds, camps_cleared, camps_total, hero_level,
+		_deaths.size(), out_path if out_path != "" else "-"])
+	return record
+
+
+# ---------------------------------------------------------------------------
+# 内部
+# ---------------------------------------------------------------------------
+
+## 波次导演现在只有教学关有；_physics_process 每秒再试一次，有了就连（只连一次）
+func _try_connect_director() -> void:
+	if _director_connected or game == null or not is_instance_valid(game):
+		return
+	var director = game.enemy_wave_controller()
+	if director == null or not is_instance_valid(director):
+		return
+	director.wave_state_changed.connect(_on_wave_state)
+	_director_connected = true
+
+
+func _node_hp_ratio(node) -> float:
+	var max_hp_value: float = node.max_hp()
+	if max_hp_value <= 0.0:
+		return 0.0
+	return clampf(node.hp / max_hp_value, 0.0, 1.0)
+
+
+func _new_minute_bin(minute: int) -> Dictionary:
+	return {"minute": minute, "hero_damage_taken": 0.0, "hero_damage_dealt": 0.0,
+		"hero_deaths": 0, "ally_units_lost": 0}
+
+
+## 当前这一分钟的事件格子
+func _minute_bin() -> Dictionary:
+	var minute := int(GameClock.now / 60.0)
+	if not _minute_bins.has(minute):
+		_minute_bins[minute] = _new_minute_bin(minute)
+	return _minute_bins[minute]
+
+
+## 采样怎么分类：按顺序判第一个成立的（dead → fight → move → heal → idle）
+func _classify_sample() -> void:
+	var hero = null
+	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero):
+		hero = game.hero
+	if hero == null:
+		return
+	_time_budget["samples"] += 1.0
+	var category := "idle"
+	if hero.dead:
+		category = "dead"
+	elif hero.channel_count() > 0 or GameClock.now - hero.last_combat_at < COMBAT_MEMORY_SECONDS:
+		category = "fight"
+	elif hero.is_moving():
+		category = "move"
+	elif game.sustain != null and is_instance_valid(game.sustain):
+		var supply: Dictionary = game.sustain.get_hero_supply_state()
+		if String(supply.get("base_state", "")) == "restoring" or String(supply.get("field_state", "")) == "channeling":
+			category = "heal"
+	_time_budget[category] += SAMPLE_SECONDS
+
+
+# ---------------------------------------------------------------------------
+# 事件回调
+# ---------------------------------------------------------------------------
+
+func _on_camp_captured(camp) -> void:
+	var index := -1
+	for i in _camp_nodes.size():
+		if _camp_nodes[i] == camp:
+			index = i
+			break
+	if index < 0:
+		return
+	var entry: Dictionary = _camps[index]
+	if entry["t_cleared"] >= 0.0:
+		return
+	entry["t_cleared"] = GameClock.now
+	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero):
+		entry["hero_level_at_clear"] = int(game.hero.level)
+		entry["hero_hp_ratio_at_clear"] = _node_hp_ratio(game.hero)
+	_progress_times.append(GameClock.now)
+
+
+func _on_leveled_up(_hero, new_level: int) -> void:
+	_levels.append({"t": GameClock.now, "level": new_level})
+	_progress_times.append(GameClock.now)
+
+
+func _on_hero_respawned(_hero) -> void:
+	if not _deaths.is_empty():
+		_deaths[-1]["t_respawned"] = GameClock.now
+
+
+func _on_unit_died(unit, killer) -> void:
+	if game == null or not is_instance_valid(game):
+		return
+	if unit == game.hero:
+		var killer_name := ""
+		if killer != null and is_instance_valid(killer) and killer.get("stats") != null:
+			killer_name = String(killer.stats.name_cn)
+		var pos = unit.global_position
+		_deaths.append({
+			"t": GameClock.now,
+			"killer": killer_name,
+			"pos": [pos.x, pos.y],
+			"respawn_seconds": 0.0,
+			"t_respawned": -1.0,
+		})
+		_pending_respawn = true
+		# 直接调 die() 去世的英雄，血量可能还没掉到 0
+		_min_hero_hp_ratio = 0.0
+		for i in _camps.size():
+			var camp = _camp_nodes[i]
+			if not is_instance_valid(camp):
+				continue
+			if pos.distance_to(camp.global_position) <= camp.leash_radius + DEATH_NEAR_MARGIN:
+				_camps[i]["deaths_near"] = int(_camps[i]["deaths_near"]) + 1
+		for wave_id in _wave_order:
+			var wave: Dictionary = _waves[wave_id]
+			if wave["t_started"] >= 0.0 and wave["t_ended"] < 0.0:
+				wave["hero_died"] = true
+		var bin: Dictionary = _minute_bin()
+		bin["hero_deaths"] = int(bin["hero_deaths"]) + 1
+		return
+	if not is_instance_valid(unit):
+		return
+	var stats = unit.get("stats")
+	if unit.player == null or stats == null:
+		return
+	if unit.player.team != World.TEAM_ALLY or stats.kind != "unit":
+		return
+	var ally_bin: Dictionary = _minute_bin()
+	ally_bin["ally_units_lost"] = int(ally_bin["ally_units_lost"]) + 1
+	for wave_id in _wave_order:
+		var wave: Dictionary = _waves[wave_id]
+		if wave["t_started"] >= 0.0 and wave["t_ended"] < 0.0:
+			wave["ally_units_lost"] = int(wave["ally_units_lost"]) + 1
+
+
+func _on_unit_damaged(unit, amount, source) -> void:
+	if amount == null or float(amount) <= 0.0 or game == null or not is_instance_valid(game):
+		return
+	if unit == game.hero:
+		var bin: Dictionary = _minute_bin()
+		bin["hero_damage_taken"] = float(bin["hero_damage_taken"]) + float(amount)
+		return
+	if source == game.hero:
+		var bin: Dictionary = _minute_bin()
+		bin["hero_damage_dealt"] = float(bin["hero_damage_dealt"]) + float(amount)
+		return
+	# 英雄召唤物（比如水元素）打的也算英雄打的。stats 可能是 BuildingStats（箭塔打人），
+	# 它没有 kind，要先判是不是 UnitStats（照 main.gd 的写法）
+	if source != null and is_instance_valid(source) and source.get("stats") != null \
+			and source.stats is UnitStats and source.stats.kind == "summon" \
+			and source.player == game.ally_player():
+		var bin: Dictionary = _minute_bin()
+		bin["hero_damage_dealt"] = float(bin["hero_damage_dealt"]) + float(amount)
+
+
+func _on_feedback(payload) -> void:
+	var kind := String(payload.get("kind", ""))
+	_feedback.append({
+		"t": GameClock.now,
+		"kind": kind,
+		"title": String(payload.get("title", "")),
+		"source_id": String(payload.get("source_id", "")),
+	})
+	if kind == "ally_signal":
+		var text := ""
+		var lines: Array = payload.get("lines", [])
+		if not lines.is_empty() and lines[0] is Dictionary:
+			text = String(lines[0].get("text", ""))
+		_signals.append({"t": GameClock.now, "text": text})
+
+
+func _on_army_state(new_state, _old_state) -> void:
+	var state_name := str(new_state)
+	if _army_brain != null and is_instance_valid(_army_brain):
+		state_name = String(_army_brain.STATE_NAMES.get(new_state, str(new_state)))
+	_army.append({"t": GameClock.now, "state": state_name})
+
+
+func _on_wave_state(id, state, at) -> void:
+	var wave_id := String(id)
+	var wave: Dictionary = _waves.get(wave_id, {})
+	if wave.is_empty():
+		wave = {
+			"id": wave_id,
+			"launch_at": -1.0,
+			"warned_at": -1.0,
+			"t_started": -1.0,
+			"retreat_at": -1.0,
+			"t_ended": -1.0,
+			"end_state": "",
+			"hero_level_at_start": 0,
+			"hero_died": false,
+			"hero_hp_min": -1.0,
+			"ally_units_lost": 0,
+			"ally_hall_hp_min": -1.0,
+		}
+		_waves[wave_id] = wave
+		_wave_order.append(wave_id)
+	var at_value: float = float(at)
+	match String(state):
+		"warned":
+			wave["warned_at"] = at_value
+		"active":
+			wave["t_started"] = at_value
+			if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero):
+				wave["hero_level_at_start"] = int(game.hero.level)
+				wave["hero_hp_min"] = 0.0 if game.hero.dead else _node_hp_ratio(game.hero)
+			if _ally_hall != null and is_instance_valid(_ally_hall) and not _ally_hall.dead:
+				wave["ally_hall_hp_min"] = _node_hp_ratio(_ally_hall)
+		"retreating":
+			wave["retreat_at"] = at_value
+		"resolved", "canceled":
+			wave["t_ended"] = at_value
+			wave["end_state"] = String(state)
+		# 别的状态名（scheduled、waiting）不记
+
+
+func _on_level_ended(result) -> void:
+	finish(String(result))

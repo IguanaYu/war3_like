@@ -29,6 +29,7 @@ var ended := false                 # 这一关已经分出胜负，不再重复�
 var hero: HeroScript
 var sustain: Node = null           # 补给系统（V2-02）
 var blueprints: Node = null        # 友军建筑蓝图（V2-03）
+var run_recorder: Node = null        # 对局记录器（PT-01），带 --record 或 --out= 启动时才有
 var load_error: String = ""        # 关卡数据加载失败原因（V2-05）
 var _bases: Dictionary = {}
 var _kills_by_hero := 0
@@ -91,6 +92,13 @@ func _ready() -> void:
 			return {"status": "rejected", "reason": "no_army", "requested": point, "actual": point, "assigned": 0, "message": "没有友军大脑"}
 	)
 	camera.set_input_blocked_query(func() -> bool: return hud.is_world_input_blocked())
+	# 对局记录（PT-01）：带 --record（真人试玩）或 --out=（代打机器人）启动才挂，平时不写任何文件
+	var recorder_script = load("res://scripts/dev/run_recorder.gd")
+	if recorder_script != null and recorder_script.wanted():
+		run_recorder = recorder_script.new()
+		run_recorder.name = "RunRecorder"
+		add_child(run_recorder)
+		run_recorder.setup(self)
 	_publish_loadout_report()
 	World.unit_died.connect(_on_unit_died)
 	World.unit_damaged.connect(_on_unit_damaged)

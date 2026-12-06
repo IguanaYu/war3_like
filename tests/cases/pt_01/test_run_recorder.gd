@@ -1,0 +1,274 @@
+extends "res://tests/support/test_case.gd"
+## PT-01 对局记录器的测试。规格：docs/plans/pt/01_对局记录器.md 第 6 节。
+## 记录器只挂测试自己 new() 出来的实例；main.gd 的挂接用 wanted()（看启动参数），
+## 测试进程没有 --record / --out=，所以关卡场景下永远不会有自动挂上的记录器。
+
+const Recorder := preload("res://scripts/dev/run_recorder.gd")
+const MAIN := preload("res://scenes/main.tscn")
+## 起正式关卡的测试把存档指到别的文件，别写玩家的真存档
+const TEST_SAVE := "user://test_pt_01_save.json"
+const TEST_RECORD := "user://test_pt_01_record.json"
+
+var game: Node = null
+var real_save_path: String = ""
+
+
+func setup() -> void:
+	World.reset()
+	GameClock.reset()
+	World.rng.seed = 20261128
+	tree.paused = false
+	tree.root.size = Vector2i(1280, 720)
+	real_save_path = SaveData.file_path
+	SaveData.file_path = TEST_SAVE
+	SaveData.reset()
+	if FileAccess.file_exists(TEST_RECORD):
+		DirAccess.remove_absolute(TEST_RECORD)
+	game = MAIN.instantiate()
+	game.level_key = "tutorial"
+	game.hero_key = "hu_archmage"
+	game.blueprint_seed_override = 20261128
+	tree.root.add_child(game)
+
+
+func teardown() -> void:
+	super.teardown()
+	if game != null and is_instance_valid(game):
+		game.free()
+	game = null
+	tree.paused = false
+	World.reset()
+	GameClock.reset()
+	SaveData.file_path = real_save_path
+	SaveData.load_data()
+
+
+## 挂一个记录器到关卡场景下。path 为空 = 不写文件。返回记录器节点
+func _start_recorder(path: String) -> Node:
+	var recorder: Node = Recorder.new()
+	recorder.name = "RunRecorder"
+	game.add_child(recorder)
+	recorder.setup(game)
+	recorder.out_path = path
+	return recorder
+
+
+func _find_camp(id: String):
+	for camp in World.camps:
+		if is_instance_valid(camp) and String(camp.camp_instance_id) == id:
+			return camp
+	return null
+
+
+## 不带 --record / --out= 启动：wanted() 是 false，场景下没有 RunRecorder 节点
+func test_hook_stays_off_without_switch() -> void:
+	await frames(2)
+	eq(Recorder.wanted(), false, "启动参数里没有开关，wanted() 是 false")
+	var found := false
+	for child in game.get_children():
+		if child.name == "RunRecorder":
+			found = true
+	eq(found, false, "关卡场景下没有 RunRecorder 节点")
+
+
+## 干站着跑 12 秒：全在待机，没有卡住段，元信息对得上，文件写出来且内容和记录一致
+func test_idle_match_record() -> void:
+	var rec: Node = _start_recorder(TEST_RECORD)
+	await frames(2)
+	await seconds(12)
+	var record: Dictionary = rec.finish("timeout")
+	eq(String(record["outcome"]["result"]), "timeout", "结果是 timeout")
+	near(float(record["outcome"]["seconds"]), 12.0, 0.6, "seconds 在 11.4 到 12.6 之间")
+	eq(int(record["outcome"]["camps_total"]), 3, "三座营地")
+	eq(int(record["outcome"]["camps_cleared"]), 0, "没清营")
+	var budget: Dictionary = record["time_budget"]
+	ok(float(budget["samples"]) >= 10.0 and float(budget["samples"]) <= 12.0,
+		"采样 10 到 12 次（实际 %s）" % str(budget["samples"]))
+	ok(float(budget["idle"]) >= float(budget["samples"]) - 1.0, "几乎全在待机")
+	eq(float(budget["fight"]), 0.0, "没有打架")
+	eq(float(budget["dead"]), 0.0, "没有阵亡")
+	eq(float(budget["heal"]), 0.0, "没有恢复")
+	eq(record["stuck"].size(), 0, "12 秒没有卡住段")
+	eq(record["per_minute"].size(), 1, "不足一分钟的最后一格也算一项")
+	eq(String(record["run_meta"]["level"]), "tutorial", "关卡 key")
+	eq(String(record["run_meta"]["hero"]), "hu_archmage", "英雄 key")
+	eq(String(record["run_meta"]["source"]), "human", "来源是真人")
+	ok(FileAccess.file_exists(TEST_RECORD), "文件写出来了")
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(TEST_RECORD))
+	ok(parsed is Dictionary, "文件是 JSON 对象")
+	if parsed is Dictionary:
+		eq(String(parsed["outcome"]["result"]), String(record["outcome"]["result"]), "文件里的 result 和记录一致")
+
+
+## 打掉斥候营：清营时间、升级、到营时间、伤害和时间分类都记下来
+func test_camp_capture_and_level_up() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	var camp = _find_camp("tutorial_scouts")
+	ok(camp != null, "找到了斥候营")
+	if camp == null:
+		return
+	game.hero.teleport_to(camp.global_position + Vector2(0.0, 150.0))
+	var waited_frames := 0
+	while not camp.is_captured and waited_frames < 40 * 60:
+		await frames(15)
+		waited_frames += 15
+		for guard in camp.guards:
+			if is_instance_valid(guard) and not guard.dead:
+				game.hero.issue_attack(guard)
+	ok(camp.is_captured, "营地被清掉了")
+	await frames(5)
+	var record: Dictionary = rec.finish("timeout")
+	var entry: Dictionary = {}
+	for item: Dictionary in record["camps"]:
+		if String(item["id"]) == "tutorial_scouts":
+			entry = item
+	ok(not entry.is_empty(), "记录里有斥候营这一项")
+	if entry.is_empty():
+		return
+	var t_cleared: float = float(entry["t_cleared"])
+	ok(t_cleared >= 0.0 and t_cleared <= 40.0, "清营时间在 0 到 40 之间（实际 %.2f）" % t_cleared)
+	eq(int(entry["hero_level_at_clear"]), 2, "清营 140 经验加两个斥候各 30，正好升到 2 级")
+	var first_enter: float = float(entry["first_enter_at"])
+	ok(first_enter >= 0.0 and first_enter <= t_cleared, "到营时间在 0 和清营时间之间")
+	eq(record["levels"].size(), 1, "升级记录一项")
+	eq(int(record["levels"][0]["level"]), 2, "升到 2 级")
+	eq(int(record["outcome"]["camps_cleared"]), 1, "清了一座营")
+	eq(int(record["outcome"]["kills_by_hero"]), 2, "英雄收了两个人头")
+	ok(float(record["time_budget"]["fight"]) >= 2.0, "打架时间至少 2 秒")
+	ok(float(record["per_minute"][0]["hero_damage_dealt"]) >= 350.0, "第一分钟英雄输出够数")
+	eq(record["deaths"].size(), 0, "英雄没死过")
+
+
+## 阵亡与复活：死亡条目、复活秒数、复活时间差、死亡时长、最低血量
+func test_death_and_respawn_recorded() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	game.hero.die(null)
+	await seconds(24)
+	var record: Dictionary = rec.finish("timeout")
+	eq(record["deaths"].size(), 1, "死亡记录一项")
+	var death: Dictionary = record["deaths"][0]
+	near(float(death["respawn_seconds"]), 17.0, 0.001, "一级复活要 15+2×1=17 秒")
+	near(float(death["t_respawned"]) - float(death["t"]), 17.0, 1.5, "复活时间差在 15.5 到 18.5 之间")
+	ok(float(record["time_budget"]["dead"]) >= 14.0 and float(record["time_budget"]["dead"]) <= 19.0,
+		"死亡时长在 14 到 19 之间（实际 %s）" % str(record["time_budget"]["dead"]))
+	near(float(record["outcome"]["min_hero_hp_ratio"]), 0.0, 0.001, "最低血量比例是 0")
+
+
+## 伤害进当前分钟的格子，帧间最低血量两个都跟住
+func test_damage_bins_and_minimums() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	var hero = game.hero
+	var hp_before: float = hero.hp
+	var max_hp_value: float = hero.max_hp()
+	hero.take_damage(60.0, null, "hero", true)
+	var hall = game.side("ally")["hall"]
+	hall.hp = hall.max_hp() / 2.0
+	await seconds(2)
+	var record: Dictionary = rec.finish("timeout")
+	var hp_after: float = hero.hp
+	near(float(record["per_minute"][0]["hero_damage_taken"]), hp_before - hp_after, 0.001,
+		"当前分钟记下英雄实际掉的血")
+	near(float(record["outcome"]["min_hero_hp_ratio"]), hp_after / max_hp_value, 0.001, "最低血量比例是掉血后的比例")
+	near(float(record["outcome"]["min_ally_hall_hp_ratio"]), 0.5, 0.001, "主基地最低血量比例是 0.5")
+
+
+## 默认 120 秒没进展不算卡住；stuck_seconds 调小之后从 0 到结束记一段
+func test_stuck_window() -> void:
+	var rec: Node = _start_recorder("")
+	rec.stuck_seconds = 4.0
+	await frames(2)
+	await seconds(10)
+	var record: Dictionary = rec.finish("timeout")
+	eq(record["stuck"].size(), 1, "卡住段一项")
+	near(float(record["stuck"][0]["from"]), 0.0, 0.001, "从 0 秒起")
+	ok(float(record["stuck"][0]["to"]) >= 9.4 and float(record["stuck"][0]["to"]) <= 10.6,
+		"到结束（实际 %.2f）" % float(record["stuck"][0]["to"]))
+
+
+## 波次台账：预警、出发、结束的时间，出发时的等级，计划出发时间从导演快照里取
+func test_wave_bookkeeping() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	var director = game.enemy_wave_controller()
+	ok(director != null and is_instance_valid(director), "教学关有波次导演")
+	if director == null or not is_instance_valid(director):
+		return
+	GameClock.now = 160.0
+	await frames(2)
+	GameClock.now = 180.0
+	await frames(2)
+	GameClock.now = 200.0
+	director._set_wave_state(director._waves[0], "resolved", 200.0)
+	var record: Dictionary = rec.finish("timeout")
+	eq(record["waves"].size(), 1, "波次记录一项")
+	var wave: Dictionary = record["waves"][0]
+	eq(String(wave["id"]), "mid_03", "第一波是 mid_03")
+	near(float(wave["launch_at"]), 180.0, 0.001, "计划出发时间来自导演快照")
+	ok(absf(float(wave["warned_at"]) - 160.0) < 0.5, "预警时间和 160 相差不到 0.5")
+	ok(absf(float(wave["t_started"]) - 180.0) < 0.5, "出发时间和 180 相差不到 0.5")
+	near(float(wave["t_ended"]), 200.0, 0.001, "结束时间是 200")
+	eq(String(wave["end_state"]), "resolved", "结束状态是 resolved")
+	ok(int(wave["hero_level_at_start"]) >= 1, "出发时的英雄等级至少 1")
+
+
+## 挂记录器和没挂，同样种子各跑 15 秒，友军的金、木、单位数、主基地血量完全一样
+func test_recorder_does_not_change_the_game() -> void:
+	await frames(2)
+	game.free()
+	game = null
+	World.reset()
+	GameClock.reset()
+	World.rng.seed = 20261128
+	var game_a: Node = MAIN.instantiate()
+	game_a.level_key = "tutorial"
+	game_a.hero_key = "hu_archmage"
+	game_a.blueprint_seed_override = 20261128
+	tree.root.add_child(game_a)
+	await frames(2)
+	await seconds(15)
+	var ally_a: Dictionary = game_a.side("ally")
+	var gold_a: int = ally_a["player"].gold
+	var lumber_a: int = ally_a["player"].lumber
+	var units_a: int = World.units.size()
+	var hall_hp_a: float = ally_a["hall"].hp
+	game_a.free()
+	game_a = null
+	World.reset()
+	GameClock.reset()
+	World.rng.seed = 20261128
+	var game_b: Node = MAIN.instantiate()
+	game_b.level_key = "tutorial"
+	game_b.hero_key = "hu_archmage"
+	game_b.blueprint_seed_override = 20261128
+	tree.root.add_child(game_b)
+	game = game_b
+	_start_recorder("")
+	await frames(2)
+	await seconds(15)
+	var ally_b: Dictionary = game_b.side("ally")
+	var gold_b: int = ally_b["player"].gold
+	var lumber_b: int = ally_b["player"].lumber
+	var units_b: int = World.units.size()
+	var hall_hp_b: float = ally_b["hall"].hp
+	eq(gold_b, gold_a, "金一样（%d 对 %d）" % [gold_b, gold_a])
+	eq(lumber_b, lumber_a, "木一样（%d 对 %d）" % [lumber_b, lumber_a])
+	eq(units_b, units_a, "单位数一样（%d 对 %d）" % [units_b, units_a])
+	near(hall_hp_b, hall_hp_a, 0.001, "主基地血量一样")
+	game_b.free()
+	game_b = null
+	game = null
+	World.reset()
+	GameClock.reset()
+
+
+## out_path 留空：finish 返回记录但不写文件
+func test_no_file_without_out_path() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	await seconds(2)
+	var record: Dictionary = rec.finish("timeout")
+	ok(not record.is_empty(), "返回了记录")
+	ok(not FileAccess.file_exists(TEST_RECORD), "没有写文件")
