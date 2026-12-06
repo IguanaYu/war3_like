@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>数值调整 · War3 Like</title>
+<style>
+:root { --bg:#1b1d23; --panel:#24272f; --line:#343845; --text:#e6e8ee; --dim:#9aa1b2; --accent:#52e6b3; --warn:#f3c969; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 "Microsoft YaHei", system-ui, sans-serif; }
+header { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+h1 { font-size:18px; margin:0 8px 0 0; }
+.pill { padding:3px 12px; border-radius:999px; background:#2f3340; color:var(--dim); font-size:13px; }
+.pill.live { background:#1f4a3a; color:var(--accent); }
+button { background:#2f6df6; color:#fff; border:0; border-radius:6px; padding:7px 14px; font-size:14px; cursor:pointer; }
+button.ghost { background:#2f3340; color:var(--text); }
+button:disabled { opacity:.4; cursor:default; }
+.spacer { flex:1; }
+#layout { display:flex; min-height:calc(100vh - 53px); }
+nav { width:210px; flex:none; border-right:1px solid var(--line); padding:10px 0; }
+nav div { display:flex; justify-content:space-between; gap:6px; padding:8px 14px; color:var(--dim); cursor:pointer; }
+nav div:hover { color:var(--text); }
+nav div.active { color:var(--text); background:#2a2e38; box-shadow:inset 3px 0 0 var(--accent); }
+nav div .n { font-size:12px; color:var(--dim); }
+nav div .n.changed { color:var(--warn); }
+main { flex:1; min-width:0; padding:12px 16px 60px; max-width:1200px; }
+.toolbar { display:flex; gap:14px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+input[type=search] { background:#14161b; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 10px; width:300px; font-size:14px; }
+.hint { color:var(--dim); font-size:13px; }
+.banner { padding:8px 12px; border-radius:6px; margin-bottom:10px; }
+.banner.warn { background:#4a3d1c; color:var(--warn); }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; margin-bottom:12px; overflow-x:auto; }
+.card h2 { font-size:15px; margin:0; padding:8px 12px; border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+table { width:100%; border-collapse:collapse; }
+/* 普通列表不用占满整行：名字和输入框离得太远，看的时候容易串行 */
+table.flat { width:auto; min-width:720px; }
+th, td { padding:5px 10px; text-align:left; border-bottom:1px solid #2c3039; vertical-align:top; }
+th { color:var(--dim); font-weight:normal; font-size:13px; }
+tr:last-child td { border-bottom:0; }
+td.num, th.num { text-align:right; white-space:nowrap; }
+input[type=number] { width:112px; background:#14161b; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:4px 7px; font-size:14px; text-align:right; }
+input[type=number]:focus { outline:none; border-color:var(--accent); }
+td.changed { background:#3a3217; }
+td.changed input[type=number] { border-color:var(--warn); }
+.def { color:var(--dim); font-size:13px; margin-left:8px; }
+td.changed .def { color:var(--warn); }
+.undo { background:none; color:var(--dim); padding:0 4px; font-size:15px; }
+.undo:hover { color:var(--text); }
+.badge { font-size:12px; padding:1px 8px; border-radius:999px; font-weight:normal; white-space:nowrap; }
+table:not(.flat) td:first-child { white-space:nowrap; }
+.badge.live { background:#1f4a3a; color:var(--accent); }
+.badge.restart { background:#4a3d1c; color:var(--warn); }
+.note { color:var(--dim); font-size:13px; font-weight:normal; white-space:normal; min-width:220px; }
+.stale { color:var(--warn); cursor:help; }
+#toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#4a2020; color:#ffb4b4; padding:10px 16px; border-radius:8px; display:none; z-index:9; }
+.empty { color:var(--dim); padding:30px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>数值调整</h1>
+  <span id="status" class="pill">连接中……</span>
+  <span class="spacer"></span>
+  <button id="restart" class="ghost" title="让标了“重开本局生效”的改动起作用">重开本局</button>
+  <button id="resetAll" class="ghost" title="所有数值回到 data/ 下数据表里的值">恢复全部默认</button>
+  <button id="save" title="写进 data/tuning.json，下次启动还在">保存</button>
+</header>
+<div id="layout">
+  <nav id="nav"></nav>
+  <main>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="搜索：暴风雪、血量、步兵……">
+      <label class="hint"><input id="onlyChanged" type="checkbox"> 只看改过的</label>
+      <span id="changedCount" class="hint"></span>
+    </div>
+    <div class="hint" style="margin-bottom:10px">改完马上生效（标了“重开本局生效”的点上面的「重开本局」）。黄色 = 和默认值不一样。点「保存」才写进 data/tuning.json，下次启动还在；不保存关掉就恢复。</div>
+    <div id="banners"></div>
+    <div id="results"><div class="empty">正在读取数据……</div></div>
+  </main>
+</div>
+<div id="toast"></div>
+<script>
+'use strict';
+const $ = (sel) => document.querySelector(sel);
+let state = null;
+let catalog = null;   // 可调目录只取一次（/api/catalog），之后轮询只取会变的（/api/state）
+let currentGroup = localStorage.getItem('tuning.group') || 'hero';
+let query = '';
+let onlyChanged = false;
+
+async function api(path, body) {
+  const init = { cache: 'no-store' };
+  if (body !== undefined) {
+    init.method = 'POST';
+    init.headers = { 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, init);
+  return res.json();
+}
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(t._h);
+  t._h = setTimeout(() => { t.style.display = 'none'; }, 3500);
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmt(v) {
+  if (typeof v !== 'number') return String(v);
+  if (Number.isInteger(v)) return String(v);
+  return String(Math.round(v * 10000) / 10000);
+}
+
+function clock(t) {
+  const s = Math.max(0, Math.floor(t));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+function entryOf(path) {
+  return state._byPath[path];
+}
+
+function labelOf(path) {
+  const e = entryOf(path);
+  return e ? e.section + ' · ' + e.name + (e.variant ? ' · ' + e.variant : '') : path;
+}
+
+function editing() {
+  const a = document.activeElement;
+  return a && a.type === 'number';
+}
+
+async function refresh() {
+  try {
+    if (!catalog) catalog = await api('/api/catalog');
+    state = await api('/api/state');
+  } catch (err) {
+    $('#status').className = 'pill';
+    $('#status').textContent = '连不上游戏（已经关了？刷新页面重试）';
+    return;
+  }
+  state.entries = catalog.entries;
+  state.groups = catalog.groups;
+  // values 是按目录顺序排的数组；_index 把路径换成它在数组里的位置
+  state._byPath = {};
+  state._index = {};
+  state.entries.forEach((e, i) => { state._byPath[e.path] = e; state._index[e.path] = i; });
+  render();
+}
+
+let lastKey = '';     // 上次画出来时用到的数据；没变就不重画（不然悬停提示、选中的文字每 1.5 秒被打断一次）
+let resultsDirty = true;   // 内容区要不要重画（正在输入时会先压着）
+
+function render(force = false) {
+  renderHeader();
+  const key = JSON.stringify([state.values, state.changed, state.unsaved_paths, state.needs_save, state.stale,
+    state.hero_preview, state.live, state.in_level]);
+  if (key !== lastKey) {
+    lastKey = key;
+    renderNav();
+    resultsDirty = true;
+  }
+  if (resultsDirty && (force || !editing())) {
+    renderResults();
+    resultsDirty = false;
+  }
+}
+
+// 刚改完一项：马上重画（不等下一次轮询），改过的那一行立刻变黄。
+// 用键盘 Tab 到下一项继续输入时焦点还在输入框上，所以记住焦点在哪一项，画完放回去（连同还没提交的输入）
+function redrawAfterEdit(editedPath) {
+  const a = document.activeElement;
+  const path = a && a.dataset ? a.dataset.path : undefined;
+  // 焦点已经移到别的输入框上（Tab 过去的）：那个框里可能已经有没提交的输入，画完要放回去。
+  // 焦点还在刚改的这个框上：不恢复，让它显示服务器认下来的值（没改成时就是原来的值）
+  const typed = a && a.type === 'number' && path !== editedPath ? a.value : null;
+  resultsDirty = true;
+  render(true);
+  if (path === undefined) return;
+  const again = [...document.querySelectorAll('input[data-path]')].find(i => i.dataset.path === path);
+  if (!again) return;
+  if (typed !== null) again.value = typed;
+  again.focus();
+}
+
+function renderHeader() {
+  const pill = $('#status');
+  if (state.live) {
+    pill.className = 'pill live';
+    pill.textContent = state.in_level
+      ? '● 游戏运行中 · ' + state.level_name + ' · ' + clock(state.time) + (state.paused ? '（已暂停）' : '')
+      : '● 游戏运行中 · 标题画面';
+  } else {
+    pill.className = 'pill';
+    pill.textContent = '○ 游戏没开 · 这里改的是下次启动用的数值';
+  }
+  const unsaved = state.unsaved_paths.length;
+  const changed = Object.keys(state.changed).length;
+  const save = $('#save');
+  save.disabled = !state.needs_save;
+  save.textContent = unsaved ? '保存（' + unsaved + ' 项没保存）' : (state.needs_save ? '保存（把恢复默认写进文件）' : '保存');
+  save.style.background = state.needs_save ? '#c98a1c' : '';
+  $('#restart').disabled = !(state.live && state.in_level);
+  $('#resetAll').disabled = changed === 0;
+  $('#changedCount').textContent = changed ? '已改动 ' + changed + ' 项' : '没有改动';
+}
+
+function renderNav() {
+  if (!state.groups.some(g => g.key === currentGroup) && state.groups.length) currentGroup = state.groups[0].key;
+  $('#nav').innerHTML = state.groups.map(g => {
+    const n = state.entries.filter(e => e.group === g.key && state.changed[e.path]).length;
+    return '<div data-group="' + esc(g.key) + '" class="' + (g.key === currentGroup ? 'active' : '') + '">'
+      + '<span>' + esc(g.name) + '</span><span class="n' + (n ? ' changed' : '') + '">' + (n ? n + ' 改' : g.count) + '</span></div>';
+  }).join('');
+}
+
+function badge(e) {
+  if (e.effect === 'restart') return '<span class="badge restart" title="这一局里相关的部分开局就定死了，要点「重开本局」">重开本局生效</span>';
+  return '<span class="badge live" title="下一次用到就是新值">立刻生效</span>';
+}
+
+function inputHtml(e) {
+  const stale = state.stale.indexOf(e.path) >= 0;
+  const attrs = (e.min !== undefined ? ' min="' + e.min + '"' : '') + (e.max !== undefined ? ' max="' + e.max + '"' : '');
+  const title = e.path + (stale ? '\n⚠ 保存这项之后数据表改过，默认值已经不是保存时的那个' : '');
+  return '<input type="number" step="' + (e.int ? '1' : 'any') + '" data-path="' + esc(e.path) + '" value="' + fmt(state.values[state._index[e.path]]) + '"' + attrs + ' title="' + esc(title) + '">'
+    + (stale ? ' <span class="stale" title="保存这项之后数据表改过，确认一下还要不要它">⚠</span>' : '');
+}
+
+// 没改过时输入框里的就是默认值，不用再写一遍；改过了才写"默认是多少"，好对比，并给撤销按钮
+function cellHtml(e) {
+  const changed = !!state.changed[e.path];
+  return '<td class="num' + (changed ? ' changed' : '') + '">' + inputHtml(e) + (e.unit ? ' <span class="def">' + esc(e.unit) + '</span>' : '')
+    + (changed ? '<span class="def">默认 ' + fmt(e.default) + '</span> <button class="undo" data-path="' + esc(e.path) + '" title="恢复默认">↺</button>' : '') + '</td>';
+}
+
+function noteHtml(e) {
+  return e.note ? '<div class="note">' + esc(e.note) + '</div>' : '';
+}
+
+// 生效时机写在每一节的标题上。只有同一节里混着两种时，才在不一样的那几行再标一次
+function mixedEffects(list) {
+  return list.some(e => e.effect !== list[0].effect);
+}
+
+function rowBadge(e, list) {
+  return e.effect !== list[0].effect ? badge(e) : '';
+}
+
+function flatRows(list) {
+  const mixed = mixedEffects(list);
+  return list.map(e => '<tr><td>' + esc(e.name) + (e.variant ? ' <span class="def">' + esc(e.variant) + '</span>' : '') + noteHtml(e) + '</td>'
+    + cellHtml(e) + (mixed ? '<td>' + rowBadge(e, list) + '</td>' : '') + '</tr>').join('');
+}
+
+// 同一条目的几种（1 级 / 2 级 / 3 级）排成一行几列，方便对比。要同时满足：
+//   - 没在搜索（搜索时一行一项，看得清楚是哪一项）
+//   - 多数条目都分几种（只有个别条目分几种的，比如英雄的换算规则里只有一行，按普通列表排，不然一行里大半是空格）
+//   - 种数不超过 6（经验表分 22 级，横着排会宽得没边）
+function wantsPivot(list) {
+  if (query.trim()) return false;
+  const variants = new Set(list.map(e => e.variant).filter(Boolean));
+  return variants.size > 0 && variants.size <= 6 && list.filter(e => e.variant).length * 2 >= list.length;
+}
+
+function pivotRows(list) {
+  const names = new Map();
+  const cols = [];
+  for (const e of list) {
+    if (!names.has(e.name)) names.set(e.name, { meta: e, cells: new Map() });
+    names.get(e.name).cells.set(e.variant, e);
+    if (cols.indexOf(e.variant) < 0) cols.push(e.variant);
+  }
+  const mixed = mixedEffects(list);
+  let html = '<tr><th></th>' + cols.map(c => '<th class="num">' + esc(c) + '</th>').join('') + (mixed ? '<th>生效</th>' : '') + '</tr>';
+  for (const item of names.values()) {
+    html += '<tr><td>' + esc(item.meta.name) + noteHtml(item.meta) + '</td>'
+      + cols.map(c => item.cells.has(c) ? cellHtml(item.cells.get(c)) : '<td></td>').join('')
+      + (mixed ? '<td>' + rowBadge(item.meta, list) + '</td>' : '') + '</tr>';
+  }
+  return html;
+}
+
+function sectionHtml(title, list) {
+  const pivot = wantsPivot(list);
+  const rows = pivot ? pivotRows(list) : flatRows(list);
+  return '<section class="card"><h2>' + esc(title) + badge(list[0]) + '</h2><table' + (pivot ? '' : ' class="flat"') + '>' + rows + '</table></section>';
+}
+
+function heroPreviewHtml() {
+  if (!state.hero_preview || !state.hero_preview.length) return '';
+  const head = '<tr><th></th><th class="num">1 级血量</th><th class="num">满级血量</th><th class="num">1 级法力</th><th class="num">满级法力</th><th class="num">1 级护甲</th><th class="num">满级护甲</th></tr>';
+  const rows = state.hero_preview.map(h => '<tr><td>' + esc(h.name) + '</td><td class="num">' + fmt(h.lv1_hp) + '</td><td class="num">' + fmt(h.max_hp)
+    + '</td><td class="num">' + fmt(h.lv1_mana) + '</td><td class="num">' + fmt(h.max_mana) + '</td><td class="num">' + fmt(h.lv1_armor) + '</td><td class="num">' + fmt(h.max_armor) + '</td></tr>').join('');
+  return '<section class="card"><h2>按现在的数值算出来是多少<span class="note">血量 = 基础血量 + 力量 × 每点力量加的血量；法力、护甲同理</span></h2><table>' + head + rows + '</table></section>';
+}
+
+function renderResults() {
+  const q = query.trim().toLowerCase();
+  const entries = state.entries.filter(e => e.group === currentGroup
+    && (!q || (e.section + ' ' + e.name + ' ' + e.variant).toLowerCase().indexOf(q) >= 0)
+    && (!onlyChanged || state.changed[e.path]));
+  const sections = new Map();
+  for (const e of entries) {
+    if (!sections.has(e.section)) sections.set(e.section, []);
+    sections.get(e.section).push(e);
+  }
+  let html = currentGroup === 'hero' && !onlyChanged ? heroPreviewHtml() : '';
+  if (entries.length) {
+    // 同一节的条目在目录里是连着的，按第一次出现的顺序排
+    for (const e of entries) {
+      if (sections.get(e.section)._done) continue;
+      sections.get(e.section)._done = true;
+      html += sectionHtml(e.section, sections.get(e.section));
+    }
+  } else {
+    html += '<div class="empty">' + (q || onlyChanged ? '没有符合条件的数值' : '这一组还没有可调的数值') + '</div>';
+  }
+  $('#results').innerHTML = html;
+  const banners = [];
+  if (state.stale.length) {
+    banners.push('<div class="banner warn">有 ' + state.stale.length + ' 项改动是在数据表上次修改之前保存的（带 ⚠），确认一下还要不要：'
+      + state.stale.map(labelOf).map(esc).join('；') + '</div>');
+  }
+  if (state.needs_save) {
+    banners.push('<div class="banner warn">' + (state.unsaved_paths.length
+      ? '有 ' + state.unsaved_paths.length + ' 项改动还没保存，关掉页面或游戏就没了。'
+      : '有改动（比如刚恢复默认）还没写进文件，点右上角的「保存」。') + '</div>');
+  }
+  $('#banners').innerHTML = banners.join('');
+}
+
+$('#nav').addEventListener('click', ev => {
+  const item = ev.target.closest('[data-group]');
+  if (!item) return;
+  currentGroup = item.dataset.group;
+  localStorage.setItem('tuning.group', currentGroup);
+  renderNav();
+  renderResults();
+});
+
+$('#search').addEventListener('input', ev => { query = ev.target.value; renderResults(); });
+$('#onlyChanged').addEventListener('change', ev => { onlyChanged = ev.target.checked; renderResults(); });
+
+$('#results').addEventListener('change', async ev => {
+  const input = ev.target.closest('input[type=number]');
+  if (!input) return;
+  const value = Number(input.value);
+  const r = await api('/api/set', { path: input.dataset.path, value });
+  if (!r.ok) toast(labelOf(input.dataset.path) + ' 没改成：' + r.error);
+  await refresh();
+  redrawAfterEdit(input.dataset.path);
+});
+
+$('#results').addEventListener('click', async ev => {
+  const btn = ev.target.closest('.undo');
+  if (!btn) return;
+  await api('/api/reset', { path: btn.dataset.path });
+  await refresh();
+});
+
+$('#save').addEventListener('click', async () => {
+  const r = await api('/api/save', {});
+  toast(r.ok ? '已保存到 data/tuning.json，下次启动还在' : '保存失败：' + r.error);
+  await refresh();
+});
+
+$('#resetAll').addEventListener('click', async () => {
+  const n = Object.keys(state.changed).length;
+  if (!n || !confirm('把 ' + n + ' 项改动全部恢复成数据表里的默认值？')) return;
+  await api('/api/reset', {});
+  toast('已恢复默认。如果之前保存过，记得再点一次「保存」让它写进文件');
+  await refresh();
+});
+
+$('#restart').addEventListener('click', async () => {
+  const r = await api('/api/restart', {});
+  if (!r.ok) toast(r.error);
+  await refresh();
+});
+
+refresh();
+setInterval(() => { if (!editing()) refresh(); }, 1500);
+</script>
+</body>
+</html>

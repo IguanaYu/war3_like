@@ -4,18 +4,21 @@ extends Node
 ## 结算和暂停时暂停整棵场景树，所以 Screens 和它的子节点都是 ALWAYS 处理。
 ## 本场景是工程的启动场景（project.godot 的 run/main_scene）。
 ## PR8：标题和选关都能进养成画面（meta_screen.gd），养成里选的英雄是下一局用的英雄。
+## 调数值页面（scripts/dev/tuning_server.gd）：带窗口运行时在后台开一个只让本机访问的小服务，按 F8 打开页面。
 
 const TitleScreen := preload("res://scripts/ui/title_screen.gd")
 const LevelSelectScreen := preload("res://scripts/ui/level_select_screen.gd")
 const ResultScreen := preload("res://scripts/ui/result_screen.gd")
 const MetaScreen := preload("res://scripts/ui/meta_screen.gd")
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
+const TuningServerScript := preload("res://scripts/dev/tuning_server.gd")
 
 ## 主基地倒下之后，让玩家看两秒再弹结算
 const RESULT_DELAY := 2.0
 
 var current_level_key := ""
 var game = null
+var tuning_server: Node = null   # 调数值页面的本地小服务，只有带窗口运行时才有
 var title_screen
 var select_screen
 var result_screen
@@ -57,6 +60,37 @@ func _ready() -> void:
 	EventBus.restart_requested.connect(_restart)
 	EventBus.return_to_menu_requested.connect(_quit_to_menu)
 	_show(title_screen)
+	_start_tuning_server()
+
+
+## 调数值页面的本地小服务。无头运行（测试、模拟、截图脚本）不开；加 -- --tuning=off 也不开。
+## 启动后在控制台打印网址，游戏里按 F8 打开页面
+func _start_tuning_server() -> void:
+	if not TuningServerScript.should_start():
+		return
+	var server = TuningServerScript.new()
+	server.name = "TuningServer"
+	add_child(server)
+	if server.start() != OK:
+		print("TUNING: 调数值页面没启动（端口被占用或被系统拒绝）")
+		server.queue_free()
+		return
+	tuning_server = server
+	server.state_provider = _tuning_state
+	print("TUNING PAGE: %s   (press F8 in game to open; add -- --tuning=off to disable)" % server.url())
+
+
+## 页面顶上的对局状态：在不在一关里、哪一关、第几秒
+func _tuning_state() -> Dictionary:
+	var in_level: bool = game != null and is_instance_valid(game)
+	return {
+		"live": true,
+		"in_level": in_level,
+		"level_key": current_level_key if in_level else "",
+		"level_name": String(game.level.get("name_cn", "")) if in_level else "",
+		"time": GameClock.now,
+		"paused": get_tree().paused,
+	}
 
 
 func _all_screens() -> Array:

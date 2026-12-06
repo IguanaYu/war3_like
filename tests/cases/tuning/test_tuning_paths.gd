@@ -73,8 +73,48 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 	# 英雄的血量、护甲在单位表里只是摆设（实际由三围算出来），不该拿给人调
 	ok(not _tuning.has_path("wc3_units_buildings.units.hu_archmage.hp"), "英雄的单位表血量没登记")
 	ok(not _tuning.has_path("constants.economy.start_gold"), "没人读的 constants.economy.start_gold 没登记")
+	ok(not _tuning.has_path("constants.unit.stuck_seconds"), "没人读的 constants.unit.stuck_seconds 没登记（卡住判断用的是代码里的常量）")
 	ok(not _tuning.has_path("wc3_units_buildings.buildings.hu_farm.tower_damage_min"), "不是塔的建筑没有塔的数值")
 	eq(_tuning.state()["stale"], [], "默认没有“底表已变”的提醒")
+
+
+## 生效时机可以写在分组、小节、条目任何一级，条目 > 小节 > 分组。
+## 写在小节上的曾经被漏掉：教学关的波次被页面说成“立刻生效”，其实要重开本局
+func test_effect_is_inherited_from_section() -> void:
+	var effects := {}
+	for entry in _tuning.entries():
+		effects[entry["path"]] = String(entry["effect"])
+	for path in [
+		"levels.levels.tutorial.enemy_layout.waves[id=mid_09].launch_at",
+		"levels.levels.tutorial.enemy_layout.waves[id=mid_09].units[or_shaman].count",
+		"levels.levels.tutorial.enemy_layout.wave_rules.warn_seconds",
+		"levels.levels.tutorial.enemy_layout.garrisons[structure_id=mid_post].refill_seconds",
+	]:
+		eq(effects.get(path), "restart", "小节上标了重开本局生效：%s" % path)
+	for path in effects:
+		if String(path).begins_with("levels.levels.tutorial.enemy_layout."):
+			eq(effects[path], "restart", "教学关的敌军摆法整节都是重开本局：%s" % path)
+	# 条目自己写的比小节优先；小节和条目都没写的，沿用分组的
+	eq(effects.get("levels.levels.boss.sides.ally.start_gold"), "restart", "条目上标了重开本局")
+	eq(effects.get("levels.levels.boss.sides.enemy.ai.target_workers"), "live", "同一节里没标的条目沿用分组")
+	eq(effects.get("levels.levels.tutorial.reward.merit_win"), "live", "小节没标就是分组的")
+	eq(effects.get("camps.camps.v2_ogre_valley.xp"), "live", "营地小节里没标的条目沿用分组")
+	eq(effects.get("camps.camps.v2_ogre_valley.radius"), "restart", "营地半径开局就定了：条目自己标了重开本局")
+	eq(effects.get("camps.camps.v2_ogre_valley.elite_action.damage"), "restart", "通配展开出来的每一项跟着条目走")
+	# 开局时一次性算进去的：天赋和装备的效果、开局技能点、人口。对局中间改了场上的不会变
+	for path in [
+		"meta.talents[might].effect.stats", "meta.talents[logistics].effect.income", "meta.talents[resilience].effect.respawn",
+		"meta.items[ring].hp", "meta.items[amulet].stats[0]", "heroes.rules.start_skill_points",
+		"wc3_units_buildings.units.hu_footman.food", "wc3_units_buildings.buildings.hu_farm.provides_food",
+	]:
+		eq(effects.get(path), "restart", "开局时定下的要重开本局：%s" % path)
+	# 价格、解锁价是养成画面里用到时才读的
+	eq(effects.get("meta.items[amulet].cost"), "live", "装备价格在养成画面里马上生效")
+	eq(effects.get("meta.talents[might].costs[1]"), "live", "天赋价格马上生效")
+	eq(effects.get("meta.heroes[hu_archmage].cost"), "live", "英雄解锁价格马上生效")
+	# 完工时一次性加上的三选一效果靠 refresh_from_data 重加，仍然是立刻生效
+	eq(effects.get("ally_blueprints.blueprints.armory.effect.attack_flat"), "live", "三选一建筑的效果")
+	eq(effects.get("constants.upgrades.attack.levels[0].damage_bonus"), "live", "攻防升级的加成重算时会重读")
 
 
 func test_split_and_join_path() -> void:
@@ -197,8 +237,10 @@ func test_save_then_load_round_trip() -> void:
 	eq(float(values[BLIZZARD]["base"]), 40.0, "记下保存当时的底表值")
 	eq(float(values[FOOTMAN_HP]["value"]), 55.0, "整数项也按数字记")
 	eq(_tuning.unsaved_count(), 0, "保存后没有待保存的改动")
+	ok(not bool(_tuning.state()["needs_save"]), "保存后内存和文件一致")
 	# 改回默认再保存：这一项从改动表里去掉
 	_tuning.set_value(BLIZZARD, 40.0)
+	ok(bool(_tuning.state()["needs_save"]), "改回默认之后又要保存了")
 	ok(_tuning.save(), "再保存一次")
 	json = JSON.new()
 	json.parse(FileAccess.get_file_as_string(TEST_FILE))
@@ -212,6 +254,16 @@ func test_save_then_load_round_trip() -> void:
 	eq(_tuning.changed_paths(), [FOOTMAN_HP], "改动表里只有步兵血量")
 	_tuning.apply_saved_overrides()
 	eq(DataRegistry.get_unit("hu_footman").hp, 55, "重新加载后叠上去")
+	ok(not bool(_tuning.state()["needs_save"]), "刚读出来的改动表和文件一致")
+	# 恢复全部默认之后还得能再保存一次，否则下次启动旧的改动又回来
+	_tuning.reset_all()
+	ok(bool(_tuning.state()["needs_save"]), "恢复默认之后要保存")
+	ok(_tuning.save(), "把恢复默认写进文件")
+	json = JSON.new()
+	json.parse(FileAccess.get_file_as_string(TEST_FILE))
+	eq((json.data["values"] as Dictionary).size(), 0, "文件里的改动清空了")
+	ok(not bool(_tuning.state()["needs_save"]), "写完就一致了")
+	eq(FileAccess.get_file_as_string(TEST_FILE), "{\n\t\"_note\": \"%s\",\n\t\"values\": {}\n}\n" % Tuning.TUNING_NOTE, "空的改动表写得整齐")
 
 
 func test_saved_overrides_apply_on_load_and_report_stale() -> void:

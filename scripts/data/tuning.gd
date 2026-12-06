@@ -35,6 +35,8 @@ var overrides: Dictionary = {}
 var stale_paths: Array = []
 ## 这次运行里在页面上改过、还没保存的：路径 -> 值
 var _edits: Dictionary = {}
+## 改动表文件里现在写着的内容（深拷贝）。内存里的改动和它不一样就说明有东西要保存
+var _on_disk: Dictionary = {}
 var _entries: Array = []          # 可调目录展开后的每一项
 var _by_path: Dictionary = {}     # 路径 -> 目录里的一项
 var _groups: Array = []           # 页面左侧的分组
@@ -55,6 +57,11 @@ func _ready() -> void:
 ## 可能还有 min / max / int / note。section 是哪一类（"英雄技能 · 暴风雪"），variant 是同类里的哪一种（"2 级"）
 func entries() -> Array:
 	return _entries
+
+
+## 页面左侧的分组：每一项 {"key", "name", "count"}
+func groups() -> Array:
+	return _groups
 
 
 func has_path(path: String) -> bool:
@@ -101,13 +108,26 @@ func unsaved_count() -> int:
 	return _edits.size()
 
 
-## 页面一次要的全部状态
+## 内存里的改动和改动表文件不一样：新改过的、改回默认的、恢复默认去掉的都算。
+## "恢复全部默认"之后也要能再点一次保存，否则下次启动旧的改动又回来
+func needs_save() -> bool:
+	if not _edits.is_empty():
+		return true
+	if overrides.size() != _on_disk.size():
+		return true
+	for path in overrides:
+		if not _on_disk.has(path) or not _same(float(_on_disk[path]["value"]), float(overrides[path]["value"])):
+			return true
+	return false
+
+
+## 页面一次要的全部状态。values 是每一项的当前值，顺序和 entries() 一致（不带路径名，轮询时省流量）
 func state() -> Dictionary:
-	var values := {}
+	var values: Array = []
 	var changed := {}
 	for entry in _entries:
 		var path: String = entry["path"]
-		values[path] = current_value(path)
+		values.append(current_value(path))
 		if is_changed(path):
 			changed[path] = true
 	return {
@@ -116,6 +136,7 @@ func state() -> Dictionary:
 		"values": values,
 		"changed": changed,
 		"unsaved_paths": _edits.keys(),
+		"needs_save": needs_save(),
 		"stale": stale_paths,
 		"hero_preview": _hero_preview(),
 	}
@@ -217,11 +238,14 @@ func save() -> bool:
 	var values := {}
 	for path in paths:
 		values[path] = overrides[path]
-	var payload := JSON.stringify({"_note": TUNING_NOTE, "values": values}, "\t")
+	var payload := JSON.stringify({"_note": TUNING_NOTE, "values": values}, "\t") + "\n"
+	if values.is_empty():
+		# JSON.stringify 把空字典排成好几行，手写一个整齐的
+		payload = "{\n\t\"_note\": \"%s\",\n\t\"values\": {}\n}\n" % TUNING_NOTE
 	var temp := file_path + ".tmp"
 	var file := FileAccess.open(temp, FileAccess.WRITE)
 	if file == null:
-		push_warning("Tuning: 写不了 %s" % temp)
+		print("TUNING: 写不了 %s" % temp)
 		return false
 	var wrote := file.store_string(payload)
 	file.close()
@@ -230,9 +254,10 @@ func save() -> bool:
 		return false
 	# Windows 上 rename 会直接盖掉目标文件（save_data.gd 里试过）
 	if DirAccess.rename_absolute(temp, file_path) != OK:
-		push_warning("Tuning: 没能把 %s 换成 %s" % [temp, file_path])
+		print("TUNING: 没能把 %s 换成 %s" % [temp, file_path])
 		DirAccess.remove_absolute(temp)
 		return false
+	_on_disk = overrides.duplicate(true)
 	return true
 
 
@@ -241,6 +266,7 @@ func load_saved() -> void:
 	overrides.clear()
 	stale_paths.clear()
 	_edits.clear()
+	_on_disk.clear()
 	if not FileAccess.file_exists(file_path):
 		return
 	var doc := _read_json_file(file_path)
@@ -254,6 +280,7 @@ func load_saved() -> void:
 			print("TUNING: %s 里的 %s 不在可调目录里，忽略了" % [file_path, path])
 			continue
 		overrides[path] = {"value": float(item["value"]), "base": item.get("base")}
+	_on_disk = overrides.duplicate(true)
 	for path in overrides:
 		var base = overrides[path]["base"]
 		if (base is float or base is int) and not _same(float(base), default_value(path)):
@@ -276,6 +303,7 @@ func forget_saved() -> void:
 	overrides.clear()
 	stale_paths.clear()
 	_edits.clear()
+	_on_disk.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -315,7 +343,8 @@ func _expand_section(group: Dictionary, section: Dictionary, sets: Dictionary) -
 
 
 ## 一节里要展开的条目。{"items_from": 名字, "at": 前缀} 把一组常用条目接在前缀下面，
-## 省得每种单位、每一关重写一遍。小节里写的 index_label 和 note 是这一节条目的默认值
+## 省得每种单位、每一关重写一遍。小节里写的 index_label、note、effect 是这一节条目的默认值
+## （条目自己写了的以条目为准）
 func _section_items(section: Dictionary, sets: Dictionary) -> Array:
 	var result: Array = []
 	for entry in section.get("items", []):
@@ -333,7 +362,7 @@ func _section_items(section: Dictionary, sets: Dictionary) -> Array:
 			var copy: Dictionary = (template[1] as Dictionary).duplicate()
 			if template[0] != "":
 				copy["path"] = String(template[0]) + "." + String(copy.get("path", ""))
-			for extra in ["index_label", "note"]:
+			for extra in ["index_label", "note", "effect"]:
 				if not copy.has(extra) and section.has(extra):
 					copy[extra] = section[extra]
 			result.append(copy)

@@ -1,5 +1,5 @@
 {
- "_note": "可调目录：调数值页面显示哪些数值、叫什么、改了什么时候生效。path 是 data/ 下的文件名加点号路径：[3] 是数组第 3 项（从 0 数），[名字] 是列表里 key 等于名字的那一项，[字段=值] 按别的字段找，[] 展开成整个列表，* 展开成一个字典里的全部数字字段。each 对每一个（每个技能、每个兵种、每一关）各展开一遍，写成数组就是层层嵌套；where 只留符合条件的。effect：live = 改了立刻生效，restart = 重开本局才生效。新增玩法数值时在这里登记，页面才看得到。说明见 docs/design/数值调整方案.md",
+ "_note": "可调目录：调数值页面显示哪些数值、叫什么、改了什么时候生效。path 是 data/ 下的文件名加点号路径：[3] 是数组第 3 项（从 0 数），[名字] 是列表里 key 等于名字的那一项，[字段=值] 按别的字段找，[] 展开成整个列表，* 展开成一个字典里的全部数字字段。each 对每一个（每个技能、每个兵种、每一关）各展开一遍，写成数组就是层层嵌套；where 只留符合条件的。effect：live = 改了立刻生效，restart = 重开本局才生效；可以写在条目、小节或分组上，条目 > 小节 > 分组。判断方法见 docs/design/数值调整方案.md 第 4 节：那个数值是“用到时才去读”还是“开局/生成时抄了一份”，后者要么给刷新函数要么标 restart。新增玩法数值时在这里登记，页面才看得到；没人读的字段不要登记。",
  "item_sets": {
   "unit_stats": [
    {"path": "hp", "name_cn": "血量", "min": 1, "int": true},
@@ -13,7 +13,7 @@
    {"path": "move_speed_px", "name_cn": "移动速度", "unit": "像素/秒", "min": 0},
    {"path": "gold", "name_cn": "造价（金）", "min": 0, "int": true},
    {"path": "lumber", "name_cn": "造价（木）", "min": 0, "int": true},
-   {"path": "food", "name_cn": "占用人口", "min": 0, "int": true},
+   {"path": "food", "name_cn": "占用人口", "min": 0, "int": true, "effect": "restart", "note": "已经造出来的单位按原来的人口算，重开本局才统一"},
    {"path": "build_time", "name_cn": "训练时间", "unit": "秒", "min": 0},
    {"path": "level", "name_cn": "单位等级（决定杀它得多少经验）", "min": 1, "int": true}
   ],
@@ -43,7 +43,7 @@
    {"path": "gold", "name_cn": "造价（金）", "min": 0, "int": true},
    {"path": "lumber", "name_cn": "造价（木）", "min": 0, "int": true},
    {"path": "build_time", "name_cn": "建造时间", "unit": "秒", "min": 0},
-   {"path": "provides_food", "name_cn": "提供的人口", "int": true}
+   {"path": "provides_food", "name_cn": "提供的人口", "int": true, "effect": "restart", "note": "已经建成的建筑按原来的人口算，重开本局才统一"}
   ],
   "tower_stats": [
    {"path": "tower_damage_min", "name_cn": "最小攻击", "min": 0},
@@ -89,7 +89,7 @@
       {"path": "heroes.rules.hp_per_str", "name_cn": "每点力量加的血量", "min": 1},
       {"path": "heroes.rules.mana_per_int", "name_cn": "每点智力加的法力", "min": 1},
       {"path": "heroes.rules.armor_per_agi", "name_cn": "每点敏捷加的护甲", "min": 0},
-      {"path": "heroes.rules.start_skill_points", "name_cn": "开局技能点", "int": true, "min": 0},
+      {"path": "heroes.rules.start_skill_points", "name_cn": "开局技能点", "int": true, "min": 0, "effect": "restart"},
       {"path": "heroes.rules.points_per_level", "name_cn": "每升一级的技能点", "int": true, "min": 1},
       {"path": "heroes.rules.skill_min_hero_level[]", "name_cn": "要英雄几级才能学", "int": true, "min": 1, "index_label": "普通技能第 %d 个"},
       {"path": "heroes.rules.ultimate_min_hero_level[]", "name_cn": "要英雄几级才能学", "int": true, "min": 1, "index_label": "大招第 %d 个"},
@@ -395,7 +395,7 @@
       {"path": "levels[].damage_bonus", "name_cn": "每级加的攻击", "min": 0},
       {"path": "levels[].armor_bonus", "name_cn": "每级加的护甲", "min": 0}
      ],
-     "note": "下一次研究用新值；已经研究完的等级不变"
+     "note": "场上的单位按新值重算，已经研究完的等级也一样"
     },
     {
      "name_cn": "单位的战斗规则",
@@ -405,7 +405,6 @@
       {"path": "constants.unit.acquire_interval", "name_cn": "索敌检查间隔", "unit": "秒", "min": 0.05},
       {"path": "constants.unit.repath_interval", "name_cn": "重算路径的间隔", "unit": "秒", "min": 0.05},
       {"path": "constants.unit.chase_repath_interval", "name_cn": "追击时重算路径的间隔", "unit": "秒", "min": 0.05},
-      {"path": "constants.unit.stuck_seconds", "name_cn": "多久没动算卡住", "unit": "秒", "min": 0.1},
       {"path": "constants.unit.give_up_seconds", "name_cn": "卡住多久后放弃", "unit": "秒", "min": 0.1},
       {"path": "constants.unit.separation_radius", "name_cn": "单位之间保持的距离", "unit": "像素", "min": 0},
       {"path": "constants.unit.separation_weight", "name_cn": "分开的力度", "min": 0},
@@ -458,27 +457,41 @@
      "items": [{"path": "cost", "name_cn": "解锁价格（功勋）", "int": true, "min": 0}]
     },
     {
-     "name_cn": "天赋",
+     "name_cn": "天赋 · 价格与等级",
      "each": "meta.talents",
      "items": [
       {"path": "max_level", "name_cn": "最高等级", "int": true, "min": 1},
-      {"path": "costs[]", "name_cn": "要的功勋", "int": true, "min": 0, "index_label": "升到第 %d 级"},
+      {"path": "costs[]", "name_cn": "要的功勋", "int": true, "min": 0, "index_label": "升到第 %d 级"}
+     ]
+    },
+    {
+     "name_cn": "天赋 · 效果",
+     "each": "meta.talents",
+     "effect": "restart",
+     "note": "开局时算进英雄属性或队友收入，正在打的这一局不会变",
+     "items": [
       {"path": "effect.*", "name_cn": "每级的效果", "names": {
         "stats": "三围各加几点",
         "income": "采集收入加成（0.1 = +10%）",
         "respawn": "复活时间变化（负数 = 更快）"
-      }, "note": "价格马上生效；效果下一局开局才加上"}
+      }}
      ]
     },
     {
-     "name_cn": "装备",
+     "name_cn": "装备 · 价格",
      "each": "meta.items",
+     "items": [{"path": "cost", "name_cn": "价格（功勋）", "int": true, "min": 0}]
+    },
+    {
+     "name_cn": "装备 · 属性加成",
+     "each": "meta.items",
+     "effect": "restart",
+     "note": "开局时戴上，正在打的这一局不会变",
      "items": [
-      {"path": "cost", "name_cn": "价格（功勋）", "int": true, "min": 0},
       {"path": "hp", "name_cn": "血量加成", "min": 0},
       {"path": "mana", "name_cn": "法力加成", "min": 0},
       {"path": "damage", "name_cn": "攻击加成", "min": 0},
-      {"path": "stats[]", "name_cn": "三围加成", "min": 0, "index_names": ["力量加成", "敏捷加成", "智力加成"], "note": "价格马上生效；效果下一局开局才加上"}
+      {"path": "stats[]", "name_cn": "三围加成", "min": 0, "index_names": ["力量加成", "敏捷加成", "智力加成"]}
      ]
     },
     {
