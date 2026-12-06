@@ -7,6 +7,10 @@ rem     tools\verify.bat            in PowerShell / cmd
 rem     cmd //c tools\verify.bat    in Git Bash
 rem Optional argument: a filter word. Only test files whose path contains it
 rem are run, e.g.  tools\verify.bat pr2
+rem Optional environment variable GODOT: the Godot console executable to use.
+rem When it is not set, the default path below is used.
+rem Optional environment variable GODOT: the Godot console executable to use.
+rem When it is not set, the default path below is used.
 rem
 rem This does NOT run the AI-vs-AI simulation. From PR2 on, also run
 rem scenes/dev/sim_ai_vs_ai.tscn at the end of every PR (see the PR spec).
@@ -14,7 +18,7 @@ rem
 rem Keep this file ASCII only: cmd.exe parses .bat files in the console code
 rem page (GBK on Chinese Windows) and UTF-8 Chinese comments break it.
 setlocal
-set GODOT=E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe
+if not defined GODOT if not defined GODOT set GODOT=E:\godot\tools\godot461\Godot_v4.6.1-stable_win64_console.exe
 cd /d "%~dp0.."
 
 if not exist "%GODOT%" (
