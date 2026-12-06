@@ -74,7 +74,7 @@ func test_xp_levels_up() -> void:
 	ok(level_ups[0][0] == hero and level_ups[0][1] == 2, "信号带英雄和新等级")
 
 
-func test_level_caps_at_10() -> void:
+func test_level_caps_at_20() -> void:
 	var hero = World.spawn_unit("hu_archmage", ally, Vector2(800, 800))
 	await frames(2)
 	hero.gain_xp(2000.0)
@@ -82,10 +82,10 @@ func test_level_caps_at_10() -> void:
 	eq(hero.skill_points, 6, "6 个技能点")
 	near(hero.xp_to_next_level(), 900.0, 0.001, "离 7 级还差 900")
 	hero.gain_xp(99999.0)
-	eq(hero.level, 10, "最多 10 级")
-	eq(hero.skill_points, 10, "10 个技能点")
+	eq(hero.level, 20, "最多 20 级")
+	eq(hero.skill_points, 20, "20 个技能点")
 	near(hero.xp_to_next_level(), 0.0, 0.001, "满级后没有下一级")
-	eq(level_ups.size(), 9, "从 1 级到 10 级一共升了 9 次")
+	eq(level_ups.size(), 19, "从 1 级到 20 级一共升了 19 次")
 
 
 func test_xp_from_nearby_kills() -> void:

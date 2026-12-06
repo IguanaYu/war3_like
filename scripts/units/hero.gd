@@ -3,8 +3,8 @@ extends "res://scripts/units/unit.gd"
 ##
 ## 升级：附近的友军杀死敌人，英雄就拿到经验（在 world.gd 里发）。经验够了自动升级：
 ##       血量上限、法力上限、护甲、攻击按成长涨，并得到 1 个技能点。
-## 技能：每个英雄 4 个技能，顺序对应 Q W E R。用技能点学，普通技能最多 3 级，
-##       大招要 6 级才能学。学会之后按对应的键施放。效果在 scripts/skills/skill_effects.gd。
+## 技能：每个英雄 4 个技能，顺序对应 Q W E R。用技能点学，普通技能最多 5 级，
+##       大招 6 / 11 / 16 级才能学。学会之后按对应的键施放。效果在 scripts/skills/skill_effects.gd。
 ## 复活：死亡后等一会儿，在己方的祭坛（没有就在主基地）复活。不像普通单位那样消失。
 
 signal xp_gained(amount: float, total: float)
@@ -149,7 +149,7 @@ func xp_for_level(l: int) -> float:
 
 
 func max_level() -> int:
-	return int(DataRegistry.const_value("hero.max_level", 10))
+	return int(DataRegistry.const_value("hero.max_level", 20))
 
 
 ## 离下一级还差多少经验；已经满级返回 0

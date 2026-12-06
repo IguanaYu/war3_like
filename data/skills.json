@@ -12,7 +12,9 @@
    "levels": [
     {"mana": 75, "cooldown": 6, "waves": 4, "wave_damage": 40, "wave_interval": 0.25},
     {"mana": 100, "cooldown": 6, "waves": 4, "wave_damage": 60, "wave_interval": 0.25},
-    {"mana": 125, "cooldown": 6, "waves": 4, "wave_damage": 80, "wave_interval": 0.25}
+    {"mana": 125, "cooldown": 6, "waves": 4, "wave_damage": 80, "wave_interval": 0.25},
+    {"mana": 150, "cooldown": 6, "waves": 4, "wave_damage": 100, "wave_interval": 0.25},
+    {"mana": 175, "cooldown": 6, "waves": 4, "wave_damage": 120, "wave_interval": 0.25}
    ]
   },
   "water_elemental": {
@@ -24,7 +26,9 @@
    "levels": [
     {"mana": 125, "cooldown": 30, "count": 1, "duration": 60, "summon_level": 1},
     {"mana": 125, "cooldown": 30, "count": 2, "duration": 60, "summon_level": 2},
-    {"mana": 125, "cooldown": 30, "count": 3, "duration": 60, "summon_level": 3}
+    {"mana": 125, "cooldown": 30, "count": 3, "duration": 60, "summon_level": 3},
+    {"mana": 125, "cooldown": 30, "count": 3, "duration": 70, "summon_level": 4},
+    {"mana": 125, "cooldown": 30, "count": 4, "duration": 80, "summon_level": 5}
    ]
   },
   "brilliance_aura": {
@@ -36,7 +40,9 @@
    "levels": [
     {"mana_regen": 0.75},
     {"mana_regen": 1.5},
-    {"mana_regen": 2.25}
+    {"mana_regen": 2.25},
+    {"mana_regen": 3.0},
+    {"mana_regen": 3.75}
    ]
   },
   "mass_teleport": {
@@ -61,7 +67,9 @@
    "levels": [
     {"mana": 75, "cooldown": 8, "damage": 100, "stun": 2},
     {"mana": 75, "cooldown": 8, "damage": 200, "stun": 3},
-    {"mana": 75, "cooldown": 8, "damage": 300, "stun": 4}
+    {"mana": 75, "cooldown": 8, "damage": 300, "stun": 4},
+    {"mana": 100, "cooldown": 8, "damage": 400, "stun": 5},
+    {"mana": 125, "cooldown": 8, "damage": 500, "stun": 6}
    ]
   },
   "thunder_clap": {
@@ -73,7 +81,9 @@
    "levels": [
     {"mana": 80, "cooldown": 6, "damage": 60, "slow": 0.5, "slow_seconds": 4},
     {"mana": 80, "cooldown": 6, "damage": 100, "slow": 0.5, "slow_seconds": 5},
-    {"mana": 80, "cooldown": 6, "damage": 140, "slow": 0.5, "slow_seconds": 6}
+    {"mana": 80, "cooldown": 6, "damage": 140, "slow": 0.5, "slow_seconds": 6},
+    {"mana": 100, "cooldown": 6, "damage": 180, "slow": 0.5, "slow_seconds": 7},
+    {"mana": 120, "cooldown": 6, "damage": 220, "slow": 0.5, "slow_seconds": 8}
    ]
   },
   "bash": {
@@ -84,7 +94,9 @@
    "levels": [
     {"chance": 0.25, "damage": 25, "stun": 1},
     {"chance": 0.25, "damage": 50, "stun": 1},
-    {"chance": 0.25, "damage": 75, "stun": 1}
+    {"chance": 0.25, "damage": 75, "stun": 1},
+    {"chance": 0.25, "damage": 100, "stun": 1},
+    {"chance": 0.25, "damage": 125, "stun": 1}
    ]
   },
   "avatar": {

@@ -121,7 +121,7 @@
     {
      "name_cn": "经验与等级",
      "items": [
-      {"path": "constants.hero.max_level", "name_cn": "最高等级", "int": true, "min": 1, "max": 10},
+      {"path": "constants.hero.max_level", "name_cn": "最高等级", "int": true, "min": 1, "max": 20},
       {"path": "constants.hero.xp_table[]", "name_cn": "需要的累计经验", "int": true, "min": 0, "index_label": "到第 %d 级"},
       {"path": "constants.hero.xp_range_px", "name_cn": "多远内的友军杀人英雄能分到经验", "unit": "像素", "min": 0},
       {"path": "constants.hero.xp_bounty_by_level[]", "name_cn": "杀掉它得到的经验", "int": true, "min": 0, "index_label": "杀 %d 级单位时", "index_from_zero": true},

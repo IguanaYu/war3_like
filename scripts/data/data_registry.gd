@@ -86,6 +86,87 @@ func reload_all() -> void:
 	# 局外养成（PR8）：整份原样存着，再整理成三张表
 	meta = _read_json("meta.json")
 	_index_meta()
+	# 英雄三份数据的交叉检查（V3-01）：经验表、学技能门槛、技能每一级的字段。
+	# 有问题不算解析失败，但要逐条记进 load_errors
+	load_errors.append_array(validate_hero_tables())
+
+
+## 英雄相关三份数据的交叉检查（V3-01）。GDScript 不支持同名重载，"无参"和"带参"两种调用
+## 合成一个函数：参数留空（默认 {}）时从注册表现取（reload_all 用），测试传纯字典进来检查改坏的数据。
+## constants_doc 是 constants.json 的 hero 段；hero_doc 是 heroes.json 的 rules；
+## skill_doc 是 技能 key -> {ultimate, levels}。检查四条：
+##   1. xp_table 非空、第一项 0、逐项严格递增、项数不少于 max_level，max_level 至少 1；
+##   2. 两张学技能门槛表非空、逐项不减；
+##   3. 技能的级数不超过对应门槛表的项数；
+##   4. 每个技能每一级的参数字典，键集合和第 1 级完全一样。
+## 每条不满足返回一行中文，写明哪个文件、哪个技能、哪个数
+func validate_hero_tables(constants_doc: Dictionary = {}, hero_doc: Dictionary = {}, skill_doc: Dictionary = {}) -> PackedStringArray:
+	if constants_doc.is_empty():
+		constants_doc = constants.get("hero", {})
+	if hero_doc.is_empty():
+		hero_doc = hero_rules
+	if skill_doc.is_empty():
+		skill_doc = {}
+		for key in skills:
+			var data: SkillData = skills[key]
+			skill_doc[key] = {"ultimate": data.ultimate, "levels": data.levels}
+	var problems := PackedStringArray()
+	var max_level := int(constants_doc.get("max_level", 0))
+	var xp_table = constants_doc.get("xp_table", [])
+	if max_level < 1:
+		problems.append("constants.json 的 hero.max_level 至少是 1，现在是 %d" % max_level)
+	if not (xp_table is Array) or xp_table.is_empty():
+		problems.append("constants.json 的 hero.xp_table 是空的，至少要有 %d 项（每一级一项）" % maxi(max_level, 1))
+	else:
+		if int(xp_table[0]) != 0:
+			problems.append("constants.json 的 hero.xp_table 第一项要是 0，现在是 %d" % int(xp_table[0]))
+		for i in range(1, xp_table.size()):
+			if float(xp_table[i]) <= float(xp_table[i - 1]):
+				problems.append("constants.json 的 hero.xp_table 不是逐项严格递增的：第 %d 项 %s 不比第 %d 项 %s 大" % [i + 1, str(xp_table[i]), i, str(xp_table[i - 1])])
+				break
+		if xp_table.size() < max_level:
+			problems.append("constants.json 的 hero.xp_table 只有 %d 项，覆盖不了 max_level=%d" % [xp_table.size(), max_level])
+	for rule_name in ["skill_min_hero_level", "ultimate_min_hero_level"]:
+		var table = hero_doc.get(rule_name, [])
+		if not (table is Array) or table.is_empty():
+			problems.append("heroes.json 的 rules.%s 是空的，至少要有一项" % rule_name)
+			continue
+		for i in range(1, table.size()):
+			if float(table[i]) < float(table[i - 1]):
+				problems.append("heroes.json 的 rules.%s 不是逐项不减的：第 %d 项 %s 比第 %d 项 %s 小" % [rule_name, i + 1, str(table[i]), i, str(table[i - 1])])
+				break
+	var count_reported := false
+	var keys_reported := false
+	for key in skill_doc:
+		var entry = skill_doc[key]
+		if not (entry is Dictionary):
+			continue
+		var levels = entry.get("levels", [])
+		var ultimate := bool(entry.get("ultimate", false))
+		var gate_name := "ultimate_min_hero_level" if ultimate else "skill_min_hero_level"
+		var gate = hero_doc.get(gate_name, [])
+		var gate_size: int = gate.size() if gate is Array else 0
+		if not count_reported and levels is Array and levels.size() > gate_size:
+			problems.append("skills.json 的技能 %s 有 %d 级，超过 heroes.json 的 rules.%s 的 %d 项" % [key, levels.size(), gate_name, gate_size])
+			count_reported = true
+		if not (levels is Array) or levels.is_empty() or not (levels[0] is Dictionary):
+			continue
+		var first: Dictionary = levels[0]
+		for l in range(1, levels.size()):
+			if not (levels[l] is Dictionary):
+				continue
+			var params: Dictionary = levels[l]
+			for field in first:
+				if not params.has(field) and not keys_reported:
+					problems.append("skills.json 的技能 %s 第 %d 级少了第 1 级就有的字段 %s" % [key, l + 1, str(field)])
+					keys_reported = true
+					break
+			for field in params:
+				if not first.has(field) and not keys_reported:
+					problems.append("skills.json 的技能 %s 第 %d 级多了第 1 级没有的字段 %s" % [key, l + 1, str(field)])
+					keys_reported = true
+					break
+	return problems
 
 
 func get_unit(key: String) -> UnitStats:

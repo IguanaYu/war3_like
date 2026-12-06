@@ -205,12 +205,13 @@ func test_validation_rejects_bad_input() -> void:
 	eq(_tuning.set_value(BLIZZARD, NAN, false)["ok"], false, "NaN 被拒")
 	eq(_tuning.set_value("wc3_units_buildings.units.hu_footman.hp", 0.0, false)["ok"], false, "低于下限被拒（血量最少 1）")
 	eq(_tuning.set_value("damage_table.table.spell.hero", 1.5, false)["ok"], true, "克制表没有上限")
-	eq(_tuning.set_value("constants.hero.max_level", 20.0, false)["ok"], false, "高于上限被拒（最高 10 级）")
+	eq(_tuning.set_value("constants.hero.max_level", 21.0, false)["ok"], false, "高于上限被拒（最高 20 级）")
+	eq(_tuning.set_value("constants.hero.max_level", 12.0, false)["ok"], true, "最高等级设成 12 能通过（上限现在是 20）")
 	eq(_tuning.set_value("wc3_units_buildings.units.hu_footman.hp", 500.6, false)["ok"], true, "整数项接受小数输入")
 	eq(DataRegistry.get_unit("hu_footman").hp, 501, "整数项四舍五入")
 	eq(_tuning.set_value("meta.equip_slots", 2.0, false)["ok"], true, "装备格可以改成 2")
 	eq(_tuning.default_value(BLIZZARD), 40.0, "被拒的修改没有碰到底表")
-	eq(_tuning.unsaved_count(), 2, "成功的里面只有两项真的变了（装备格本来就是 2，不算）")
+	eq(_tuning.unsaved_count(), 3, "成功的里面只有三项真的变了（装备格本来就是 2，不算）")
 
 
 func test_reset_restores_defaults() -> void:
@@ -323,7 +324,7 @@ func test_hero_preview_follows_tuning() -> void:
 	var preview: Array = _tuning.state()["hero_preview"]
 	eq(preview.size(), 2, "两个英雄")
 	near(float(preview[0]["lv1_hp"]), 450.0, 0.001, "大法师 1 级血量 = 50 + 16 × 25")
-	near(float(preview[0]["max_hp"]), 945.0, 0.001, "大法师 10 级血量 = 50 + (16 + 2.2 × 9) × 25")
+	near(float(preview[0]["max_hp"]), 1495.0, 0.001, "大法师 20 级血量 = 50 + (16 + 2.2 × 19) × 25")
 	near(float(preview[1]["lv1_hp"]), 700.0, 0.001, "山丘之王 1 级血量 = 75 + 25 × 25")
 	_tuning.set_value("heroes.rules.hp_per_str", 30.0, false)
 	near(float(_tuning.state()["hero_preview"][0]["lv1_hp"]), 530.0, 0.001, "每点力量 30 血之后跟着变")

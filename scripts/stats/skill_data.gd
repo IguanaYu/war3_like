@@ -54,7 +54,7 @@ func cooldown(level: int) -> float:
 	return float(params(level).get("cooldown", 0.0))
 
 
-## 学到第 level 级需要的英雄等级。普通技能 1 / 3 / 5 级，大招 6 / 7 / 8 级
+## 学到第 level 级需要的英雄等级。普通技能 1 / 3 / 5 / 7 / 9 级，大招 6 / 11 / 16 级
 func min_hero_level(level: int) -> int:
 	var table: Array = DataRegistry.hero_rules.get("ultimate_min_hero_level" if ultimate else "skill_min_hero_level", [])
 	if level < 1 or level > table.size():

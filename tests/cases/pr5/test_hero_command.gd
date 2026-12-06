@@ -142,6 +142,9 @@ func test_ultimate_needs_level_6() -> void:
 	command._press_skill(3)
 	eq(hero.skill_level(3), 1, "6 级学了大招")
 	ok(not command.is_aiming(), "这一下只是学")
+	command._try_learn(3)
+	eq(hero.skill_level(3), 1, "6 级学不了大招第 2 级")
+	ok(alerts[alerts.size() - 1].contains("11 级"), "提示要 11 级：%s" % alerts[alerts.size() - 1])
 	command._press_skill(3)
 	ok(command.is_aiming(), "再按一次才进入选目标：群体传送要选一个己方单位或建筑")
 
