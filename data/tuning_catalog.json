@@ -326,7 +326,7 @@
   },
   {
    "key": "blueprints",
-   "name_cn": "三选一建筑",
+   "name_cn": "队友建筑",
    "effect": "live",
    "sections": [
     {
@@ -354,6 +354,25 @@
         "regen_ceiling": "最多回到（0.75 = 75%）",
         "attack_vs_building_mult": "对建筑的伤害倍率（1.25 = +25%）"
       }, "note": "还没生效的效果用新值；已经加在单位身上的不会变"}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "techs",
+   "name_cn": "队友科技",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "每一张卡",
+     "each": "ally_techs.techs",
+     "items": [
+      {"path": "ally_cost.gold", "name_cn": "队友要花的金", "int": true, "min": 0, "effect": "restart", "note": "队友攒钱的数在选卡那一刻就抄走了"},
+      {"path": "ally_cost.lumber", "name_cn": "队友要花的木", "int": true, "min": 0, "effect": "restart", "note": "同上"},
+      {"path": "lab_price", "name_cn": "在实验室指定买的价钱（13 起）", "int": true, "min": 0},
+      {"path": "effect.*", "name_cn": "效果里的数", "min": 0, "effect": "restart", "note": "一次性效果：拿了以后再改，已经拿过的那张不变",
+       "names": {"attack": "攻击升几级", "armor": "护甲升几级", "addition": "采集收入加成（0.1 = +10%）", "count": "数量",
+        "gold": "给多少金", "lumber": "给多少木"}}
      ]
     }
    ]
