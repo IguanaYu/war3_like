@@ -70,6 +70,49 @@ func _first_guard(camp):
 	return null
 
 
+## 营地里离 pos 最近还活着的守卫；没有返回 null（test_skill_cast_damage 用：
+## 死亡要落在施法点 350 像素里，挑近的稳）
+func _nearest_guard(camp, pos: Vector2):
+	if camp == null:
+		return null
+	var best = null
+	var best_d := 1e9
+	for candidate in camp.guards:
+		if is_instance_valid(candidate) and not candidate.dead:
+			var d: float = candidate.global_position.distance_to(pos)
+			if d < best_d:
+				best_d = d
+				best = candidate
+	return best
+
+
+## 离所有单位、建筑、营地最远的网格点（照 scripts/dev/arena_runner.gd 的 _free_spot）
+func _free_spot() -> Vector2:
+	var best := Vector2.ZERO
+	var best_d := -1.0
+	var x := World.map_rect.position.x + 240.0
+	while x < World.map_rect.end.x - 240.0:
+		var y := World.map_rect.position.y + 240.0
+		while y < World.map_rect.end.y - 240.0:
+			var p := Vector2(x, y)
+			var d := 1e9
+			for u in World.units:
+				if is_instance_valid(u):
+					d = minf(d, u.global_position.distance_to(p))
+			for b in World.buildings:
+				if is_instance_valid(b):
+					d = minf(d, b.global_position.distance_to(p))
+			for c in World.camps:
+				if is_instance_valid(c):
+					d = minf(d, c.global_position.distance_to(p))
+			if d > best_d:
+				best_d = d
+				best = p
+			y += 160.0
+		x += 160.0
+	return best
+
+
 ## 不带 --record / --out= 启动：wanted() 是 false，场景下没有 RunRecorder 节点
 func test_hook_stays_off_without_switch() -> void:
 	await frames(2)
@@ -441,7 +484,7 @@ func test_first_fight_without_entering() -> void:
 		trolls_guard.take_damage(10.0, ally_unit)
 	await frames(1)
 	var record: Dictionary = rec.finish("timeout")
-	eq(int(record["version"]), 3, "记录版本是 3")
+	eq(int(record["version"]), 4, "记录版本是 4（01f、01g 起顶层多了 skill_casts、encounters）")
 	var by_id: Dictionary = {}
 	for entry: Dictionary in record["camps"]:
 		by_id[String(entry["id"])] = entry
@@ -497,3 +540,159 @@ func test_first_fight_on_legacy_camps() -> void:
 		% str(by_id.get("ruin@200,700", {}).get("first_fight_at", "没有这一项")))
 	eq(float(by_id.get("ruin@2360,1220", {}).get("first_fight_at", 0.0)), -1.0,
 		"同名的另一个没被带上：ruin@2360,1220 还是 -1")
+
+
+## 放技能前后的战况（01f）：放一次召唤技能，开一条，before 里没有召唤物、after 里有
+func test_skill_cast_before_after() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	var summon_index := -1
+	for i in game.hero.skill_count():
+		if String(game.hero.skill_data(i).key) == "water_elemental":
+			summon_index = i
+			break
+	ok(summon_index >= 0, "按 key 找到了召唤技能（下标 %d）" % summon_index)
+	if summon_index < 0:
+		return
+	ok(game.hero.learn_skill(summon_index) and game.hero.cast_skill(summon_index), "学了并放了召唤技能")
+	await seconds(7)
+	var record: Dictionary = rec.finish("timeout")
+	eq(int(record["version"]), 4, "记录版本是 4")
+	var casts: Array = record["skill_casts"]
+	eq(casts.size(), 1, "skill_casts 一条（实际 %d）" % casts.size())
+	if casts.is_empty():
+		return
+	var entry: Dictionary = casts[0]
+	eq(String(entry["skill"]), "water_elemental", "技能是 water_elemental")
+	eq(int(entry["before"]["summons"]), 0, "放之前周围没有召唤物")
+	ok(int(entry["after"]["summons"]) >= 1, "放之后周围有召唤物（实际 %d）" % int(entry["after"]["summons"]))
+	eq(bool(entry["hero_died"]), false, "英雄没死")
+
+
+## 放技能 6 秒窗口里的伤害和击杀（01f）：英雄挪进营地追击范围再放、再打守卫，
+## dmg_dealt 记下伤害，死在施法点 350 像素内的守卫记进 enemy_deaths
+func test_skill_cast_damage() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	var camp = _find_camp("tutorial_scouts")
+	ok(camp != null, "找到了斥候营")
+	if camp == null:
+		return
+	var summon_index := -1
+	for i in game.hero.skill_count():
+		if String(game.hero.skill_data(i).key) == "water_elemental":
+			summon_index = i
+			break
+	ok(summon_index >= 0, "按 key 找到了召唤技能（下标 %d）" % summon_index)
+	if summon_index < 0:
+		return
+	# 先把英雄挪到营地追击范围里（朝出生点方向 230 像素，照 01d 那条），再放技能：
+	# 托管守卫只有英雄进了追击范围才打得动；出生点离营心约 340 像素，在那里放的话
+	# 守卫死的时候会落在施法点 350 像素之外，enemy_deaths 数不上
+	var toward: Vector2 = (game.hero.global_position - camp.global_position).normalized()
+	game.hero.teleport_to(camp.global_position + toward * 230.0)
+	await frames(1)
+	ok(game.hero.learn_skill(summon_index) and game.hero.cast_skill(summon_index), "放了召唤技能")
+	# 挑离英雄最近的守卫打，保证它死在施法点 350 像素里
+	var guard = _nearest_guard(camp, game.hero.global_position)
+	ok(guard != null, "有活着的守卫")
+	if guard == null:
+		return
+	guard.take_damage(10.0, game.hero)
+	guard.take_damage(99999.0, game.hero)
+	await seconds(7)
+	var record: Dictionary = rec.finish("timeout")
+	var casts: Array = record["skill_casts"]
+	eq(casts.size(), 1, "skill_casts 一条（实际 %d）" % casts.size())
+	if casts.is_empty():
+		return
+	var entry: Dictionary = casts[0]
+	ok(float(entry["dmg_dealt"]) >= 10.0, "6 秒内英雄输出不小于 10（实际 %s）" % str(entry["dmg_dealt"]))
+	eq(int(entry["enemy_deaths"]), 1, "施法点附近的敌人死了 1 个（实际 %d）" % int(entry["enemy_deaths"]))
+
+
+## 两队普通兵的遭遇战（01g）：标准关的空地上 2 个步兵对 2 个兽人步兵，
+## 记下开场兵力、势力和结果。生成、停电脑这些动作测试自己负责收尾
+func test_encounters() -> void:
+	# 换成标准关（setup() 开的是教学关）
+	if game != null and is_instance_valid(game):
+		game.free()
+	game = null
+	World.reset()
+	GameClock.reset()
+	World.rng.seed = 20261128
+	game = MAIN.instantiate()
+	game.level_key = "standard"
+	game.hero_key = "hu_archmage"
+	game.blueprint_seed_override = 20261128
+	tree.root.add_child(game)
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	# 停掉两边的电脑、军队大脑和波次导演，打的时候没人来插手；测试结束前恢复
+	var stopped: Array = []
+	for side_name in ["ally", "enemy"]:
+		var side: Dictionary = game.side(side_name)
+		for part in ["ai", "army", "wave_controller"]:
+			var node = side.get(part)
+			if node != null and is_instance_valid(node):
+				node.set_physics_process(false)
+				node.set_process(false)
+				stopped.append(node)
+	var center := _free_spot()
+	var team_a: Array = []
+	var team_b: Array = []
+	var ally_player = game.ally_player()
+	var enemy_player = World.player_of_team(World.TEAM_ENEMY)
+	for i in 2:
+		var row_y := -20.0 if i == 0 else 20.0
+		team_a.append(World.spawn_unit("hu_footman", ally_player, center + Vector2(-110.0, row_y)))
+		team_b.append(World.spawn_unit("or_grunt", enemy_player, center + Vector2(110.0, row_y)))
+	await frames(2)
+	for u in team_a:
+		if is_instance_valid(u):
+			u.issue_attack_move(center + Vector2(110.0, 0.0))
+	for u in team_b:
+		if is_instance_valid(u):
+			u.issue_attack_move(center + Vector2(-110.0, 0.0))
+	var waited := 0
+	while waited < 120 * 60:
+		await frames(1)
+		waited += 1
+		var alive_a := 0
+		var alive_b := 0
+		for u in team_a:
+			if is_instance_valid(u) and not u.dead:
+				alive_a += 1
+		for u in team_b:
+			if is_instance_valid(u) and not u.dead:
+				alive_b += 1
+		if alive_a == 0 or alive_b == 0:
+			break
+	ok(waited < 120 * 60, "120 秒游戏时间内分出了胜负（等了 %.1f 秒）" % (float(waited) / 60.0))
+	var record: Dictionary = rec.finish("timeout")
+	var encounters: Array = record["encounters"]
+	ok(encounters.size() >= 1, "encounters 至少一场（实际 %d）" % encounters.size())
+	if encounters.is_empty():
+		return
+	var first: Dictionary = encounters[0]
+	# 一场遭遇只出一条，而且是整理过的那一条（2026-12-07 主对话核对时发现每场记了两条：
+	# 第二条是没整理的内部条目，带着单位引用）
+	eq(encounters.size(), 1, "一场遭遇只记一条（实际 %d 条）" % encounters.size())
+	var expected_keys: Array = ["t", "seconds", "teams", "start_a", "start_b", "left_a", "left_b", "result", "events"]
+	for entry in encounters:
+		eq(entry.keys(), expected_keys, "每一条都只有整理过的那几个字段（实际 %s）" % str(entry.keys()))
+	eq(first["teams"], ["ally", "enemy"], "第一场的双方是 ally 对 enemy")
+	eq(first["start_a"], {"hu_footman": 2}, "开场 a 队是 2 个步兵")
+	eq(first["start_b"], {"or_grunt": 2}, "开场 b 队是 2 个兽人步兵")
+	ok(String(first["result"]) == "a" or String(first["result"]) == "b",
+		"结果分出了胜负（实际 %s）" % str(first["result"]))
+	var loser_left: Dictionary = first["left_b"] if String(first["result"]) == "a" else first["left_a"]
+	eq(loser_left, {}, "全灭那一边的 left 是空字典")
+	# 收尾：自己生成的单位释放，停掉的节点恢复
+	for u in team_a + team_b:
+		if is_instance_valid(u):
+			u.free()
+	for node in stopped:
+		if is_instance_valid(node):
+			node.set_physics_process(true)
+			node.set_process(true)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""汇总对局记录（PT-03b）：把一批记录变成三张 Markdown 表（总表、每波、每个营地），
-外加"两份记录是否一致"的检查（--diff）。
+"""汇总对局记录（PT-03b）：把一批记录变成五张 Markdown 表（总表、每波、每个营地、
+技能、遭遇），外加"两份记录是否一致"的检查（--diff）。
 
 记录由对局记录器（scripts/dev/run_recorder.gd）写出，字段见
 docs/plans/pt/01_对局记录器.md 第 4 节。读不出来或不是记录的文件跳过并在标准错误上
@@ -309,6 +309,76 @@ def camp_rows(by, groups):
     return header, rows
 
 
+def skill_rows(by, groups):
+    """技能表（记录版本 4 起）：按"组 + 技能 key"一行，技能按出现顺序。
+    次数是这一组里放的总次数；每局几次只按带 skill_casts 的局算（旧记录没有这个字段）；
+    "6秒输出中位""敌人死亡中位"是每次放之后 6 秒窗口里 dmg_dealt / enemy_deaths 的中位；
+    低血量放 = 放技能那一刻 hero_hp < 0.3 的次数。整组都没有这个字段的写 -。"""
+    header = ["分组", "技能", "次数", "每局几次", "6秒输出中位", "敌人死亡中位", "低血量放"]
+    rows = []
+    for key, entries in groups:
+        label = group_label(by, key)
+        casts = []
+        per_run = []
+        for _, r in entries:
+            v = r.get("skill_casts")
+            if isinstance(v, list):
+                casts.extend(item for item in v if isinstance(item, dict))
+                per_run.append(len(v))
+        if not casts:
+            rows.append([label, "-", "-", "-", "-", "-", "-"])
+            continue
+        by_skill = {}
+        order = []
+        for item in casts:
+            name = str(item.get("skill", ""))
+            if name not in by_skill:
+                by_skill[name] = []
+                order.append(name)
+            by_skill[name].append(item)
+        for name in order:
+            cs = by_skill[name]
+            rows.append([
+                label,
+                name,
+                len(cs),
+                fmt_mean([float(n) for n in per_run]) if per_run else "-",
+                fmt_median([num(item.get("dmg_dealt"), 0.0) for item in cs]),
+                fmt_median([num(item.get("enemy_deaths"), 0.0) for item in cs]),
+                sum(1 for item in cs if num(item.get("hero_hp"), 1.0) < 0.3),
+            ])
+    return header, rows
+
+
+def encounter_rows(by, groups):
+    """遭遇表（记录版本 4 起）：按组一行，一场遭遇一行数据合出来的计数。
+    result 的取值见 docs/plans/pt/01_对局记录器.md 的 01g 一节；最后一列只数
+    teams 恰好是 ["ally", "enemy"] 的场次。整组都没有这个字段的写 -。"""
+    header = ["分组", "场数", "a胜", "b胜", "both", "draw", "友军对敌军"]
+    rows = []
+    for key, entries in groups:
+        label = group_label(by, key)
+        encs = []
+        for _, r in entries:
+            v = r.get("encounters")
+            if isinstance(v, list):
+                encs.extend(item for item in v if isinstance(item, dict))
+        if not encs:
+            rows.append([label, "-", "-", "-", "-", "-", "-"])
+            continue
+        results = [str(item.get("result", "")) for item in encs]
+        rows.append([
+            label,
+            len(encs),
+            results.count("a"),
+            results.count("b"),
+            results.count("both"),
+            results.count("draw"),
+            sum(1 for item in encs if item.get("teams") == ["ally", "enemy"]),
+        ])
+    return header, rows
+
+
 def render(records, by):
     groups = group_records(records, by)
     parts = []
@@ -320,6 +390,8 @@ def render(records, by):
     chdr, crows = camp_rows(by, groups)
     if crows:
         parts.append(md_table("每个营地", chdr, crows))
+    parts.append(md_table("技能", *skill_rows(by, groups)))
+    parts.append(md_table("遭遇", *encounter_rows(by, groups)))
     return "\n".join(parts)
 
 
@@ -367,7 +439,7 @@ def do_diff(file_a, file_b):
 def main():
     ap = argparse.ArgumentParser(
         prog="summarize_runs.py",
-        description="汇总对局记录（PT-03b）：总表、每波、每个营地三张 Markdown 表 + --diff。",
+        description="汇总对局记录（PT-03b）：总表、每波、每个营地、技能、遭遇五张 Markdown 表 + --diff。",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="*", metavar="目录或JSON",
                     help="一个或多个目录 / 记录文件（--diff 时不用）")

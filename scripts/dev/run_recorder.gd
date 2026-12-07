@@ -5,13 +5,19 @@ extends Node
 ## 挂着它和没挂，对局结果必须一样：这里不改任何游戏状态、不发信号、不碰 World.rng。
 ## 规格：docs/plans/pt/01_对局记录器.md
 
-const VERSION := 3                     # 3：营地条目多了 first_fight_at（01d）
+const VERSION := 4                     # 4：记录顶层多了 skill_casts、encounters（01f、01g）；3：营地条目多了 first_fight_at（01d）
 const SAMPLE_SECONDS := 1.0            # 多少游戏秒采一次样
 const DEFAULT_STUCK_SECONDS := 120.0   # 连续这么多秒没进展算"卡住"
 const COMBAT_MEMORY_SECONDS := 3.0     # 最近一次交战后这么多秒内算"在打架"
 const CAMP_ENTER_MARGIN := 50.0        # 走进营地圈外这么多像素算"到过这个营地"
 const DEATH_NEAR_MARGIN := 60.0        # 死在营地追击范围外这么多像素内算"死在这个营地"
 const TIMELINE_SECONDS := 10.0         # 多少游戏秒记一行时间线（01b）
+const SKILL_SNAP_SECONDS := 0.25       # 多少游戏秒拍一次英雄周围的战况快照（01f）
+const SKILL_WINDOW_SECONDS := 6.0      # 放技能之后记多久的战况（01f）
+const SKILL_NEAR_RADIUS := 350.0       # "放技能前后周围"是多少像素（01f）
+const ENC_GAP_SECONDS := 8.0           # 遭遇战：最后一次交火后这么多秒没有新的就算结束（01g）
+const ENC_RADIUS := 450.0              # 遭遇战：离中心这么多像素内的交火算同一场（01g）
+const ENC_START_RADIUS := 500.0        # 遭遇战：开场的兵力记交火点这么远内的兵（01g）
 
 var game: Node = null                  # 关卡场景（main.gd）
 var run_meta: Dictionary = {}          # 这一局是谁、怎么跑的，见规格 4.1
@@ -45,6 +51,12 @@ var _time_budget: Dictionary = {"fight": 0.0, "move": 0.0, "idle": 0.0, "dead": 
 var _progress_times: Array = []        # "进展时间"（清营、升级），算 stuck 用，自然升序
 var _pending_respawn: bool = false     # 阵亡那一刻 respawn_seconds 还没算出来，下一帧补记
 var _director_retry_timer: float = 0.0
+var _skill_snap: Dictionary = {}       # 英雄周围的最新战况快照（01f），放技能那一刻当 before 用
+var _next_skill_snap_at: float = 0.0   # 下一次拍快照的时间
+var _open_casts: Array = []            # 还开着（6 秒窗口没到）的技能记录（01f）
+var _skill_casts: Array = []           # 已关掉的技能记录（01f）
+var _open_encounters: Array = []       # 还开着（8 秒没到）的遭遇战（01g）
+var _encounters: Array = []            # 已结束的遭遇战（01g）
 
 
 ## 启动参数里有 --record 或 --out= 才挂记录器
@@ -121,6 +133,7 @@ func setup(game_node: Node) -> void:
 	EventBus.battle_feedback.connect(_on_feedback)
 	World.unit_died.connect(_on_unit_died)
 	World.unit_damaged.connect(_on_unit_damaged)
+	game.hero.skill_cast.connect(_on_skill_cast)
 	game.hero.respawned.connect(_on_hero_respawned)
 	if _army_brain != null and is_instance_valid(_army_brain):
 		_army_brain.state_changed.connect(_on_army_state)
@@ -128,6 +141,7 @@ func setup(game_node: Node) -> void:
 	_start_ms = Time.get_ticks_msec()
 	_next_sample_at = GameClock.now + SAMPLE_SECONDS
 	_next_timeline_at = GameClock.now + TIMELINE_SECONDS
+	_next_skill_snap_at = GameClock.now
 	_damage_taken_by = {}
 
 
@@ -147,6 +161,9 @@ func _exit_tree() -> void:
 	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero) \
 			and game.hero.respawned.is_connected(_on_hero_respawned):
 		game.hero.respawned.disconnect(_on_hero_respawned)
+	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero) \
+			and game.hero.skill_cast.is_connected(_on_skill_cast):
+		game.hero.skill_cast.disconnect(_on_skill_cast)
 	if _army_brain != null and is_instance_valid(_army_brain) and _army_brain.state_changed.is_connected(_on_army_state):
 		_army_brain.state_changed.disconnect(_on_army_state)
 	if _director_connected and game != null and is_instance_valid(game):
@@ -210,6 +227,36 @@ func _physics_process(delta: float) -> void:
 		if _director_retry_timer >= 1.0:
 			_director_retry_timer = 0.0
 			_try_connect_director()
+	# 7 战况快照（01f）：英雄活着时每 0.25 秒拍一次英雄周围的战况，放技能那一刻当 before 用。
+	#   信号是在伤害结算之后才发的，"放之前"不能现拍，只能用缓存的这一份
+	if hero != null and not hero.dead:
+		while GameClock.now >= _next_skill_snap_at:
+			if GameClock.now - _next_skill_snap_at > 2.0:
+				_next_skill_snap_at = GameClock.now   # 时钟被拨快了（测试里会这样）：对齐，不补拍
+			else:
+				_skill_snap = _near_snapshot(hero.global_position)
+				_next_skill_snap_at += SKILL_SNAP_SECONDS
+	# 8 技能的 6 秒窗口到点就关掉（01f）
+	if not _open_casts.is_empty():
+		var still_open: Array = []
+		for entry in _open_casts:
+			if GameClock.now >= float(entry["t_end"]):
+				_close_cast(entry)
+				_skill_casts.append(entry)
+			else:
+				still_open.append(entry)
+		_open_casts = still_open
+	# 9 遭遇战（01g）：8 秒没有新交火就算结束
+	if not _open_encounters.is_empty():
+		var still_fighting: Array = []
+		for entry in _open_encounters:
+			if GameClock.now - float(entry["last"]) >= ENC_GAP_SECONDS:
+				# _close_encounter() 自己把整理好的那一条放进 _encounters：这里不要再放，
+				# 不然没整理的内部条目（带单位引用）也会进记录，每场变两条（主对话核对时修）
+				_close_encounter(entry)
+			else:
+				still_fighting.append(entry)
+		_open_encounters = still_fighting
 
 
 ## 对局结束（result 是 "victory" / "defeat" / "timeout"）。重复调用返回同一份记录
@@ -286,6 +333,14 @@ func finish(result: String) -> Dictionary:
 	# 时间线收尾（01b）：空的，或者最后一行比结束早 2 秒以上，补一行
 	if _timeline.is_empty() or seconds - float(_timeline[-1]["t"]) > 2.0:
 		_timeline.append(_timeline_row())
+	# 还开着的技能记录和遭遇战都关掉（01f、01g）
+	for entry in _open_casts:
+		_close_cast(entry)
+		_skill_casts.append(entry)
+	_open_casts.clear()
+	for entry in _open_encounters:
+		_close_encounter(entry)   # 它自己放进 _encounters，见 _physics_process 第 9 步的说明
+	_open_encounters.clear()
 	var record := {
 		"version": VERSION,
 		"run_meta": run_meta,
@@ -302,6 +357,8 @@ func finish(result: String) -> Dictionary:
 		"damage_taken_by": _damage_taken_by,
 		"timeline": _timeline,
 		"stuck": stuck,
+		"skill_casts": _skill_casts,
+		"encounters": _encounters,
 		"wall_seconds": float(Time.get_ticks_msec() - _start_ms) / 1000.0,
 	}
 	# extras（01b）：值是 Callable 就调一次，结果放进记录顶层；不是 Callable 的跳过
@@ -475,6 +532,8 @@ func _on_hero_respawned(_hero) -> void:
 func _on_unit_died(unit, killer) -> void:
 	if game == null or not is_instance_valid(game):
 		return
+	# 01f：死在施法点附近的敌我，开着的每条技能记录各记各的
+	_note_skill_cast_death(unit)
 	if unit == game.hero:
 		var killer_name := ""
 		if killer != null and is_instance_valid(killer) and killer.get("stats") != null:
@@ -522,6 +581,14 @@ func _on_unit_damaged(unit, amount, source) -> void:
 	if amount == null or float(amount) <= 0.0 or game == null or not is_instance_valid(game):
 		return
 	_note_camp_fight(unit, source)
+	# 01f：开着的那几条技能记录各记各的（窗口重叠没关系）
+	for entry in _open_casts:
+		if _is_hero_side(source):
+			entry["dmg_dealt"] = float(entry["dmg_dealt"]) + float(amount)
+		if unit == game.hero:
+			entry["dmg_taken"] = float(entry["dmg_taken"]) + float(amount)
+	# 01g：两个不同势力的普通兵之间的交火，归进某一场遭遇战
+	_enc_on_damaged(unit, source)
 	if unit == game.hero:
 		var bin: Dictionary = _minute_bin()
 		bin["hero_damage_taken"] = float(bin["hero_damage_taken"]) + float(amount)
@@ -589,6 +656,194 @@ func _is_hero_side(node) -> bool:
 	if node.get("stats") == null or not (node.stats is UnitStats):
 		return false
 	return node.stats.kind == "summon" and node.player == game.ally_player()
+
+
+## 英雄周围 pos 350 像素内的战况（01f）：敌人（不是友军势力的）数量和血量、
+## 友军（不是英雄也不是召唤物）数量和血量、友军召唤物数量和血量
+func _near_snapshot(pos: Vector2) -> Dictionary:
+	var snap := {
+		"enemies": 0, "enemy_hp": 0.0, "enemy_hp_max": 0.0,
+		"allies": 0, "ally_hp": 0.0,
+		"summons": 0, "summon_hp": 0.0,
+	}
+	for u in World.units:
+		if not is_instance_valid(u) or u.dead or u == game.hero or u.player == null or u.get("stats") == null:
+			continue
+		if u.global_position.distance_to(pos) > SKILL_NEAR_RADIUS:
+			continue
+		if u.player.team == World.TEAM_ALLY:
+			if u.stats is UnitStats and u.stats.kind == "summon":
+				snap["summons"] = int(snap["summons"]) + 1
+				snap["summon_hp"] = float(snap["summon_hp"]) + u.hp
+			else:
+				snap["allies"] = int(snap["allies"]) + 1
+				snap["ally_hp"] = float(snap["ally_hp"]) + u.hp
+		else:
+			snap["enemies"] = int(snap["enemies"]) + 1
+			snap["enemy_hp"] = float(snap["enemy_hp"]) + u.hp
+			snap["enemy_hp_max"] = float(snap["enemy_hp_max"]) + u.max_hp()
+	return snap
+
+
+## 收到 skill_cast(index)（01f）：开一条，before 用缓存的快照（最多旧 0.25 秒，不能现拍——
+## 信号是在伤害结算之后才发的）
+func _on_skill_cast(index: int) -> void:
+	if game == null or not is_instance_valid(game) or game.hero == null or not is_instance_valid(game.hero):
+		return
+	var hero = game.hero
+	var mana_max: float = hero.max_mana()
+	_open_casts.append({
+		"t": GameClock.now,
+		"skill": String(hero.skill_data(index).key),
+		"level": int(hero.skill_level(index)),
+		"pos": [hero.global_position.x, hero.global_position.y],
+		"hero_hp": _node_hp_ratio(hero),
+		"hero_mana": 0.0 if mana_max <= 0.0 else clampf(hero.mana / mana_max, 0.0, 1.0),
+		"before": _skill_snap.duplicate(true),
+		"dmg_dealt": 0.0,
+		"dmg_taken": 0.0,
+		"enemy_deaths": 0,
+		"ally_deaths": 0,
+		"hero_died": false,
+		"t_end": GameClock.now + SKILL_WINDOW_SECONDS,
+	})
+
+
+## 关掉一条技能记录（01f）：after 以英雄当前位置（活着）或施法点（死了）再拍一次，
+## 外加英雄当时的血量比例（死了是 0）
+func _close_cast(entry: Dictionary) -> void:
+	var hero = null
+	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero):
+		hero = game.hero
+	var alive: bool = hero != null and not hero.dead
+	var pos: Vector2 = hero.global_position if alive else Vector2(entry["pos"][0], entry["pos"][1])
+	entry["after"] = _near_snapshot(pos)
+	entry["after"]["hero_hp"] = _node_hp_ratio(hero) if alive else 0.0
+
+
+## 死在开着的技能记录的施法点附近（01f）：不是友军 → enemy_deaths；友军但不是召唤物 →
+## ally_deaths；是英雄 → hero_died
+func _note_skill_cast_death(unit) -> void:
+	if not is_instance_valid(unit) or unit.player == null:
+		return
+	var pos: Vector2 = unit.global_position
+	for entry in _open_casts:
+		if pos.distance_to(Vector2(entry["pos"][0], entry["pos"][1])) > SKILL_NEAR_RADIUS:
+			continue
+		if unit.player.team == World.TEAM_ALLY:
+			if unit == game.hero:
+				entry["hero_died"] = true
+			elif unit.get("stats") != null and unit.stats is UnitStats and unit.stats.kind != "summon":
+				entry["ally_deaths"] = int(entry["ally_deaths"]) + 1
+		else:
+			entry["enemy_deaths"] = int(entry["enemy_deaths"]) + 1
+
+
+## 参加遭遇战统计的普通兵（01g）：活着的、stats.kind == "unit"。
+## 英雄和召唤物不参加（英雄打营地的记在 camps 里了），工人、建筑也不算
+func _is_fighter(node) -> bool:
+	if node == null or not is_instance_valid(node) or node.dead or node.player == null:
+		return false
+	if node.get("stats") == null or not (node.stats is UnitStats) or node.stats.kind != "unit":
+		return false
+	return true
+
+
+## 一次交火（01g）：两个不同势力的普通兵之间的每一次受伤。同两个势力（不分顺序）、
+## 离这场遭遇最后一次交火不超过 ENC_GAP_SECONDS、离中心不超过 ENC_RADIUS → 同一场
+## （更新 last、把中心挪到这次交火的位置）；否则新开一场，开场兵力是交火点
+## ENC_START_RADIUS 内这两队的普通兵
+func _enc_on_damaged(unit, source) -> void:
+	if not _is_fighter(unit) or not _is_fighter(source):
+		return
+	var team_unit: int = unit.player.team
+	var team_source: int = source.player.team
+	if team_unit == team_source:
+		return
+	var pair := [mini(team_unit, team_source), maxi(team_unit, team_source)]
+	var pos: Vector2 = unit.global_position
+	var now := GameClock.now
+	for entry in _open_encounters:
+		if entry["teams"] == pair and now - float(entry["last"]) <= ENC_GAP_SECONDS \
+				and (entry["center"] as Vector2).distance_to(pos) <= ENC_RADIUS:
+			entry["last"] = now
+			entry["center"] = pos
+			entry["events"] = int(entry["events"]) + 1
+			_enc_note_member(entry, unit)
+			_enc_note_member(entry, source)
+			return
+	var entry := {
+		"t_start": now,
+		"last": now,
+		"center": pos,
+		"teams": pair,
+		"start": {team_unit: {}, team_source: {}},
+		"units": [],
+		"events": 0,
+	}
+	for u in World.units:
+		if _is_fighter(u) and (u.player.team == team_unit or u.player.team == team_source) \
+				and u.global_position.distance_to(pos) <= ENC_START_RADIUS:
+			_enc_note_member(entry, u)
+	_enc_note_member(entry, unit)
+	_enc_note_member(entry, source)
+	entry["events"] = 1
+	_open_encounters.append(entry)
+
+
+## 把一个兵记进一场遭遇（01g）：名单只记一次，开场的兵力按 key 累加
+func _enc_note_member(entry: Dictionary, u) -> void:
+	if entry["units"].has(u):
+		return
+	entry["units"].append(u)
+	var by_key: Dictionary = entry["start"][u.player.team]
+	var key := String(u.stats.key)
+	by_key[key] = int(by_key.get(key, 0)) + 1
+
+
+## 结束一场遭遇战（01g）：数这些单位里还活着的，按两边还有没有人记结果
+func _close_encounter(entry: Dictionary) -> void:
+	var left := {}
+	for u in entry["units"]:
+		if is_instance_valid(u) and not u.dead and u.player != null:
+			var team: int = u.player.team
+			if not left.has(team):
+				left[team] = {}
+			var by_key: Dictionary = left[team]
+			var key := String(u.stats.key)
+			by_key[key] = int(by_key.get(key, 0)) + 1
+	var team_a: int = entry["teams"][0]
+	var team_b: int = entry["teams"][1]
+	var left_a: Dictionary = left.get(team_a, {})
+	var left_b: Dictionary = left.get(team_b, {})
+	var result := "both"
+	if left_a.is_empty() and left_b.is_empty():
+		result = "draw"
+	elif left_b.is_empty():
+		result = "a"
+	elif left_a.is_empty():
+		result = "b"
+	_encounters.append({
+		"t": float(entry["t_start"]),
+		"seconds": float(entry["last"]) - float(entry["t_start"]),
+		"teams": [_team_name(team_a), _team_name(team_b)],
+		"start_a": entry["start"][team_a],
+		"start_b": entry["start"][team_b],
+		"left_a": left_a,
+		"left_b": left_b,
+		"result": result,
+		"events": int(entry["events"]),
+	})
+
+
+## 阵营的名字（01g）：teams 里按 team 常量从小到大排，小的叫 a
+func _team_name(team: int) -> String:
+	match team:
+		World.TEAM_ALLY:
+			return "ally"
+		World.TEAM_ENEMY:
+			return "enemy"
+	return "neutral"
 
 
 func _on_feedback(payload) -> void:
