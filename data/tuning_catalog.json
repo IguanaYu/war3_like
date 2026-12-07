@@ -1,5 +1,5 @@
 {
- "_note": "可调目录：调数值页面显示哪些数值、叫什么、改了什么时候生效。path 是 data/ 下的文件名加点号路径：[3] 是数组第 3 项（从 0 数），[名字] 是列表里 key 等于名字的那一项，[字段=值] 按别的字段找，[] 展开成整个列表，* 展开成一个字典里的全部数字字段。each 对每一个（每个技能、每个兵种、每一关）各展开一遍，写成数组就是层层嵌套；where 只留符合条件的。effect：live = 改了立刻生效，restart = 重开本局才生效；可以写在条目、小节或分组上，条目 > 小节 > 分组。判断方法见 docs/design/数值调整方案.md 第 4 节：那个数值是“用到时才去读”还是“开局/生成时抄了一份”，后者要么给刷新函数要么标 restart。新增玩法数值时在这里登记，页面才看得到；没人读的字段不要登记。",
+ "_note": "可调目录：调数值页面显示哪些数值、叫什么、改了什么时候生效。path 是 data/ 下的文件名加点号路径：[3] 是数组第 3 项（从 0 数），[名字] 是列表里 key 等于名字的那一项，[字段=值] 按别的字段找，[] 展开成整个列表，* 展开成一个字典里的全部数字字段（值还是字典的跟着往下走）。each 对每一个（每个技能、每个兵种、每一关）各展开一遍，写成数组就是层层嵌套；where 只留符合条件的。effect：live = 改了立刻生效，restart = 重开本局才生效；可以写在条目、小节或分组上，条目 > 小节 > 分组。判断方法见 docs/design/数值调整方案.md 第 4 节：那个数值是“用到时才去读”还是“开局/生成时抄了一份”，后者要么给刷新函数要么标 restart。新增玩法数值时在这里登记，页面才看得到；没人读的字段不要登记。",
  "item_sets": {
   "unit_stats": [
    {"path": "hp", "name_cn": "血量", "min": 1, "int": true},
@@ -291,6 +291,43 @@
         "regen_ceiling": "最多回到（0.75 = 75%）",
         "attack_vs_building_mult": "对建筑的伤害倍率（1.25 = +25%）"
       }, "note": "还没生效的效果用新值；已经加在单位身上的不会变"}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "equipment",
+   "name_cn": "装备与掉落",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "装备",
+     "each": "equipment.items",
+     "items": [
+      {"path": "price", "name_cn": "价钱", "int": true, "min": 0},
+      {"path": "stats[]", "name_cn": "三围加成", "int": true, "index_names": ["力量", "敏捷", "智力"]},
+      {"path": "hp", "name_cn": "血上限", "int": true, "min": 0},
+      {"path": "mana", "name_cn": "法力上限", "int": true, "min": 0},
+      {"path": "damage", "name_cn": "攻击", "min": 0},
+      {"path": "armor", "name_cn": "护甲", "min": 0},
+      {"path": "move_speed_mult", "name_cn": "移动速度（1.1 = +10%）", "min": 0.1},
+      {"path": "hp_regen", "name_cn": "每秒回血", "min": 0},
+      {"path": "mana_regen", "name_cn": "每秒回蓝", "min": 0},
+      {"path": "skill_mods.*.*", "name_cn": "技能倍率（1.2 = +20%）", "min": 0.1,
+       "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
+        "radius_mult": "范围", "damage_mult": "伤害", "summon_hp_mult": "召唤物血量", "summon_damage_mult": "召唤物攻击"}}
+     ]
+    },
+    {
+     "name_cn": "掉落规则",
+     "items": [
+      {"path": "equipment.sell_ratio", "name_cn": "卖装备拿回几成（0.6 = 六成）", "min": 0, "max": 1},
+      {"path": "equipment.overflow_gold", "name_cn": "物品栏满了或不该掉时换成多少金", "int": true, "min": 0},
+      {"path": "equipment.pickup_radius", "name_cn": "离多近能捡", "unit": "像素", "min": 1},
+      {"path": "equipment.drop_chance_by_type.*", "name_cn": "这种据点掉装备的机会（0.35 = 35%）", "min": 0, "max": 1,
+       "names": {"hero_shop": "英雄商店", "mercenary": "雇佣兵营地", "lab": "地精实验室", "mine": "分矿"}},
+      {"path": "equipment.drop_weights.*.*", "name_cn": "掉各档装备的权重", "min": 0,
+       "names": {"light": "轻档据点", "medium": "中档据点", "heavy": "重档据点", "transitional": "掉过渡装备", "functional": "掉功能装备", "school": "掉流派装备"}}
      ]
     }
    ]

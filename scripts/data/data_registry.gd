@@ -20,6 +20,8 @@ var meta: Dictionary = {}         # meta.json 整份
 var talents: Dictionary = {}      # key -> 天赋定义
 var items: Dictionary = {}        # key -> 装备定义
 var meta_heroes: Dictionary = {}  # key -> 英雄在养成里的定义（价钱、介绍）
+var equipment: Dictionary = {}    # key -> equipment.json 里的一件局内装备（原始字典，V3-04）
+var equipment_rules: Dictionary = {}  # equipment.json 里 items 以外的规则（卖价、掉落，V3-04）
 var constants: Dictionary = {}
 ## 干净的底表副本：文件名 -> 解析后的 JSON（深拷贝）。调数值页面（Tuning）拿它当"默认值"，
 ## 运行时的调参不会改到这里。DataRegistry 里真正在用的那些字典和对象才是被改的对象
@@ -44,6 +46,8 @@ func reload_all() -> void:
 	meta.clear()
 	talents.clear()
 	items.clear()
+	equipment.clear()
+	equipment_rules.clear()
 	meta_heroes.clear()
 	raw_defaults.clear()
 	load_errors = PackedStringArray()
@@ -89,6 +93,14 @@ func reload_all() -> void:
 	load_errors.append_array(validate_hero_tables())
 	# 营地表的检查（V3-03）：类型、档位、守卫、威胁、奖励，旧写法的字段报错
 	load_errors.append_array(validate_camp_table(camp_doc))
+	# 局内装备表（V3-04）：字段名单、tier、hero 和 skill_mods 的引用、掉落规则的范围。
+	# equipment_rules 是 items 以外那部分的深拷贝，别和整份文档共用引用
+	var equipment_doc := _read_json("equipment.json")
+	equipment = _index_by_key(equipment_doc.get("items", []))
+	equipment_rules = equipment_doc.duplicate(true)
+	equipment_rules.erase("items")
+	# 放在其它检查之后，这样 hero 和 skill_mods 能对着已经读进来的 heroes、skills 查
+	load_errors.append_array(validate_equipment_table(equipment_doc))
 
 
 ## 英雄相关三份数据的交叉检查（V3-01）。GDScript 不支持同名重载，"无参"和"带参"两种调用
@@ -266,6 +278,115 @@ static func _is_number(value) -> bool:
 	return (value is float or value is int) and is_finite(float(value))
 
 
+## 局内装备表的检查（V3-04）。doc 是 equipment.json 整份。对 items 里每一件和规则部分检查，
+## 不满足就返回一行点名的中文（哪件装备、哪个字段、现在是什么）。检查这些：
+##   1. key、name_cn、desc 非空；short 恰好一个字；tier 是 transitional/functional/school 之一；
+##      price 是非负整数；
+##   2. 效果字段只允许 stats（三个数的数组）、hp、mana、damage、armor、hp_regen、mana_regen、
+##      move_speed_mult、skill_mods、hero，出现别的键报错；
+##   3. hero 写了就必须是已登记的英雄；
+##   4. skill_mods 的技能 key 必须存在，项目只允许 radius_mult/damage_mult/summon_hp_mult/
+##      summon_damage_mult，值是大于 0 的数；
+##   5. 规则：sell_ratio 在 0 和 1 之间；overflow_gold 非负整数；pickup_radius 正数；
+##      drop_chance_by_type 的每一项在 0 和 1 之间；drop_weights 的每个档位里三档装备都出现、
+##      权重非负。
+## 查 hero 和 skill_mods 要用注册表的 heroes、skills（reload_all 里已先读进来），所以是实例
+## 函数，不做规格里写的 static（V3-01、V3-03 的检查函数也是这么处理的）
+func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var tiers := ["transitional", "functional", "school"]
+	var desc_fields := ["key", "name_cn", "desc", "short", "tier", "price"]
+	var effect_fields := ["stats", "hp", "mana", "damage", "armor", "hp_regen", "mana_regen", "move_speed_mult", "skill_mods", "hero"]
+	var mod_names := ["radius_mult", "damage_mult", "summon_hp_mult", "summon_damage_mult"]
+	var items = doc.get("items", [])
+	if not items is Array:
+		problems.append("equipment.json 的 items 必须是数组，现在是 %s" % str(items))
+		return problems
+	for item in items:
+		if not item is Dictionary:
+			problems.append("equipment.json 的 items 里有一项不是字典，现在是 %s" % str(item))
+			continue
+		var key := String(item.get("key", ""))
+		for field in ["key", "name_cn", "desc"]:
+			if String(item.get(field, "")).is_empty():
+				problems.append("equipment.json 的装备 %s 的 %s 必须是非空字符串，现在是 %s" % [key, field, str(item.get(field, ""))])
+		if String(item.get("short", "")).length() != 1:
+			problems.append("equipment.json 的装备 %s 的 short 必须恰好一个字，现在是 %s" % [key, str(item.get("short", ""))])
+		var tier := String(item.get("tier", ""))
+		if not tiers.has(tier):
+			problems.append("equipment.json 的装备 %s 的 tier 必须是 transitional/functional/school 之一，现在是 %s" % [key, tier])
+		var price = item.get("price")
+		if not _is_number(price) or float(price) < 0.0 or float(price) != floorf(float(price)):
+			problems.append("equipment.json 的装备 %s 的 price 必须是非负整数，现在是 %s" % [key, str(price)])
+		for field in item:
+			if String(field).begins_with("_") or desc_fields.has(field):
+				continue
+			if not effect_fields.has(field):
+				problems.append("equipment.json 的装备 %s 有不认识的效果字段 %s，只允许 stats/hp/mana/damage/armor/hp_regen/mana_regen/move_speed_mult/skill_mods/hero" % [key, String(field)])
+		var stats = item.get("stats")
+		if stats != null:
+			if not stats is Array or stats.size() != 3:
+				problems.append("equipment.json 的装备 %s 的 stats 必须是三个数的数组，现在是 %s" % [key, str(stats)])
+			else:
+				for value in stats:
+					if not _is_number(value):
+						problems.append("equipment.json 的装备 %s 的 stats 里有不是数的项，现在是 %s" % [key, str(stats)])
+						break
+		var hero := String(item.get("hero", ""))
+		if not hero.is_empty() and not heroes.has(hero):
+			problems.append("equipment.json 的装备 %s 的 hero 写的是 %s，不是已登记的英雄" % [key, hero])
+		var skill_mods = item.get("skill_mods")
+		if skill_mods != null:
+			if not skill_mods is Dictionary:
+				problems.append("equipment.json 的装备 %s 的 skill_mods 必须是字典，现在是 %s" % [key, str(skill_mods)])
+				continue
+			for skill_key in skill_mods:
+				if not skills.has(String(skill_key)):
+					problems.append("equipment.json 的装备 %s 的 skill_mods 里的技能 %s 不存在" % [key, String(skill_key)])
+					continue
+				var mods = skill_mods[skill_key]
+				if not mods is Dictionary:
+					problems.append("equipment.json 的装备 %s 的 skill_mods.%s 必须是字典，现在是 %s" % [key, String(skill_key), str(mods)])
+					continue
+				for mod_name in mods:
+					if not mod_names.has(String(mod_name)):
+						problems.append("equipment.json 的装备 %s 的 skill_mods.%s 有不认识的项 %s，只允许 radius_mult/damage_mult/summon_hp_mult/summon_damage_mult" % [key, String(skill_key), String(mod_name)])
+					var mod_value = mods[mod_name]
+					if not _is_number(mod_value) or float(mod_value) <= 0.0:
+						problems.append("equipment.json 的装备 %s 的 skill_mods.%s.%s 必须是大于 0 的数，现在是 %s" % [key, String(skill_key), String(mod_name), str(mod_value)])
+	var sell_ratio = doc.get("sell_ratio")
+	if not _is_number(sell_ratio) or float(sell_ratio) < 0.0 or float(sell_ratio) > 1.0:
+		problems.append("equipment.json 的 sell_ratio 必须在 0 和 1 之间，现在是 %s" % str(sell_ratio))
+	var overflow = doc.get("overflow_gold")
+	if not _is_number(overflow) or float(overflow) < 0.0 or float(overflow) != floorf(float(overflow)):
+		problems.append("equipment.json 的 overflow_gold 必须是非负整数，现在是 %s" % str(overflow))
+	var pickup = doc.get("pickup_radius")
+	if not _is_number(pickup) or float(pickup) <= 0.0:
+		problems.append("equipment.json 的 pickup_radius 必须是正数，现在是 %s" % str(pickup))
+	var chances = doc.get("drop_chance_by_type")
+	if not chances is Dictionary:
+		problems.append("equipment.json 的 drop_chance_by_type 必须是字典，现在是 %s" % str(chances))
+	else:
+		for camp_type in chances:
+			var chance = chances[camp_type]
+			if not _is_number(chance) or float(chance) < 0.0 or float(chance) > 1.0:
+				problems.append("equipment.json 的 drop_chance_by_type.%s 必须在 0 和 1 之间，现在是 %s" % [String(camp_type), str(chance)])
+	var weights = doc.get("drop_weights")
+	if not weights is Dictionary:
+		problems.append("equipment.json 的 drop_weights 必须是字典，现在是 %s" % str(weights))
+	else:
+		for camp_tier in ["light", "medium", "heavy"]:
+			var table = weights.get(camp_tier)
+			if not table is Dictionary:
+				problems.append("equipment.json 的 drop_weights.%s 必须是字典，现在是 %s" % [camp_tier, str(table)])
+				continue
+			for equip_tier in tiers:
+				var weight = table.get(equip_tier)
+				if not _is_number(weight) or float(weight) < 0.0:
+					problems.append("equipment.json 的 drop_weights.%s.%s 必须是非负数（三档都要出现），现在是 %s" % [camp_tier, equip_tier, str(weight)])
+	return problems
+
+
 func get_unit(key: String) -> UnitStats:
 	var stats: UnitStats = units.get(key)
 	if stats == null:
@@ -429,6 +550,11 @@ func get_item(item_key: String) -> Dictionary:
 	if data.is_empty():
 		push_error("DataRegistry: 未知的装备 key: %s" % item_key)
 	return data
+
+
+## 一件局内装备的定义（equipment.json 里的一项，V3-04）。key 不存在返回 {}，不报错
+func get_equipment(key: String) -> Dictionary:
+	return equipment.get(key, {})
 
 
 ## 一个英雄在养成里的定义（价钱、介绍）。key 不存在返回 {}

@@ -37,7 +37,7 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 	print("    可调目录展开成 %d 项，分 %d 组" % [entries.size(), groups.size()])
 	ok(entries.size() > 400, "展开出来的数值够多（实际 %d）" % entries.size())
 	eq(groups.map(func(g: Dictionary) -> String: return String(g["key"])),
-		["hero", "skills", "units", "camps", "blueprints", "levels", "rules", "wallet", "meta", "damage"], "十个分组，顺序和目录一致")
+		["hero", "skills", "units", "camps", "blueprints", "equipment", "levels", "rules", "wallet", "meta", "damage"], "十一个分组，顺序和目录一致")
 	var seen := {}
 	var numbers := 0
 	for entry in entries:
@@ -69,6 +69,8 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 		"constants.sustain.hero_cooldown", "constants.hero.xp_table[9]", "constants.hero.xp_bounty_by_level[8]",
 		"meta.heroes[hu_mountain_king].cost", "meta.talents[might].costs[2]", "meta.talents[resilience].effect.respawn",
 		"meta.items[ring].hp", "meta.items[amulet].stats[0]", "meta.equip_slots", "damage_table.table.spell.hero",
+		"equipment.items[ring].hp", "equipment.items[summon_amulet].skill_mods.water_elemental.summon_hp_mult",
+		"equipment.drop_chance_by_type.mine", "equipment.drop_weights.heavy.school",
 	]:
 		ok(_tuning.has_path(path), "目录里有：%s" % path)
 	# 英雄的血量、护甲在单位表里只是摆设（实际由三围算出来），不该拿给人调
@@ -154,6 +156,8 @@ func test_set_writes_live_data_of_each_kind() -> void:
 		["meta.items[ring].hp", 250.0, func() -> float: return float(DataRegistry.items["ring"]["hp"])],
 		["meta.heroes[hu_mountain_king].cost", 400.0, func() -> float: return float(DataRegistry.meta_heroes["hu_mountain_king"]["cost"])],
 		["meta.equip_slots", 3.0, func() -> float: return float(DataRegistry.meta["equip_slots"])],
+		["equipment.items[ring].hp", 300.0, func() -> float: return float(DataRegistry.equipment["ring"]["hp"])],
+		["equipment.drop_weights.heavy.school", 0.5, func() -> float: return float(DataRegistry.equipment_rules["drop_weights"]["heavy"]["school"])],
 		["constants.economy.gold_per_trip", 77.0, func() -> float: return float(DataRegistry.constants["economy"]["gold_per_trip"])],
 		["constants.ai.army.attack_size", 20.0, func() -> float: return float(DataRegistry.constants["ai"]["army"]["attack_size"])],
 		["constants.hero.xp_table[3]", 9999.0, func() -> float: return float(DataRegistry.const_value("hero.xp_table", [])[3])],

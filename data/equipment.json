@@ -1,0 +1,31 @@
+{
+ "_note": "局内装备（V3-04）。tier：transitional 过渡 / functional 功能 / school 流派。price 是英雄商店的卖价（05 用）。stats 是 [力量, 敏捷, 智力]。hero 写了就只有这个英雄能用。skill_mods 是对某个技能的倍率：{技能 key: {项目: 倍率}}，项目见规格 3.3。short 是物品格里显示的一个字",
+ "sell_ratio": 0.6,
+ "overflow_gold": 40,
+ "pickup_radius": 56.0,
+ "drop_chance_by_type": {"hero_shop": 0.35, "mercenary": 0.35, "lab": 0.35, "mine": 0.35},
+ "drop_weights": {
+  "light": {"transitional": 1.0, "functional": 0.0, "school": 0.0},
+  "medium": {"transitional": 0.7, "functional": 0.3, "school": 0.0},
+  "heavy": {"transitional": 0.25, "functional": 0.45, "school": 0.30}
+ },
+ "items": [
+  {"key": "amulet", "name_cn": "力量护符", "tier": "transitional", "price": 60, "stats": [6, 0, 0], "desc": "力量 +6", "short": "力"},
+  {"key": "tome", "name_cn": "智慧之书", "tier": "transitional", "price": 60, "stats": [0, 0, 6], "desc": "智力 +6", "short": "智"},
+  {"key": "boots", "name_cn": "敏捷之靴", "tier": "transitional", "price": 60, "stats": [0, 6, 0], "desc": "敏捷 +6", "short": "敏"},
+  {"key": "ring", "name_cn": "生命戒指", "tier": "transitional", "price": 70, "hp": 150, "desc": "血上限 +150", "short": "命"},
+  {"key": "sapphire", "name_cn": "蓝宝石", "tier": "transitional", "price": 70, "mana": 150, "desc": "法力上限 +150", "short": "蓝"},
+  {"key": "blade", "name_cn": "淬毒之刃", "tier": "transitional", "price": 80, "damage": 6, "desc": "攻击 +6", "short": "刃"},
+  {"key": "speed_boots", "name_cn": "速度之靴", "tier": "functional", "price": 180, "move_speed_mult": 1.10, "desc": "移动速度 +10%", "short": "速"},
+  {"key": "regen_ring", "name_cn": "恢复戒指", "tier": "functional", "price": 150, "hp_regen": 1, "desc": "每秒回 1 点血", "short": "复"},
+  {"key": "robe", "name_cn": "法师长袍", "tier": "functional", "price": 150, "mana_regen": 1, "desc": "每秒回 1 点蓝", "short": "袍"},
+  {"key": "guard_ring", "name_cn": "守护指环", "tier": "functional", "price": 160, "armor": 2, "desc": "护甲 +2", "short": "守"},
+  {"key": "summon_amulet", "name_cn": "召唤护符", "tier": "school", "price": 400, "hero": "hu_archmage",
+   "skill_mods": {"water_elemental": {"summon_hp_mult": 1.25, "summon_damage_mult": 1.25}}, "desc": "水元素的血量和攻击 +25%", "short": "召"},
+  {"key": "frost_staff", "name_cn": "冰霜法杖", "tier": "school", "price": 340, "hero": "hu_archmage",
+   "skill_mods": {"blizzard": {"radius_mult": 1.15}}, "desc": "暴风雪的范围 +15%", "short": "冰"},
+  {"key": "thunder_amulet", "name_cn": "雷霆护符", "tier": "school", "price": 340, "hero": "hu_mountain_king",
+   "skill_mods": {"storm_bolt": {"damage_mult": 1.2}, "thunder_clap": {"damage_mult": 1.2}, "bash": {"damage_mult": 1.2}},
+   "desc": "山丘之王的技能伤害 +20%", "short": "雷"}
+ ]
+}
