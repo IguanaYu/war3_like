@@ -12,6 +12,7 @@ extends CanvasLayer
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 const StatBar := preload("res://scripts/ui/stat_bar.gd")
 const SkillButton := preload("res://scripts/ui/skill_button.gd")
+const ItemSlotScript := preload("res://scripts/ui/item_slot.gd")
 const Minimap := preload("res://scripts/ui/minimap.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const BattleFeedback := preload("res://scripts/ui/battle_feedback.gd")
@@ -21,6 +22,7 @@ const AllyBlueprintPicker := preload("res://scripts/ui/ally_blueprint_picker.gd"
 
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
+const ITEM_SLOT_COUNT := 6
 const TYPE_NAMES := {"normal": "普通", "hero_shop": "商店", "mercenary": "雇佣兵", "lab": "实验室", "mine": "分矿"}
 const RESOURCE_DELTA_SECONDS := 1.5
 
@@ -48,6 +50,7 @@ var xp_bar: StatBar
 var skill_buttons: Array = []        # 四个 SkillButton
 var wallet_label: Label              # 英雄面板第二行的金币（V3-02）
 var wallet_delta_label: Label        # 金币变化的"+N"提示
+var item_slots: Array = []           # 英雄面板第二行的 6 个物品格（V3-04）
 var minimap: Minimap
 var pause_menu: PauseMenu
 var battle_feedback: BattleFeedback
@@ -84,10 +87,13 @@ func setup(game: Node) -> void:
 	var hero = game.hero
 	for i in skill_buttons.size():
 		skill_buttons[i].bind(hero, game.hero_command)
+	for slot in item_slots:
+		slot.bind(game)
 	var sprite: String = hero.stats.sprite
 	portrait.texture = load(sprite) if ResourceLoader.exists(sprite) else null
 	minimap.setup(game.camera)
 	minimap.set_ally_signal_source(game.hero_command)
+	minimap.set_loot_source(game.item_loot)
 	minimap.clicked.connect(func(world_pos: Vector2) -> void: game.camera.jump_to(world_pos))
 	minimap.camp_clicked.connect(func(camp) -> void: game.hero_command.inspect_target(camp))
 	battle_feedback.setup(game)
@@ -138,6 +144,7 @@ func refresh() -> void:
 		_refresh_enemy_wave()
 	_refresh_hero(hero)
 	_refresh_wallet()
+	_refresh_items(hero)
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
 		alert_label.text = ""
@@ -212,6 +219,16 @@ func _refresh_wallet() -> void:
 	_wallet_last = gold
 	wallet_delta_label.visible = _wallet_delta > 0
 	wallet_delta_label.text = ("+%d" % _wallet_delta) if _wallet_delta > 0 else ""
+
+
+## 物品栏 6 格（V3-04）。英雄没了或无效时 6 格都设成空；
+## set_item 里 key 没变就直接返回，不会每帧重设文字
+func _refresh_items(hero) -> void:
+	for i in item_slots.size():
+		var key := ""
+		if hero != null and is_instance_valid(hero) and hero.items != null:
+			key = String(hero.items.slots[i])
+		item_slots[i].set_item(key)
 
 
 ## 关闭已打开的战报详情面板，供 04 的 Esc 优先级使用。有打开项时返回 true
@@ -396,7 +413,7 @@ func _build() -> void:
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	root.add_child(panel)
-	# 第一行头像 / 名字 / 条 / 技能，第二行金币和物品栏（04 放格子）
+	# 第一行头像 / 名字 / 条 / 技能，第二行金币和物品栏 6 格（04）
 	var rows := VBoxContainer.new()
 	rows.name = "Rows"
 	rows.add_theme_constant_override("separation", 8)
@@ -443,7 +460,8 @@ func _build() -> void:
 		b.setup(i, SKILL_KEYS[i])
 		skills.add_child(b)
 		skill_buttons.append(b)
-	# 第二行：金币（V3-02），04 以后右边放 6 个物品格
+	# 第二行：金币（V3-02）和物品栏 6 格（V3-04）。整行 414 左右，比第一行（最宽 641）窄，
+	# 面板的宽度由第一行决定，不会被这行撑大
 	var item_row := HBoxContainer.new()
 	item_row.name = "ItemRow"
 	item_row.add_theme_constant_override("separation", 4)
@@ -463,6 +481,12 @@ func _build() -> void:
 	wallet_delta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wallet_delta_label.visible = false
 	item_row.add_child(wallet_delta_label)
+	# 物品栏 6 格：节点名带格号，方便测试和界面检查点名
+	for i in ITEM_SLOT_COUNT:
+		var slot := ItemSlotScript.new()
+		slot.name = "ItemSlot_%d" % i
+		item_row.add_child(slot)
+		item_slots.append(slot)
 
 	# 左下：小地图
 	var map_frame := PanelContainer.new()

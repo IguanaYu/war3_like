@@ -8,9 +8,11 @@ signal camp_clicked(camp)
 const REDRAW_SECONDS := 0.2
 const SIZE := Vector2(200.0, 150.0)
 const TEAM_COLORS := {0: Color(0.3, 0.6, 1.0), 1: Color(1.0, 0.3, 0.25), 2: Color(0.85, 0.75, 0.3)}
+const LOOT_COLOR := Color(1.0, 0.82, 0.3)   # 地上的装备：金黄小点（流派档小包同色）
 
 var camera: Camera2D = null
 var _signal_command: Node
+var _loot: Node = null                       # 掉落系统（main.item_loot，V3-04）
 var _timer: float = 0.0
 var _enemy_forecast: Dictionary = {}
 
@@ -28,6 +30,13 @@ func setup(cam: Camera2D) -> void:
 
 func set_ally_signal_source(command: Node) -> void:
 	_signal_command = command
+
+
+## 关卡场景把掉落系统接过来（V3-04）。地上有东西增减时立刻重画（平时每 0.2 秒也会重画）
+func set_loot_source(loot: Node) -> void:
+	_loot = loot
+	if _loot != null:
+		_loot.changed.connect(queue_redraw)
 
 
 func set_enemy_forecast(forecast: Dictionary) -> void:
@@ -127,6 +136,7 @@ func _draw() -> void:
 			else:
 				color = Color(0.6, 0.6, 0.6)
 		_draw_camp_marker(_to_map(camp.global_position), dot, color, tier, camp.is_captured)
+	_draw_ground_items()
 	_draw_ally_signal_marker()
 	_draw_enemy_forecast()
 	if camera != null and is_instance_valid(camera):
@@ -154,6 +164,14 @@ func _draw_camp_marker(p: Vector2, radius: float, color: Color, tier: String, ca
 			draw_colored_polygon(diamond.slice(0, 4), color)
 	else:
 		draw_circle(p, radius, Color(color, 0.9))
+
+
+## 地上的装备（V3-04）：每件一个 2 像素金黄小点，压在营地标记上面；取不到掉落系统就不画
+func _draw_ground_items() -> void:
+	if _loot == null or not is_instance_valid(_loot):
+		return
+	for item: Dictionary in _loot.ground_items():
+		draw_circle(_to_map(item["pos"]), 2.0, LOOT_COLOR)
 
 
 func _draw_ally_signal_marker() -> void:
