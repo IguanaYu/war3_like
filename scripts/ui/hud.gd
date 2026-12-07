@@ -279,7 +279,7 @@ func help_text() -> String:
 
 func toggle_pause() -> void:
 	if pause_menu.is_open:
-		pause_menu.close()
+		pause_menu.dismiss()
 	else:
 		pause_menu.open()
 

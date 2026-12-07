@@ -45,9 +45,7 @@ func _ready() -> void:
 	title_screen.start_requested.connect(_go_to_level_select)
 	title_screen.meta_requested.connect(show_meta.bind(title_screen))
 	select_screen.level_chosen.connect(start_level)
-	select_screen.back_requested.connect(func() -> void:
-		select_screen.show_load_error("")
-		_show(title_screen))
+	select_screen.back_requested.connect(_back_to_title)
 	select_screen.meta_requested.connect(show_meta.bind(select_screen))
 	result_screen.retry_requested.connect(func() -> void: start_level(current_level_key))
 	result_screen.next_requested.connect(_on_next_level)
@@ -59,8 +57,20 @@ func _ready() -> void:
 	EventBus.level_ended.connect(_on_level_ended)
 	EventBus.restart_requested.connect(_restart)
 	EventBus.return_to_menu_requested.connect(_quit_to_menu)
-	_show(title_screen)
+	_back_to_title()
 	_start_tuning_server()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	if meta_screen.visible:
+		_back_from_meta()
+	elif select_screen.visible:
+		_back_to_title()
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 
 ## 调数值页面的本地小服务。无头运行（测试、模拟、截图脚本）不开；加 -- --tuning=off 也不开。
@@ -102,6 +112,7 @@ func show_meta(from) -> void:
 	_screen_before_meta = from
 	_show(meta_screen)
 	meta_screen.refresh()
+	meta_screen.focus_menu()
 
 
 func _back_from_meta() -> void:
@@ -109,6 +120,7 @@ func _back_from_meta() -> void:
 	if target == select_screen:
 		select_screen.refresh()
 	_show(target)
+	target.focus_menu(true)
 
 
 ## 开始一关：清掉上一关，摆新的，生成英雄。之后的胜负由 main.gd 监视并发 EventBus.level_ended
@@ -173,13 +185,21 @@ func _on_next_level() -> void:
 func _quit_to_menu() -> void:
 	_clear_game()
 	get_tree().paused = false
-	select_screen.refresh()
+	select_screen.refresh(current_level_key)
 	_show(select_screen)
+	select_screen.focus_menu()
+
+
+func _back_to_title() -> void:
+	select_screen.show_load_error("")
+	_show(title_screen)
+	title_screen.focus_menu()
 
 
 func _go_to_level_select() -> void:
 	select_screen.refresh()
 	_show(select_screen)
+	select_screen.focus_menu()
 
 
 func _show(screen) -> void:

@@ -339,3 +339,13 @@
   - `docs/plans/v3/` 的规格（英雄 20 级与技能 5 级、玩家的钱）落地之后，可调的项数会变，到时候 `test_manual_numbers_are_current` 会提醒改手册。
   - 这次提交只带调数值手册和"提交后推送"规矩相关的改动。主目录里另一个会话还没提交的文档没有带上：`docs/速查索引.md` 整份、`AGENTS.md` 的"速查"一节和"执行计划时的分工"一节、`docs/plans/v3/` 等；手册在"速查"里的第三条写在那一节里，跟着它留在工作区。
   - `AGENTS.md` 比 `CLAUDE.md` 多一节"执行计划时的分工"（另一处加的，还没提交），速查索引里"两份内容相同"的说法暂时不准。
+
+### 边境前哨菜单试做 · 2026-12-07 · 执行者 Codex
+
+- 基线为 `main` 的 `5b7199a`。主菜单增加前哨背景和出战英雄。选关改用关卡列表和简报，锁定关也能预览。养成返回时恢复关卡和焦点，从战场返回时选中刚玩的关卡。暂停的重开和离开需要确认。结算按胜负和保存状态突出下一关、重试或重试保存。
+- `tools\verify.bat` 四步全通过，104 个脚本、332 项测试、6584 次检查。教学、标准和 Boss 关的 12 分钟模拟均为 `SIM RESULT: PASS`。通过的运行中没有 `SCRIPT ERROR` 或 `ERROR:`。调整了选关和暂停测试，保留原先对功勋、英雄选择、关卡加载和重开的检查。
+- 带窗口用模拟键鼠验证 59 项，全部通过，覆盖 Enter 进关、预览锁定关、Esc 返回、暂停和结算的 Tab 焦点、确认后重开或离开、保存失败后重试、胜利后进下一关。使用独立测试存档。检查了 1280×720 的暂停、确认和结算，以及 1280×720、1024×768、800×450 的标题和选关截图。截图在 `F:/godot_game/menu_refresh/shots/`。
+- 偏离与待定。工作区基于主分支的 V2，养成只调整了返回入口和焦点。ZCode 的 `plan-dev` 在当前 Codex 会话不可调用，试做由主对话完成。新 worktree 的调数值手册被 Git 转成 CRLF，导致原有测试按整行匹配表头失败。本地恢复为 LF 后四步全过，手册内容相同。
+- 前哨背景使用内置 ImageGen，保存为 `assets/ui/frontier-outpost.png`。生成提示见下方。
+
+> Use case: stylized-concept. Asset: a wide 16:9 full-screen main menu background for an original 2D single-player frontier fantasy strategy game. An elevated, slightly isometric view of a small medieval timber-and-stone human frontier outpost at blue hour. A winding dirt road leads to a lamplit wooden gate on the right, with a tiny campfire, modest blue-green pennants, and dark conifer silhouettes. Restrained storybook painted realism with hand-painted edges, readable silhouettes, natural terrain, evening teal and olive, warm ochre window light. The fortress and brightest light should be mainly in the right half, with the rightmost quarter not cropped too tightly. Keep the left 42 percent smoothly shaded deep forest green, largely empty of detail and lighting, for a high-contrast game menu overlay. Wide cinematic composition with depth from a darker foreground to distant foggy hills. Original generic fantasy without identifiable franchise elements, markings, characters, logos, lettering, interface, or watermark.

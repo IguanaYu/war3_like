@@ -17,6 +17,17 @@ const COLOR_ALLY := Color(0.25, 0.55, 1.0)
 const COLOR_ENEMY := Color(1.0, 0.25, 0.2)
 const COLOR_NEUTRAL := Color(0.85, 0.75, 0.3)
 
+const MENU_CREAM := Color("#f4ecda")
+const MENU_MUTED := Color("#bdc9bc")
+const MENU_GOLD := Color("#e4be74")
+const MENU_BG := Color("#18241f")
+const MENU_BORDER := Color("#566859")
+const MENU_PANEL := &"FrontierPanel"
+const MENU_PRIMARY := &"FrontierPrimary"
+const MENU_SECONDARY := &"FrontierSecondary"
+const MENU_QUIET := &"FrontierQuiet"
+const MENU_CHOICE := &"FrontierChoice"
+
 static var _theme: Theme = null
 
 
@@ -45,6 +56,7 @@ static func build() -> Theme:
 		t.set_color("font_disabled_color", kind, Color(0.5, 0.5, 0.5))
 	t.set_constant("separation", "HBoxContainer", 8)
 	t.set_constant("separation", "VBoxContainer", 8)
+	_build_menu_styles(t)
 	_theme = t
 	return t
 
@@ -103,3 +115,75 @@ static func anchor(control: Control, anchor_x: float, anchor_y: float, offset: V
 static func clock(seconds: float) -> String:
 	var total := int(seconds)
 	return "%d:%02d" % [total / 60, total % 60]
+
+
+## 菜单用独立的主题变体，HUD 共用同一个 Theme 对象。
+static func _build_menu_styles(theme: Theme) -> void:
+	theme.set_type_variation(MENU_PANEL, &"PanelContainer")
+	var panel := panel_box(Color("#15211ef5"), MENU_BORDER, 8)
+	panel.set_content_margin_all(24)
+	theme.set_stylebox("panel", MENU_PANEL, panel)
+	_menu_button_styles(theme, MENU_PRIMARY, Color("#dcb368"), Color("#efd095"), Color("#b98e4c"), Color("#332819"), Color("#efd095"))
+	_menu_button_styles(theme, MENU_SECONDARY, MENU_BG, Color("#2a3b32"), Color("#203027"), MENU_CREAM, MENU_BORDER)
+	_menu_button_styles(theme, MENU_QUIET, Color.TRANSPARENT, Color("#293b31"), MENU_BG, MENU_MUTED, Color.TRANSPARENT)
+	_menu_button_styles(theme, MENU_CHOICE, MENU_BG, Color("#2a3b32"), Color("#33483b"), MENU_CREAM, MENU_BORDER)
+
+
+static func _menu_button_styles(theme: Theme, variation: StringName, fill: Color, hover: Color, pressed: Color, ink: Color, border: Color) -> void:
+	theme.set_type_variation(variation, &"Button")
+	var focus := panel_box(Color.TRANSPARENT, Color("#ffedb2"), 6, 2)
+	theme.set_stylebox("normal", variation, panel_box(fill, border, 6))
+	theme.set_stylebox("hover", variation, panel_box(hover, border, 6))
+	theme.set_stylebox("pressed", variation, panel_box(pressed, border, 6))
+	theme.set_stylebox("hover_pressed", variation, panel_box(pressed, border, 6))
+	theme.set_stylebox("disabled", variation, panel_box(Color("#1a2421"), Color("#49574e"), 6))
+	theme.set_stylebox("focus", variation, focus)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		theme.set_color(state, variation, ink)
+	theme.set_color("font_disabled_color", variation, Color("#b5beb4"))
+
+
+static func menu_button(text: String, variation: StringName = MENU_SECONDARY, min_width: float = 0.0, font_size: int = FONT_BODY) -> Button:
+	var b := button(text, font_size, min_width)
+	b.theme_type_variation = variation
+	b.custom_minimum_size.y = 44.0
+	return b
+
+
+static func menu_label(text: String, font_size: int = FONT_BODY, color: Color = MENU_CREAM) -> Label:
+	var l := label(text, font_size, color)
+	l.add_theme_constant_override("outline_size", 0)
+	return l
+
+
+static func menu_panel() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = MENU_PANEL
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return panel
+
+
+static func menu_backdrop() -> TextureRect:
+	var backdrop := TextureRect.new()
+	backdrop.name = "Background"
+	backdrop.texture = load("res://assets/ui/frontier-outpost.png") as Texture2D
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return backdrop
+
+
+## 暂停和结算叠在战场上，方向键和 Tab 都留在当前面板。
+static func loop_menu_focus(buttons: Array[Button], vertical: bool) -> void:
+	for i in buttons.size():
+		var button := buttons[i]
+		var previous := button.get_path_to(buttons[posmod(i - 1, buttons.size())])
+		var next := button.get_path_to(buttons[(i + 1) % buttons.size()])
+		var here := NodePath(".")
+		button.focus_previous = previous
+		button.focus_next = next
+		button.focus_neighbor_top = previous if vertical else here
+		button.focus_neighbor_bottom = next if vertical else here
+		button.focus_neighbor_left = here if vertical else previous
+		button.focus_neighbor_right = here if vertical else next

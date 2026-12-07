@@ -142,15 +142,15 @@ func test_level_select_shows_the_selected_hero_and_new_merits() -> void:
 	await _open_shell()
 	shell._go_to_level_select()
 	await frames(2)
-	ok(shell.select_screen._merit_label.text.contains("功勋 700") and shell.select_screen._merit_label.text.contains("大法师"),
-		"选关画面上的功勋和英雄：%s" % shell.select_screen._merit_label.text)
+	ok(shell.select_screen._merit_label.text.contains("功勋 700"), "顶栏显示功勋")
+	ok(shell.select_screen._hero_label.text.contains("大法师"), "简报显示出战英雄")
 	shell.show_meta(shell.select_screen)
 	await frames(2)
 	await _press("Talent_resilience")
 	ok(shell.select_screen._merit_label.text.contains("功勋 640"), "养成里花了功勋，选关画面跟着变：%s" % shell.select_screen._merit_label.text)
 	await _press("Hero_hu_mountain_king")
 	await _press("Hero_hu_mountain_king")
-	ok(shell.select_screen._merit_label.text.contains("山丘之王"), "选了英雄，选关画面上的名字跟着变")
+	ok(shell.select_screen._hero_label.text.contains("山丘之王"), "选了英雄，选关画面上的名字跟着变")
 
 
 func test_meta_screen_passes_the_bounds_check() -> void:

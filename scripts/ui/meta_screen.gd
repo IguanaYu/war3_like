@@ -9,6 +9,7 @@ const LoadoutPreview := preload("res://scripts/stats/loadout_preview.gd")
 signal back_requested
 signal changed              # 功勋或选择变了，别的画面上的数字要跟着改
 
+var _back: Button
 var _merit_label: Label
 var _hero_box: VBoxContainer
 var _talent_box: VBoxContainer
@@ -47,10 +48,10 @@ func _ready() -> void:
 	_merit_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_merit_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_merit_label)
-	var back := UITheme.button("返回", UITheme.FONT_BODY, 120.0)
-	back.name = "BackButton"
-	back.pressed.connect(func() -> void: back_requested.emit())
-	header.add_child(back)
+	_back = UITheme.menu_button("返回", UITheme.MENU_SECONDARY, 120.0)
+	_back.name = "BackButton"
+	_back.pressed.connect(func() -> void: back_requested.emit())
+	header.add_child(_back)
 	# 简介换行或内容重建时，滚动区吸收高度变化，外层页面仍随窗口布局。
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -338,3 +339,7 @@ func button_count(prefix: String) -> int:
 
 func find_button(button_name: String) -> Button:
 	return find_child(button_name, true, false) as Button
+
+
+func focus_menu() -> void:
+	_back.grab_focus()

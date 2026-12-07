@@ -1,11 +1,15 @@
 extends Control
-## 标题画面（PR7）：左边一张英雄图，右边标题、一句话介绍、开始 / 养成 / 退出。
-## 养成入口是 PR8 加的。
+## 标题画面：开始战役、查看英雄与养成、退出游戏。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 
 signal start_requested
-signal meta_requested         # PR8：去养成画面
+signal meta_requested
+
+var _start: Button
+var _meta: Button
+var _hero_name: Label
+var _portrait: TextureRect
 
 
 func _init() -> void:
@@ -16,56 +20,79 @@ func _init() -> void:
 
 func _ready() -> void:
 	theme = UITheme.build()
-	var bg := ColorRect.new()
-	bg.name = "Background"
-	bg.color = Color(0.06, 0.09, 0.05)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(bg)
-	var row := HBoxContainer.new()
-	row.name = "Row"
-	row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 80.0
-	row.offset_right = -80.0
-	row.offset_top = 40.0
-	row.offset_bottom = -40.0
-	row.add_theme_constant_override("separation", 64)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.add_child(row)
-	var picture := TextureRect.new()
-	picture.name = "Picture"
-	picture.custom_minimum_size = Vector2(420.0, 0.0)
-	picture.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	picture.texture = load("res://assets/sprites/units/hu_archmage.png")
-	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(picture)
-	var box := VBoxContainer.new()
-	box.name = "Menu"
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 12)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(box)
-	box.add_child(UITheme.label("War3 Like", UITheme.FONT_HUGE, UITheme.COLOR_GOLD))
-	var intro := UITheme.label("只控制一个英雄的 War3 风格小 RTS：打野清营地喂强队友，帮 AI 队友推掉兽族主基地。", UITheme.FONT_BODY, UITheme.COLOR_DIM)
+	add_child(UITheme.menu_backdrop())
+	var page := MarginContainer.new()
+	page.name = "Page"
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override("margin_left", 72)
+	page.add_theme_constant_override("margin_right", 32)
+	page.add_theme_constant_override("margin_top", 32)
+	page.add_theme_constant_override("margin_bottom", 32)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(page)
+
+	var menu := VBoxContainer.new()
+	menu.name = "Menu"
+	menu.custom_minimum_size.x = 360.0
+	menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_theme_constant_override("separation", 16)
+	page.add_child(menu)
+
+	var heading := VBoxContainer.new()
+	heading.add_theme_constant_override("separation", 8)
+	menu.add_child(heading)
+	var title := UITheme.menu_label("War3 Like", UITheme.FONT_HUGE, UITheme.MENU_GOLD)
+	heading.add_child(title)
+	var intro := UITheme.menu_label("亲自上阵，协助友军攻破兽族主堡。", UITheme.FONT_BODY, UITheme.MENU_MUTED)
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(intro)
-	var start := UITheme.button("开始", UITheme.FONT_TITLE, 240.0)
-	start.name = "StartButton"
-	start.pressed.connect(func() -> void: start_requested.emit())
-	var spacer1 := Control.new()
-	spacer1.custom_minimum_size = Vector2(0.0, 16.0)
-	spacer1.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(spacer1)
-	box.add_child(start)
-	var meta := UITheme.button("养成", UITheme.FONT_BODY, 240.0)
-	meta.name = "MetaButton"
-	meta.pressed.connect(func() -> void: meta_requested.emit())
-	box.add_child(meta)
-	var quit := UITheme.button("退出", UITheme.FONT_BODY, 240.0)
+	heading.add_child(intro)
+	menu.add_child(HSeparator.new())
+
+	var hero := HBoxContainer.new()
+	hero.add_theme_constant_override("separation", 12)
+	menu.add_child(hero)
+	_portrait = TextureRect.new()
+	_portrait.custom_minimum_size = Vector2(64, 64)
+	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero.add_child(_portrait)
+	var identity := VBoxContainer.new()
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	identity.add_theme_constant_override("separation", 4)
+	hero.add_child(identity)
+	identity.add_child(UITheme.menu_label("出战英雄", UITheme.FONT_SMALL, UITheme.MENU_MUTED))
+	_hero_name = UITheme.menu_label("", UITheme.FONT_TITLE)
+	identity.add_child(_hero_name)
+
+	var actions := VBoxContainer.new()
+	actions.name = "Actions"
+	actions.add_theme_constant_override("separation", 8)
+	menu.add_child(actions)
+	_start = UITheme.menu_button("开始战役", UITheme.MENU_PRIMARY, 0.0, UITheme.FONT_TITLE)
+	_start.name = "StartButton"
+	_start.custom_minimum_size.y = 56.0
+	_start.pressed.connect(func() -> void: start_requested.emit())
+	actions.add_child(_start)
+	_meta = UITheme.menu_button("英雄与养成")
+	_meta.name = "MetaButton"
+	_meta.pressed.connect(func() -> void: meta_requested.emit())
+	actions.add_child(_meta)
+	var quit := UITheme.menu_button("退出游戏", UITheme.MENU_QUIET)
 	quit.name = "QuitButton"
+	quit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	quit.pressed.connect(func() -> void: get_tree().quit())
-	box.add_child(quit)
+	actions.add_child(quit)
+
+
+func focus_menu(from_meta: bool = false) -> void:
+	var key := SaveData.selected_hero
+	_hero_name.text = String(DataRegistry.get_hero_meta(key).get("name_cn", key))
+	var stats := DataRegistry.get_unit(key)
+	_portrait.texture = load(stats.sprite) as Texture2D if stats != null and not stats.sprite.is_empty() else null
+	if from_meta:
+		_meta.grab_focus()
+	else:
+		_start.grab_focus()

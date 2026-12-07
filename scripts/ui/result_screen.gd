@@ -1,6 +1,5 @@
 extends Control
-## 结算画面（PR7）：胜利或失败、这一关的数字、拿到的功勋，三个按钮：下一关 / 再来一次 / 返回关卡选择。
-## 显示的时候整棵场景树是暂停的，所以本节点是 ALWAYS 处理，画面就压在停住的战场上。
+## 结算压在停住的战场上。按结果和存档状态决定默认操作。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 
@@ -10,10 +9,14 @@ signal quit_requested
 signal save_requested
 
 var _title: Label
-var _lines: VBoxContainer
+var _level: Label
+var _stats: Label
 var _merit_label: Label
 var _next_button: Button
+var _retry_button: Button
+var _quit_button: Button
 var _save_button: Button
+var _save_warning: Label
 var next_level_key := ""
 
 
@@ -27,84 +30,84 @@ func _init() -> void:
 func _ready() -> void:
 	theme = UITheme.build()
 	var dim := ColorRect.new()
-	dim.name = "Dim"
-	dim.color = Color(0, 0, 0, 0.55)
+	dim.color = Color("#070f12b8")
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 	var center := CenterContainer.new()
-	center.name = "Center"
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(480.0, 0.0)
+	var panel := UITheme.menu_panel()
+	panel.custom_minimum_size.x = 560.0
 	center.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 	panel.add_child(box)
-	_title = UITheme.label("", UITheme.FONT_HUGE)
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title = UITheme.menu_label("", UITheme.FONT_HUGE)
 	box.add_child(_title)
-	_lines = VBoxContainer.new()
-	_lines.add_theme_constant_override("separation", 4)
-	box.add_child(_lines)
-	var merit_row := HBoxContainer.new()
-	merit_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	merit_row.add_theme_constant_override("separation", 8)
-	box.add_child(merit_row)
-	_merit_label = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
-	_merit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	merit_row.add_child(_merit_label)
-	_save_button = UITheme.button("重试保存", UITheme.FONT_BODY, 120.0)
-	_save_button.name = "SaveButton"
-	_save_button.pressed.connect(func() -> void: save_requested.emit())
-	_save_button.hide()
-	merit_row.add_child(_save_button)
+	_level = UITheme.menu_label("", UITheme.FONT_TITLE)
+	box.add_child(_level)
+	_merit_label = UITheme.menu_label("", UITheme.FONT_TITLE, UITheme.MENU_GOLD)
+	box.add_child(_merit_label)
+	_save_warning = UITheme.menu_label("离开将放弃本局进度。", UITheme.FONT_BODY, Color("#ffad9a"))
+	_save_warning.hide()
+	box.add_child(_save_warning)
+	box.add_child(HSeparator.new())
+	_stats = UITheme.menu_label("", UITheme.FONT_BODY, UITheme.MENU_MUTED)
+	_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_stats)
+
 	var buttons := HBoxContainer.new()
 	buttons.name = "Buttons"
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override("separation", 12)
+	buttons.add_theme_constant_override("separation", 8)
 	box.add_child(buttons)
-	_next_button = UITheme.button("下一关", UITheme.FONT_BODY, 120.0)
+	_save_button = UITheme.menu_button("重试保存", UITheme.MENU_PRIMARY, 112.0)
+	_save_button.name = "SaveButton"
+	_save_button.pressed.connect(func() -> void: save_requested.emit())
+	buttons.add_child(_save_button)
+	_next_button = UITheme.menu_button("下一关", UITheme.MENU_PRIMARY, 104.0)
 	_next_button.name = "NextButton"
 	_next_button.pressed.connect(func() -> void: next_requested.emit())
 	buttons.add_child(_next_button)
-	var retry := UITheme.button("再来一次", UITheme.FONT_BODY, 120.0)
-	retry.name = "RetryButton"
-	retry.pressed.connect(func() -> void: retry_requested.emit())
-	buttons.add_child(retry)
-	var quit := UITheme.button("返回关卡选择", UITheme.FONT_BODY, 152.0)
-	quit.name = "QuitButton"
-	quit.pressed.connect(func() -> void: quit_requested.emit())
-	buttons.add_child(quit)
+	_retry_button = UITheme.menu_button("再试一次", UITheme.MENU_SECONDARY, 104.0)
+	_retry_button.name = "RetryButton"
+	_retry_button.pressed.connect(func() -> void: retry_requested.emit())
+	buttons.add_child(_retry_button)
+	_quit_button = UITheme.menu_button("返回关卡选择", UITheme.MENU_QUIET, 144.0)
+	_quit_button.name = "QuitButton"
+	_quit_button.pressed.connect(func() -> void: quit_requested.emit())
+	buttons.add_child(_quit_button)
 
 
-## 显示结算。stats 是 main.gd 的 get_result_stats()，merit_gain 是这次拿到的功勋，
-## next_level_key 为空表示没有下一关（或下一关没解锁）
 func show_result(result: String, stats: Dictionary, merit_gain: int, level: Dictionary, next_key: String) -> void:
 	next_level_key = next_key
 	var victory := result == "victory"
 	_title.text = "胜 利" if victory else "失 败"
-	_title["theme_override_colors/font_color"] = UITheme.COLOR_GOOD if victory else UITheme.COLOR_BAD
-	for child in _lines.get_children():
-		_lines.remove_child(child)
-		child.queue_free()
-	_add_line("%s   用时 %s" % [String(level.get("name_cn", "")), UITheme.clock(float(stats.get("time", 0.0)))])
-	_add_line("英雄 %s  Lv%d   击杀 %d" % [String(stats.get("hero_name", "")), int(stats.get("hero_level", 1)), int(stats.get("kills", 0))])
-	_add_line("清掉的营地 %d / %d" % [int(stats.get("camps_cleared", 0)), int(stats.get("camps_total", 0))])
+	_title.add_theme_color_override("font_color", Color("#b9d6a1") if victory else Color("#ffad9a"))
+	_level.text = "%s  ·  %s" % [String(level.get("name_cn", "")), UITheme.clock(float(stats.get("time", 0.0)))]
+	_stats.text = "%s Lv%d  ·  击杀 %d  ·  清营 %d / %d" % [
+		String(stats.get("hero_name", "")), int(stats.get("hero_level", 1)), int(stats.get("kills", 0)),
+		int(stats.get("camps_cleared", 0)), int(stats.get("camps_total", 0))]
 	var saved := merit_gain >= 0
-	_merit_label.text = "功勋 +%d" % merit_gain if saved else "保存失败，离开将放弃本局进度"
-	_merit_label.add_theme_color_override("font_color", UITheme.COLOR_GOLD if saved else UITheme.COLOR_BAD)
+	var has_next := victory and not next_key.is_empty()
+	_merit_label.text = "功勋 +%d" % merit_gain if saved else "保存失败"
+	_merit_label.add_theme_color_override("font_color", UITheme.MENU_GOLD if saved else Color("#ffad9a"))
+	_save_warning.visible = not saved
 	_save_button.visible = not saved
-	_next_button.visible = victory and next_key != ""
+	_next_button.visible = has_next
+	_next_button.theme_type_variation = UITheme.MENU_PRIMARY if saved else UITheme.MENU_SECONDARY
+	_retry_button.theme_type_variation = UITheme.MENU_PRIMARY if saved and not has_next else UITheme.MENU_SECONDARY
+	var actions: Array[Button] = []
+	if not saved:
+		actions.append(_save_button)
+	if has_next:
+		actions.append(_next_button)
+	actions.append(_retry_button)
+	actions.append(_quit_button)
+	UITheme.loop_menu_focus(actions, false)
 	visible = true
-
-
-func _add_line(text: String) -> void:
-	var l := UITheme.label(text, UITheme.FONT_BODY)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lines.add_child(l)
+	actions[0].grab_focus()
 
 
 func title_text() -> String:
@@ -112,4 +115,4 @@ func title_text() -> String:
 
 
 func merit_text() -> String:
-	return _merit_label.text
+	return _merit_label.text + "，离开将放弃本局进度" if _save_warning.visible else _merit_label.text
