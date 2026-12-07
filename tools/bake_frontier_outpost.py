@@ -529,7 +529,7 @@ def soften_sprite_edge(rgba):
     return np.rint(np.concatenate((mixed, final_alpha * 255), axis=2)).astype(np.uint8)
 
 
-def render(scene, camera, name, collection, focus, render_path):
+def render(scene, camera, name, collection, focus, render_path, output_dir=OUTPUT):
     scene.collection.children.link(collection)
     camera.location = point(
         24 * math.cos(ELEVATION) * math.sin(YAW),
@@ -555,7 +555,7 @@ def render(scene, camera, name, collection, focus, render_path):
     right = min(RENDER_SIZE, xs.max() + padding + 1)
     top = max(0, ys.min() - padding)
     bottom = min(RENDER_SIZE, ys.max() + padding + 1)
-    rgb_png(OUTPUT / (name + ".png"), rgba[top:bottom, left:right])
+    rgb_png(output_dir / (name + ".png"), rgba[top:bottom, left:right])
     bpy.data.images.remove(image)
     scene.collection.children.unlink(collection)
     foot = (origin.x * RENDER_SIZE - left, (1 - origin.y) * RENDER_SIZE - top)
@@ -563,10 +563,7 @@ def render(scene, camera, name, collection, focus, render_path):
     return foot
 
 
-def main():
-    global MODEL_COLLECTION
-    source = OUTPUT / "source"
-    source.mkdir(parents=True, exist_ok=True)
+def create_render_stage():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -586,6 +583,14 @@ def main():
     scene.collection.objects.link(camera)
     scene.camera = camera
     materials()
+    return scene, camera
+
+
+def main():
+    global MODEL_COLLECTION
+    source = OUTPUT / "source"
+    source.mkdir(parents=True, exist_ok=True)
+    scene, camera = create_render_stage()
 
     models = [
         ("gatehouse", gatehouse, 2.6),

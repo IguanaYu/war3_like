@@ -3,9 +3,8 @@ extends Node2D
 
 const TerrainShader := preload("res://scripts/dev/frontier_outpost_terrain.gdshader")
 const SpriteRoot := "res://assets/frontier_2d/"
-const UnitRoot := "res://assets/frontier_2d_v2/units/"
-const UnitPalette := preload("res://scripts/dev/frontier_outpost_unit_palette.gdshader")
 const ModelRoot := "res://assets/frontier_outpost/"
+const UnitRoot := ModelRoot + "units/"
 const MAP_SIZE := Vector2(2560, 1440)
 const MODEL_SCALE := 0.4
 const GATE := Vector2(1280, 663)
@@ -123,24 +122,19 @@ func _place_outpost() -> void:
 
 
 func _place_units() -> void:
-	var guard: Texture2D = load(UnitRoot + "hu_footman.png")
-	var engineer: Texture2D = load(UnitRoot + "hu_peasant.png")
-	var hero: Texture2D = load(UnitRoot + "hu_mountain_king.png")
-	var enemy: Texture2D = load(UnitRoot + "or_headhunter.png")
-	var cloth := ShaderMaterial.new()
-	cloth.shader = UnitPalette
-	_place_sprite(guard, Vector2(1209, 745), 42.0, Vector2(35, 16)).material = cloth
-	var sentry := _place_sprite(guard, Vector2(1335, 704), 42.0, Vector2(35, 16))
-	sentry.material = cloth
-	sentry.flip_h = true
-	_place_sprite(engineer, Vector2(1149, 836), 35.0, Vector2(27, 12)).material = cloth
-	_place_sprite(hero, Vector2(1250, 810), 50.0, Vector2(44, 19)).material = cloth
+	var feet: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(UnitRoot + "feet.json"))
+	_place_unit("footman", feet, Vector2(1227, 712), 42.0, Vector2(35, 16))
+	var sentry := _place_unit("footman", feet, Vector2(1335, 704), 42.0, Vector2(35, 16))
+	sentry.scale.x *= -1.0
+	_place_unit("peasant", feet, Vector2(1149, 836), 35.0, Vector2(27, 12))
+	_place_unit("mountain_king", feet, Vector2(1250, 810), 50.0, Vector2(44, 19))
 
-	_place_sprite(enemy, Vector2(1542, 520), 38.0, Vector2(33, 14), Color("c6bca5")).flip_h = true
-	_place_sprite(enemy, Vector2(1575, 490), 36.0, Vector2(31, 14), Color("b9b399")).flip_h = true
+	var front_scout := _place_unit("headhunter", feet, Vector2(1542, 520), 40.0, Vector2(33, 14))
+	front_scout.scale.x *= -1.0
+	var rear_scout := _place_unit("headhunter", feet, Vector2(1575, 490), 38.0, Vector2(31, 14))
+	rear_scout.scale.x *= -1.0
 
-	_patrol_sprite = _place_sprite(guard, Vector2(1385, 804), 42.0, Vector2(37, 16))
-	_patrol_sprite.material = cloth
+	_patrol_sprite = _place_unit("footman", feet, Vector2(1385, 804), 42.0, Vector2(37, 16))
 	_patrol = _patrol_sprite.get_parent()
 
 
@@ -149,7 +143,16 @@ func _process(_delta: float) -> void:
 		return
 	var phase := GameClock.now * 0.65
 	_patrol.position = Vector2(1395.0 + 47.0 * sin(phase), 828.0 + 21.0 * sin(phase * 2.0))
-	_patrol_sprite.flip_h = cos(phase) < 0.0
+	_patrol_sprite.scale.x = absf(_patrol_sprite.scale.x) * (-1.0 if cos(phase) < 0.0 else 1.0)
+
+
+func _place_unit(key: String, feet: Dictionary, pos: Vector2, height: float, shadow_size: Vector2) -> Sprite2D:
+	var tex: Texture2D = load(UnitRoot + key + ".png")
+	var sprite := _place_sprite(tex, pos, height, shadow_size)
+	var foot: Array = feet[key]
+	sprite.offset = -Vector2(foot[0], foot[1])
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return sprite
 
 
 func _place_model(key: String, pos: Vector2, shadow_size: Vector2) -> void:
