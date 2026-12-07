@@ -302,9 +302,10 @@ func _tick_production() -> void:
 		if not b.is_constructed or b.stats.trains.is_empty() or b.stats.is_depot or b.queue.size() >= 2:
 			continue
 		var key := _pick_unit(b)
-		# 给波次导演留人口（V3-11）：空闲人口扣掉排队中的和这一个，不够留的数就不训了
+		# 给波次导演留人口（V3-11）：空闲人口扣掉排队中的和这一个，不够留的数这一栋就不训，接着看下一栋
+		# （和原来 queue_unit 因为人口不够失败以后一样；reserve_food 是 0 时这里判的就是 queue_unit 自己那条人口检查）
 		if key != "" and player.food_cap - player.food_used - World.queued_food(player) - DataRegistry.get_unit(key).food < reserve_food:
-			return
+			continue
 		if key != "" and b.queue_unit(key):
 			army += 1
 		if army >= army_cap:
