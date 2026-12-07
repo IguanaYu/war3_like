@@ -59,11 +59,16 @@ def variant_of(file_name):
     return stem.split("__")[-1] if "__" in stem else "base"
 
 
+def round_half_up(x):
+    """四舍五入到整秒：正好 .5 时远离 0。不用 Python 自带的 round——它是“一半取偶数”，898.5 会变成 898"""
+    return int(abs(x) + 0.5) * (1 if x >= 0 else -1)
+
+
 def fmt_clock(seconds):
     if seconds is None:
         return "-"
     # 先四舍五入到整秒再拆分：899.5 秒是 15:00，不是 14:00（第一版先取整分再对秒取整，满 30 秒会进错位）
-    total = int(round(seconds))
+    total = round_half_up(seconds)
     return "%d:%02d" % (total // 60, total % 60)
 
 

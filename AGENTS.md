@@ -45,6 +45,18 @@ PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的�
 
 验证以**退出码**为准：0 是通过，非 0 是失败。PR4 起 `verify.bat` 的退出码已经包含"测试期间的引擎报错"，PR7 起还包含界面越界检查；12 分钟模拟不抓报错，跑完要搜一下输出里有没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。模拟命令最好加超时：场景脚本有解析错误时它不会自己退出（`timeout` 只杀包装进程，引擎进程会留下来，要按命令行认出来手动结束）。
 
+## 测试工具（PT）：让 AI 替玩家打游戏、把对局记成数据
+
+**要过关率、用时、每个营地的表现这类数据，或者要算战斗力时，先读 [`tools/README.md`](tools/README.md)**：每个工具干什么、命令怎么敲、记录里每个字段的含义、数据放在哪、要守什么规矩，都在那一个文件里。最常用的三条（都在工程根目录）：
+
+| 做什么 | 命令 |
+|---|---|
+| 让机器人打一局并存记录 | `"GODOT" --headless --fixed-fps 60 --path . --script res://tools/play_one.gd -- --level=tutorial --profile=expert --seed=20261128 --out=F:/.../one.json` |
+| 一次跑一批 | `python -I tools/run_batch.py --out F:/godot_game/pt_runs/<实验名> [参数]`（先加 `--dry-run` 看计划） |
+| 分析 | `tools/summarize_runs.py` 汇总表、`tools/compare_targets.py` 对照靶子、`tools/pair_runs.py` 按种子配对、`tools/combat_power.py` 战斗力、`tools/arena.gd` 让两队兵真打一架 |
+
+测试工具不改玩法；输出放 F 盘的 `F:\godot_game\pt_runs\`，数据只增不删；跑批量的期间不改代码、不提交。规格在 `docs/plans/pt/`（先读 `00_总览.md`），已有的数据和结论在 `docs/experiments/` 和 `docs/design/数值实验记录.md`。
+
 ## 硬规矩
 
 1. **每个 PR 结束时必须同时满足**：`tools\verify.bat` 全过；PR2 起还要跑一次 12 分钟模拟并得到 `SIM RESULT: PASS`（PR7 起三个关卡各跑一次）；控制台里没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。
