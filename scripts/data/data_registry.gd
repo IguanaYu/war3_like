@@ -23,6 +23,8 @@ var meta_heroes: Dictionary = {}  # key -> 英雄在养成里的定义（价钱�
 var equipment: Dictionary = {}    # key -> equipment.json 里的一件局内装备（原始字典，V3-04）
 var equipment_rules: Dictionary = {}  # equipment.json 里 items 以外的规则（卖价、掉落，V3-04）
 var shops: Dictionary = {}        # key -> shops.json 里的一家商店（原始字典，V3-05）
+var skill_upgrades: Dictionary = {}   # key -> skill_upgrades.json 里的一张卡（原始字典，V3-06）
+var skill_upgrade_rules: Dictionary = {}  # skill_upgrades.json 里 cards 以外的规则（稀有度、概率，V3-06）
 var constants: Dictionary = {}
 ## 干净的底表副本：文件名 -> 解析后的 JSON（深拷贝）。调数值页面（Tuning）拿它当"默认值"，
 ## 运行时的调参不会改到这里。DataRegistry 里真正在用的那些字典和对象才是被改的对象
@@ -50,6 +52,8 @@ func reload_all() -> void:
 	equipment.clear()
 	equipment_rules.clear()
 	shops.clear()
+	skill_upgrades.clear()
+	skill_upgrade_rules.clear()
 	meta_heroes.clear()
 	raw_defaults.clear()
 	load_errors = PackedStringArray()
@@ -109,6 +113,14 @@ func reload_all() -> void:
 	equipment_rules.erase("items")
 	# 放在其它检查之后，这样 hero 和 skill_mods 能对着已经读进来的 heroes、skills 查
 	load_errors.append_array(validate_equipment_table(equipment_doc))
+	# 技能卡表（V3-06）：整份原样存卡（跳过 _ 开头的说明项），cards 以外的规则另存一份深拷贝，
+	# 别和整份文档共用引用。检查要对着已经读进来的 skills 查，卡和卡之间还要互查取值项目，所以放在最后
+	var skill_upgrade_doc := _read_json("skill_upgrades.json")
+	for key in _data_keys(skill_upgrade_doc.get("cards", {})):
+		skill_upgrades[key] = skill_upgrade_doc["cards"][key]
+	skill_upgrade_rules = skill_upgrade_doc.duplicate(true)
+	skill_upgrade_rules.erase("cards")
+	load_errors.append_array(validate_skill_upgrade_table(skill_upgrade_doc))
 
 
 ## 英雄相关三份数据的交叉检查（V3-01）。GDScript 不支持同名重载，"无参"和"带参"两种调用
@@ -439,6 +451,117 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 	return problems
 
 
+## 技能卡表的检查（V3-06）。doc 是 skill_upgrades.json 整份。对 cards 里每一张卡和概率表检查，
+## 不满足就返回一行点名的中文（哪张卡、哪个字段、现在是什么）。检查这些：
+##   1. key、name_cn 非空，name_cn 不超过 10 个字；desc 非空且不超过 40 个字；
+##   2. skill 是已登记的技能；rarity 是 white/blue/gold 之一；
+##   3. mods 的技能 key 存在，项目在下面 stat_names 的名单里（07 只往里加，不改已有的），
+##      以 _mult 结尾的必须是大于 0 的数，flags 必须是数组且每一项是 delegate_cast/summon_haste_aura 之一；
+##   4. 同一个技能下没有两张卡写同一个取值项目（倍率项目可以重复，拿到时相乘；flags 也可以，并起来）；
+##   5. odds 非空、第一行 min_hero_level 是 1、逐行递增、每行三个数加起来是 1（差不超过 0.001）。
+## 查 skill 要用注册表的 skills（reload_all 里已先读进来），取值项目还要对着整份 cards 互查，
+## 所以是实例函数，不做规格里写的 static（V3-01、03、04、05 的检查函数也是这么处理的）
+func validate_skill_upgrade_table(doc: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var rarities := ["white", "blue", "gold"]
+	var flag_names := ["delegate_cast", "summon_haste_aura"]
+	var stat_names := ["damage_mult", "radius_mult", "summon_hp_mult", "summon_damage_mult", "mana_mult",
+		"cooldown_mult", "range_mult", "duration_mult", "count_set", "summon_armor_type", "channel_seconds",
+		"slow", "flags", "delegate_radius", "haste_aura"]
+	var cards = doc.get("cards", {})
+	if not cards is Dictionary:
+		problems.append("skill_upgrades.json 的 cards 必须是字典，现在是 %s" % str(cards))
+		return problems
+	var value_owners := {}     # 技能 key -> {取值项目: 第一张写它的卡的 key}
+	for card_key in _data_keys(cards):
+		var card = cards[card_key]
+		if not card is Dictionary:
+			problems.append("skill_upgrades.json 的卡 %s 必须是字典，现在是 %s" % [card_key, str(card)])
+			continue
+		var name_cn := String(card.get("name_cn", ""))
+		if name_cn.is_empty():
+			problems.append("skill_upgrades.json 的卡 %s 的 name_cn 必须是非空字符串，现在是 %s" % [card_key, str(card.get("name_cn", ""))])
+		elif name_cn.length() > 10:
+			problems.append("skill_upgrades.json 的卡 %s 的 name_cn 最多 10 个字，现在是 %d 个字（%s）" % [card_key, name_cn.length(), name_cn])
+		var desc := String(card.get("desc", ""))
+		if desc.is_empty():
+			problems.append("skill_upgrades.json 的卡 %s 的 desc 必须是非空字符串，现在是 %s" % [card_key, str(card.get("desc", ""))])
+		elif desc.length() > 40:
+			problems.append("skill_upgrades.json 的卡 %s 的 desc 最多 40 个字，现在是 %d 个字（%s…）" % [card_key, desc.length(), desc.substr(0, 10)])
+		var skill_key := String(card.get("skill", ""))
+		if not skills.has(skill_key):
+			problems.append("skill_upgrades.json 的卡 %s 的 skill 写的是 %s，不是已登记的技能" % [card_key, skill_key])
+		var rarity := String(card.get("rarity", ""))
+		if not rarities.has(rarity):
+			problems.append("skill_upgrades.json 的卡 %s 的 rarity 必须是 white/blue/gold 之一，现在是 %s" % [card_key, rarity])
+		var mods = card.get("mods")
+		if mods == null:
+			problems.append("skill_upgrades.json 的卡 %s 没有 mods，拿到它就没有效果" % card_key)
+			continue
+		if not mods is Dictionary:
+			problems.append("skill_upgrades.json 的卡 %s 的 mods 必须是字典，现在是 %s" % [card_key, str(mods)])
+			continue
+		for mod_skill in mods:
+			if not skills.has(String(mod_skill)):
+				problems.append("skill_upgrades.json 的卡 %s 的 mods 里的技能 %s 不存在" % [card_key, String(mod_skill)])
+				continue
+			var stat_mods = mods[mod_skill]
+			if not stat_mods is Dictionary:
+				problems.append("skill_upgrades.json 的卡 %s 的 mods.%s 必须是字典，现在是 %s" % [card_key, String(mod_skill), str(stat_mods)])
+				continue
+			for stat in stat_mods:
+				var stat_name := String(stat)
+				if not stat_names.has(stat_name):
+					problems.append("skill_upgrades.json 的卡 %s 的 mods.%s 有不认识的项 %s" % [card_key, String(mod_skill), stat_name])
+				var value = stat_mods[stat]
+				if stat_name.ends_with("_mult") and (not _is_number(value) or float(value) <= 0.0):
+					problems.append("skill_upgrades.json 的卡 %s 的 mods.%s.%s 必须是大于 0 的数，现在是 %s" % [card_key, String(mod_skill), stat_name, str(value)])
+				if stat_name == "flags":
+					if not value is Array:
+						problems.append("skill_upgrades.json 的卡 %s 的 mods.%s.flags 必须是数组，现在是 %s" % [card_key, String(mod_skill), str(value)])
+					else:
+						for flag in value:
+							if not flag_names.has(String(flag)):
+								problems.append("skill_upgrades.json 的卡 %s 的 mods.%s.flags 里有 %s，只允许 delegate_cast/summon_haste_aura" % [card_key, String(mod_skill), str(flag)])
+				elif not stat_name.ends_with("_mult"):
+					# 取值项目：同一个技能下只许一张卡写它（别的卡再写会互相覆盖）
+					var owners: Dictionary = value_owners.get(String(mod_skill), {})
+					if owners.has(stat_name):
+						problems.append("skill_upgrades.json 的卡 %s 和卡 %s 都给技能 %s 写了取值项目 %s，同一个技能的取值项目只能有一张卡写（倍率项目才可以重复）" % [String(owners[stat_name]), card_key, String(mod_skill), stat_name])
+					else:
+						owners[stat_name] = card_key
+						value_owners[String(mod_skill)] = owners
+	var odds = doc.get("odds", [])
+	if not odds is Array or odds.is_empty():
+		problems.append("skill_upgrades.json 的 odds 必须是非空数组，现在是 %s" % str(odds))
+	else:
+		var previous := -1
+		for i in odds.size():
+			var row = odds[i]
+			if not row is Dictionary:
+				problems.append("skill_upgrades.json 的 odds 第 %d 项必须是字典，现在是 %s" % [i + 1, str(row)])
+				continue
+			var min_level = row.get("min_hero_level")
+			if not _is_number(min_level) or float(min_level) != floorf(float(min_level)):
+				problems.append("skill_upgrades.json 的 odds 第 %d 行的 min_hero_level 必须是整数，现在是 %s" % [i + 1, str(min_level)])
+			else:
+				if i == 0 and int(min_level) != 1:
+					problems.append("skill_upgrades.json 的 odds 第一行的 min_hero_level 必须是 1（1 级就要抽卡），现在是 %s" % str(min_level))
+				if i > 0 and int(min_level) <= previous:
+					problems.append("skill_upgrades.json 的 odds 不是逐行递增的：第 %d 行的 min_hero_level 是 %s，不比上一行的 %d 大" % [i + 1, str(min_level), previous])
+				previous = int(min_level)
+			var total := 0.0
+			for chance_name in ["white", "blue", "gold"]:
+				var chance = row.get(chance_name)
+				if not _is_number(chance):
+					problems.append("skill_upgrades.json 的 odds 第 %d 行的 %s 必须是数，现在是 %s" % [i + 1, chance_name, str(chance)])
+				else:
+					total += float(chance)
+			if absf(total - 1.0) > 0.001:
+				problems.append("skill_upgrades.json 的 odds 第 %d 行的白 / 蓝 / 金三个机会加起来要是 1（差不超过 0.001），现在是 %s" % [i + 1, str(total)])
+	return problems
+
+
 func get_unit(key: String) -> UnitStats:
 	var stats: UnitStats = units.get(key)
 	if stats == null:
@@ -612,6 +735,11 @@ func get_equipment(key: String) -> Dictionary:
 ## 一家商店的定义（shops.json 里的一项，V3-05）。key 不存在返回 {}，不报错
 func get_shop(shop_type: String) -> Dictionary:
 	return shops.get(shop_type, {})
+
+
+## 一张技能卡的定义（skill_upgrades.json 里的一项，V3-06）。key 不存在返回 {}，不报错
+func get_skill_upgrade(key: String) -> Dictionary:
+	return skill_upgrades.get(key, {})
 
 
 ## 一个英雄在养成里的定义（价钱、介绍）。key 不存在返回 {}

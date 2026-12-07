@@ -37,7 +37,7 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 	print("    可调目录展开成 %d 项，分 %d 组" % [entries.size(), groups.size()])
 	ok(entries.size() > 400, "展开出来的数值够多（实际 %d）" % entries.size())
 	eq(groups.map(func(g: Dictionary) -> String: return String(g["key"])),
-		["hero", "skills", "units", "camps", "blueprints", "equipment", "levels", "rules", "wallet", "meta", "damage"], "十一个分组，顺序和目录一致")
+		["hero", "skills", "cards", "units", "camps", "blueprints", "equipment", "levels", "rules", "wallet", "meta", "damage"], "十二个分组，顺序和目录一致")
 	var seen := {}
 	var numbers := 0
 	for entry in entries:
@@ -71,6 +71,9 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 		"meta.items[ring].hp", "meta.items[amulet].stats[0]", "meta.equip_slots", "damage_table.table.spell.hero",
 		"equipment.items[ring].hp", "equipment.items[summon_amulet].skill_mods.water_elemental.summon_hp_mult",
 		"equipment.drop_chance_by_type.mine", "equipment.drop_weights.heavy.school",
+		"skill_upgrades.cards.blizzard_widen.mods.blizzard.radius_mult", "skill_upgrades.odds[4].gold",
+		"skill_upgrades.cards.blizzard_delegate.mods.blizzard.delegate_radius",
+		"skill_upgrades.cards.water_empower.mods.water_elemental.haste_aura.radius",
 	]:
 		ok(_tuning.has_path(path), "目录里有：%s" % path)
 	# 英雄的血量、护甲在单位表里只是摆设（实际由三围算出来），不该拿给人调

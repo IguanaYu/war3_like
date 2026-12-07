@@ -13,6 +13,7 @@ const AllyBlueprints := preload("res://scripts/systems/ally_blueprints.gd")
 const WalletScript := preload("res://scripts/systems/player_wallet.gd")
 const ItemLootScript := preload("res://scripts/systems/item_loot.gd")
 const ShopsScript := preload("res://scripts/systems/shops.gd")
+const SkillUpgradesScript := preload("res://scripts/systems/skill_upgrades.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
@@ -35,6 +36,7 @@ var blueprints: Node = null        # 友军建筑蓝图（V2-03）
 var wallet: Node = null            # 玩家的钱包（V3-02）
 var item_loot: Node = null         # 掉落系统（V3-04）
 var shops: Node = null             # 商店（V3-05）
+var skill_upgrades: Node = null    # 技能卡（V3-06）：每花一点技能点抽一次三选一
 var shop_discount: float = 1.0     # 商店价钱的倍率（本局恒 1.0；15 的天赋"商店便宜一成"会改成 0.9）
 var load_error: String = ""        # 关卡数据加载失败原因（V2-05）
 var _bases: Dictionary = {}
@@ -107,6 +109,11 @@ func _ready() -> void:
 	shops.name = "Shops"
 	add_child(shops)
 	shops.configure(self)
+	# 技能卡（V3-06）：英雄每花一点技能点，为那个技能抽一次三选一
+	skill_upgrades = SkillUpgradesScript.new()
+	skill_upgrades.name = "SkillUpgrades"
+	add_child(skill_upgrades)
+	skill_upgrades.configure(self, round_seed)
 	hud.setup(self)
 	# 注入世界输入门控和友军信号同步入口（V2-04）
 	hero_command.setup_context(
@@ -298,6 +305,8 @@ func _end(result: String) -> void:
 		item_loot.finish_match()
 	if shops != null and is_instance_valid(shops):
 		shops.finish_match()
+	if skill_upgrades != null and is_instance_valid(skill_upgrades):
+		skill_upgrades.finish_match()
 	hud.set_build_picker_open(false)
 	EventBus.level_ended.emit(result)
 
@@ -306,6 +315,11 @@ func _end(result: String) -> void:
 ## 15 的天赋"商店便宜一成"改成员就行，测试也能临时改
 func shop_price_mult() -> float:
 	return shop_discount
+
+
+## 天赋买没买（V3-06 的卡池用它过滤带 talent 字段的卡）。这一步恒为 false，15 接上天赋树以后改
+func has_talent(_key: String) -> bool:
+	return false
 
 
 ## 结算画面要的数字
@@ -363,6 +377,9 @@ func _on_tuning_changed(_path: String) -> void:
 			b.refresh_from_data()
 	if blueprints != null and is_instance_valid(blueprints):
 		blueprints.refresh_from_data()
+	# 技能卡的倍率是拿到时抄进英雄倍率表的，重新登记一遍才是"立刻生效"
+	if skill_upgrades != null and is_instance_valid(skill_upgrades):
+		skill_upgrades.refresh_from_data()
 	var sides = level.get("sides", {})
 	for side_name in ["ally", "enemy"]:
 		var side_cfg: Dictionary = sides.get(side_name, {}) if sides is Dictionary else {}

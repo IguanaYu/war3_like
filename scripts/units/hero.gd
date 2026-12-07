@@ -9,6 +9,7 @@ extends "res://scripts/units/unit.gd"
 
 signal xp_gained(amount: float, total: float)
 signal skill_cast(index: int)
+signal skill_learned(index: int)
 signal respawned(hero: Node)
 
 const SkillRuntimeScript := preload("res://scripts/skills/skill_runtime.gd")
@@ -63,7 +64,9 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 	intelligence = hero_stats.intelligence
 	skills = []
 	for key in hero_stats.skills:
-		skills.append(SkillRuntimeScript.new(DataRegistry.get_skill(key)))
+		var s: SkillRuntimeScript = SkillRuntimeScript.new(DataRegistry.get_skill(key))
+		s.bind(self)   # 耗蓝、冷却按英雄身上的技能倍率表算（06 的技能卡会登记进去）
+		skills.append(s)
 	skill_points = int(rules.get("start_skill_points", 1))
 	_refresh_bases()
 	hp = max_hp()
@@ -320,6 +323,32 @@ func skill_radius(data: SkillData) -> float:
 	return data.radius_px * skill_mod(data.key, "radius_mult")
 
 
+## 不是倍率的项目（数量、护甲类型、引导时长、slow 这些参数）：先看来源 "cards"，
+## 卡优先于别的来源；都没有登记过返回 null
+func skill_value(skill_key: String, stat: String) -> Variant:
+	var value = (_skill_mods.get("cards", {}) as Dictionary).get(skill_key, {}).get(stat)
+	if value != null:
+		return value
+	for source in _skill_mods:
+		if source == "cards":
+			continue
+		value = (_skill_mods[source] as Dictionary).get(skill_key, {}).get(stat)
+		if value != null:
+			return value
+	return null
+
+
+## 某个技能的开关：所有来源登记的 "flags" 并起来（去重，顺序按登记的先后）
+func skill_flags(skill_key: String) -> Array:
+	var result: Array = []
+	for source in _skill_mods:
+		var flags: Array = (_skill_mods[source] as Dictionary).get(skill_key, {}).get("flags", [])
+		for flag in flags:
+			if not result.has(flag):
+				result.append(flag)
+	return result
+
+
 # ---------------------------------------------------------------------------
 # 学技能
 # ---------------------------------------------------------------------------
@@ -377,6 +406,7 @@ func learn_skill(index: int) -> bool:
 		return false
 	skill_points -= 1
 	skills[index].level_up()
+	skill_learned.emit(index)   # 每花一点技能点，技能卡（main.skill_upgrades）就抽一次三选一
 	return true
 
 

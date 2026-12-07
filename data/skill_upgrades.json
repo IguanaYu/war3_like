@@ -1,0 +1,52 @@
+{
+ "_note": "技能卡（V3-06）。每花一点技能点，为那个技能抽一次三选一。rarity：white 白 / blue 蓝 / gold 金。odds 按英雄等级查三张卡各是什么稀有度的机会。mods 是拿到这张卡以后登记的倍率：{技能 key: {项目: 值}}。项目里以 _mult 结尾的是倍率（几个来源相乘），其余是取值（卡优先于装备）。flags 是改打法的开关",
+ "rarities": {
+  "white": {"key": "white", "name_cn": "白卡", "color": "#dedbd2"},
+  "blue": {"key": "blue", "name_cn": "蓝卡", "color": "#5a9cff"},
+  "gold": {"key": "gold", "name_cn": "金卡", "color": "#fbd24a"}
+ },
+ "odds": [
+  {"min_hero_level": 1, "white": 0.8, "blue": 0.2, "gold": 0.0},
+  {"min_hero_level": 3, "white": 0.5, "blue": 0.4, "gold": 0.1},
+  {"min_hero_level": 6, "white": 0.3, "blue": 0.5, "gold": 0.2},
+  {"min_hero_level": 10, "white": 0.2, "blue": 0.5, "gold": 0.3},
+  {"min_hero_level": 14, "white": 0.1, "blue": 0.5, "gold": 0.4}
+ ],
+ "cards": {
+  "blizzard_widen": {"key": "blizzard_widen", "name_cn": "扩大范围", "skill": "blizzard", "rarity": "white",
+   "desc": "暴风雪的范围 +18%（110 变 130）。", "mods": {"blizzard": {"radius_mult": 1.18}}},
+  "blizzard_deepen": {"key": "blizzard_deepen", "name_cn": "加深冰雨", "skill": "blizzard", "rarity": "white",
+   "desc": "暴风雪每一波的伤害 +20%。", "mods": {"blizzard": {"damage_mult": 1.2}}},
+  "blizzard_save": {"key": "blizzard_save", "name_cn": "节省", "skill": "blizzard", "rarity": "white",
+   "desc": "暴风雪的耗蓝 -20%。", "mods": {"blizzard": {"mana_mult": 0.8}}},
+  "blizzard_frost": {"key": "blizzard_frost", "name_cn": "冰霜减速", "skill": "blizzard", "rarity": "blue",
+   "desc": "被冰雨打中的敌人减速 30%，持续 2 秒。", "mods": {"blizzard": {"slow": {"mult": 0.7, "seconds": 2.0}}}},
+  "blizzard_fastcast": {"key": "blizzard_fastcast", "name_cn": "快速引导", "skill": "blizzard", "rarity": "blue",
+   "desc": "暴风雪的引导时间从 1 秒缩短到 0.6 秒。", "mods": {"blizzard": {"channel_seconds": 0.6}}},
+  "blizzard_farcast": {"key": "blizzard_farcast", "name_cn": "远掷", "skill": "blizzard", "rarity": "blue",
+   "desc": "暴风雪的施法距离 +200。", "mods": {"blizzard": {"range_mult": 1.286}}},
+  "blizzard_delegate": {"key": "blizzard_delegate", "name_cn": "水元素代放", "skill": "blizzard", "rarity": "gold",
+   "desc": "水元素在你身边放暴风雪，不用站着引导。没有水元素时放不出来，落点要在水元素附近。",
+   "mods": {"blizzard": {"flags": ["delegate_cast"], "delegate_radius": 300}}},
+  "blizzard_rapid": {"key": "blizzard_rapid", "name_cn": "暴雪连发", "skill": "blizzard", "rarity": "gold",
+   "desc": "暴风雪的冷却减半，耗蓝翻倍。", "mods": {"blizzard": {"cooldown_mult": 0.5, "mana_mult": 2.0}}},
+  "blizzard_focus": {"key": "blizzard_focus", "name_cn": "聚霜", "skill": "blizzard", "rarity": "gold",
+   "desc": "暴风雪的伤害翻倍，范围缩小三成。专打精英和首领。", "mods": {"blizzard": {"damage_mult": 2.0, "radius_mult": 0.7}}},
+  "water_source": {"key": "water_source", "name_cn": "源泉", "skill": "water_elemental", "rarity": "white",
+   "desc": "水元素的血量和攻击 +20%。", "mods": {"water_elemental": {"summon_hp_mult": 1.2, "summon_damage_mult": 1.2}}},
+  "water_long": {"key": "water_long", "name_cn": "悠长", "skill": "water_elemental", "rarity": "white",
+   "desc": "水元素存在的时间从 60 秒变成 80 秒。", "mods": {"water_elemental": {"duration_mult": 1.334}}},
+  "water_save": {"key": "water_save", "name_cn": "节省", "skill": "water_elemental", "rarity": "white",
+   "desc": "召唤水元素的耗蓝 -20%。", "mods": {"water_elemental": {"mana_mult": 0.8}}},
+  "water_swift": {"key": "water_swift", "name_cn": "急流", "skill": "water_elemental", "rarity": "blue",
+   "desc": "召唤水元素的冷却从 30 秒变成 20 秒。", "mods": {"water_elemental": {"cooldown_mult": 0.667}}},
+  "water_hard": {"key": "water_hard", "name_cn": "坚冰", "skill": "water_elemental", "rarity": "blue",
+   "desc": "水元素改成重甲。", "mods": {"water_elemental": {"summon_armor_type": "heavy"}}},
+  "water_tide": {"key": "water_tide", "name_cn": "战潮", "skill": "water_elemental", "rarity": "gold",
+   "desc": "冷却从 30 秒变成 8 秒，但每次只召唤 1 个水元素。可以连续召唤。",
+   "mods": {"water_elemental": {"cooldown_mult": 0.267, "count_set": 1}}},
+  "water_empower": {"key": "water_empower", "name_cn": "授能", "skill": "water_elemental", "rarity": "gold",
+   "desc": "水元素给身边 250 以内的队友加 15% 移动速度。",
+   "mods": {"water_elemental": {"flags": ["summon_haste_aura"], "haste_aura": {"radius": 250, "move_speed_mult": 1.15}}}}
+ }
+}

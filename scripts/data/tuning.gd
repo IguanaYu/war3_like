@@ -606,6 +606,13 @@ func live_slots(segs: PackedStringArray) -> Array:
 				_add_slot(result, DataRegistry.equipment.get(_plain(rest[1])), rest.slice(2))
 			else:
 				_add_slot(result, DataRegistry.equipment_rules, rest)
+		"skill_upgrades":
+			# 技能卡表（V3-06）：cards 是字典、key 是卡的 key（skill_upgrades.cards.<卡 key>.mods.…）；
+			# odds 是列表（skill_upgrades.odds[4].gold），和 equipment 的写法一样
+			if first == "cards":
+				_add_slot(result, DataRegistry.skill_upgrades.get(_plain(rest[1])), rest.slice(2))
+			else:
+				_add_slot(result, DataRegistry.skill_upgrade_rules, rest)
 		"shops":
 			# 商店表（V3-05）：文件顶层就是各家商店（key 是商店类型），和 heroes 的 heroes.、
 			# equipment 的 items. 不一样，没有中间那层容器。这一步还没有数字，分支先占好位置
