@@ -20,7 +20,8 @@ var _peak_active := 0
 var _closed := false
 
 
-func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Node, cfg: Dictionary) -> void:
+func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Node, cfg: Dictionary,
+		round_seed: int = 20261128) -> void:
 	_player = player
 	_structures = structures_by_id.duplicate()
 	_ally_hall = ally_hall
@@ -39,6 +40,15 @@ func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Nod
 		_routes[route["id"]] = route.duplicate(true)
 	for data: Dictionary in cfg["waves"]:
 		var wave := data.duplicate(true)
+		# 每一波抽哪套兵种方案由本局种子定住（总览 3.1 的子种子）：同一局重放抽到的都一样
+		if wave.has("variants"):
+			var draw := RandomNumberGenerator.new()
+			draw.seed = round_seed ^ ("waves:" + String(wave["id"])).hash()
+			var variants: Array = wave["variants"]
+			wave["units"] = variants[draw.randi_range(0, variants.size() - 1)]["units"].duplicate(true)
+		wave["big"] = bool(data.get("big", false))
+		wave["fallback_route_id"] = String(data.get("fallback_route_id", ""))
+		wave["rerouted"] = false
 		wave["state"] = "scheduled"
 		wave["warn_at"] = float(data["launch_at"]) - float(_rules["warn_seconds"])
 		wave["departed_at"] = -1.0
@@ -423,12 +433,19 @@ func snapshot() -> Dictionary:
 		waves[wave["id"]] = {"state": wave["state"], "warn_at": wave["warn_at"], "launch_at": wave["launch_at"],
 			"departed_at": wave["departed_at"], "departed_count": wave["departed_count"], "retry_reason": wave["retry_reason"],
 			"last_phase_at": wave["last_phase_at"], "source_id": _routes[wave["route_id"]]["source_id"],
-			"planned_count": _planned_count(wave)}
+			"planned_count": _planned_count(wave), "big": wave["big"], "rerouted": wave["rerouted"],
+			"units": _units_brief(wave)}
 		launched += 1 if float(wave["departed_at"]) >= 0.0 else 0
 		canceled += 1 if wave["state"] == "canceled" else 0
 		if not _closed and forecast.is_empty() and (wave["state"] in ["warned", "waiting"] \
 				or (wave["state"] == "active" and GameClock.now - float(wave["departed_at"]) < 6.0)):
 			forecast = _forecast(wave)
+	# 平时也有预告（V3-10）：没有警报、延后或刚出发的，就预告最早的一波还没出发的
+	if not _closed and forecast.is_empty():
+		for wave in _waves:
+			if wave["state"] == "scheduled":
+				forecast = _forecast(wave)
+				break
 	var refills := {}
 	for id: String in _garrisons:
 		refills[id] = _garrisons[id]["refilled"]
@@ -438,7 +455,8 @@ func snapshot() -> Dictionary:
 			alive.append(id)
 	return {"scheduled_count": _waves.size(), "launched_count": launched, "canceled_count": canceled,
 		"max_active_count": _peak_active, "guard_refills": refills, "waves": waves,
-		"forecast": forecast, "alive_source_ids": alive, "lost_sources": _lost_sources.duplicate()}
+		"forecast": forecast, "alive_source_ids": alive, "lost_sources": _lost_sources.duplicate(),
+		"clear_reward": _rules.get("clear_reward", {}).duplicate()}
 
 
 func _planned_count(wave: Dictionary) -> int:
@@ -446,6 +464,14 @@ func _planned_count(wave: Dictionary) -> int:
 	for group: Dictionary in wave["units"]:
 		count += int(group["count"])
 	return count
+
+
+## 预告和快照里的兵种清单：[{key, name, count}]，抽中的那一套
+func _units_brief(wave: Dictionary) -> Array:
+	var units: Array = []
+	for item: Dictionary in wave["units"]:
+		units.append({"key": item["key"], "name": DataRegistry.get_unit(item["key"]).name_cn, "count": item["count"]})
+	return units
 
 
 func _forecast(wave: Dictionary) -> Dictionary:
@@ -464,12 +490,10 @@ func _forecast(wave: Dictionary) -> Dictionary:
 			points.append(destination)
 		else:
 			points.append_array(path)
-	var units: Array = []
-	for item: Dictionary in wave["units"]:
-		units.append({"key": item["key"], "name": DataRegistry.get_unit(item["key"]).name_cn, "count": item["count"]})
 	return {"wave_id": wave["id"], "source_id": route["source_id"], "source_name": source.stats.name_cn,
 		"source_pos": source.center(), "target_pos": _ally_hall.center(), "route_points": points,
-		"state": wave["state"], "seconds_left": maxf(0.0, float(wave["launch_at"]) - GameClock.now), "units": units}
+		"state": wave["state"], "launch_at": float(wave["launch_at"]),
+		"seconds_left": maxf(0.0, float(wave["launch_at"]) - GameClock.now), "units": _units_brief(wave)}
 
 
 func get_source_details(target: Node) -> Dictionary:

@@ -404,28 +404,57 @@
      ]
     },
     {
-     "name_cn": "教学关的敌军波次",
-     "each": {"path": "levels.levels.tutorial.enemy_layout.waves", "name_field": "id", "label": "第 %d 波"},
+     "name_cn": "敌军波次：什么时候来",
+     "each": [
+      {"path": "levels.levels"},
+      {"path": "enemy_layout.waves", "name_field": "id",
+       "names": {"w_0300": "3:00 那波", "w_0530": "5:30 那波", "w_1000": "10:00 大波", "w_1300": "13:00 那波", "w_1600": "16:00 大波"}}
+     ],
      "effect": "restart",
      "items": [
-      {"path": "launch_at", "name_cn": "出击时间（开局后第几秒）", "unit": "秒", "min": 0},
+      {"path": "launch_at", "name_cn": "出发时间（开局后第几秒）", "unit": "秒", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "每一波的兵种方案",
+     "each": [
+      {"path": "levels.levels"},
+      {"path": "enemy_layout.waves", "name_field": "id",
+       "names": {"w_0300": "3:00 那波", "w_0530": "5:30 那波", "w_1000": "10:00 大波", "w_1300": "13:00 那波", "w_1600": "16:00 大波"}},
+      {"path": "variants", "label": "方案 %d"}
+     ],
+     "effect": "restart",
+     "items": [
       {"path": "units[].count", "name_cn": "数量", "int": true, "min": 0, "index_name": "wc3_units_buildings.units"}
      ]
     },
     {
-     "name_cn": "教学关的波次规则",
+     "name_cn": "守住大波的奖励",
+     "each": {"path": "levels.levels"},
      "effect": "restart",
      "items": [
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.warn_seconds", "name_cn": "提前几秒预警", "unit": "秒", "min": 0},
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.launch_grace_seconds", "name_cn": "出击宽限（人没到齐最多等多久）", "unit": "秒", "min": 0},
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.active_limit", "name_cn": "同时在场的波数上限", "int": true, "min": 1},
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.attack_limit_seconds", "name_cn": "出击多久后撤退", "unit": "秒", "min": 0},
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.return_limit_seconds", "name_cn": "撤退多久没回去就解散", "unit": "秒", "min": 0}
+      {"path": "enemy_layout.wave_rules.clear_reward.floor_level", "name_cn": "保底到第几级", "int": true, "min": 1, "max": 20},
+      {"path": "enemy_layout.wave_rules.clear_reward.flat_xp", "name_cn": "已经过了保底等级时给多少经验", "int": true, "min": 0}
      ]
     },
     {
-     "name_cn": "教学关的驻军",
-     "each": {"path": "levels.levels.tutorial.enemy_layout.garrisons", "name_field": "structure_id", "names": {"orc_main": "主堡驻军", "mid_post": "前哨驻军"}},
+     "name_cn": "每一关的波次规则",
+     "each": {"path": "levels.levels"},
+     "effect": "restart",
+     "items": [
+      {"path": "enemy_layout.wave_rules.warn_seconds", "name_cn": "提前几秒预警", "unit": "秒", "min": 0},
+      {"path": "enemy_layout.wave_rules.launch_grace_seconds", "name_cn": "出击宽限（人没到齐最多等多久）", "unit": "秒", "min": 0},
+      {"path": "enemy_layout.wave_rules.active_limit", "name_cn": "同时在场的波数上限", "int": true, "min": 1},
+      {"path": "enemy_layout.wave_rules.attack_limit_seconds", "name_cn": "出击多久后撤退", "unit": "秒", "min": 0},
+      {"path": "enemy_layout.wave_rules.return_limit_seconds", "name_cn": "撤退多久没回去就解散", "unit": "秒", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "每一关的驻军",
+     "each": [
+      {"path": "levels.levels"},
+      {"path": "enemy_layout.garrisons", "name_field": "structure_id", "names": {"orc_main": "主堡驻军", "mid_post": "前哨驻军"}}
+     ],
      "effect": "restart",
      "items": [
       {"path": "refill_seconds", "name_cn": "补位间隔", "unit": "秒", "min": 0},

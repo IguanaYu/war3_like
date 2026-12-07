@@ -61,8 +61,8 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 		"ally_blueprints.building_common.hp", "ally_blueprints.blueprints.kobold_barracks.effect.interval_seconds",
 		"levels.levels.boss.sides.enemy.start_gold", "levels.levels.boss.sides.enemy.ai.target_workers",
 		"levels.levels.standard.sides.enemy.army.first_attack_after", "levels.levels.tutorial.reward.merit_win",
-		"levels.levels.tutorial.enemy_layout.waves[id=mid_09].launch_at",
-		"levels.levels.tutorial.enemy_layout.waves[id=mid_09].units[or_shaman].count",
+		"levels.levels.tutorial.enemy_layout.waves[id=w_1600].launch_at",
+		"levels.levels.tutorial.enemy_layout.waves[id=w_1600].variants[0].units[or_shaman].count",
 		"levels.levels.tutorial.enemy_layout.garrisons[structure_id=mid_post].refill_seconds",
 		"constants.economy.gold_per_trip", "constants.upgrades.attack.levels[1].damage_bonus",
 		"constants.unit.acquire_range_px", "constants.ai.target_workers", "constants.ai.army.retreat_ratio",
@@ -91,8 +91,8 @@ func test_effect_is_inherited_from_section() -> void:
 	for entry in _tuning.entries():
 		effects[entry["path"]] = String(entry["effect"])
 	for path in [
-		"levels.levels.tutorial.enemy_layout.waves[id=mid_09].launch_at",
-		"levels.levels.tutorial.enemy_layout.waves[id=mid_09].units[or_shaman].count",
+		"levels.levels.tutorial.enemy_layout.waves[id=w_1600].launch_at",
+		"levels.levels.tutorial.enemy_layout.waves[id=w_1600].variants[0].units[or_shaman].count",
 		"levels.levels.tutorial.enemy_layout.wave_rules.warn_seconds",
 		"levels.levels.tutorial.enemy_layout.garrisons[structure_id=mid_post].refill_seconds",
 	]:
@@ -154,7 +154,7 @@ func test_set_writes_live_data_of_each_kind() -> void:
 		["camps.camps.camp_normal_heavy.xp", 450.0, func() -> float: return float(DataRegistry.camps["camp_normal_heavy"]["xp"])],
 		["ally_blueprints.blueprints.armory.effect.attack_flat", 9.0, func() -> float: return float(DataRegistry.blueprints["armory"]["effect"]["attack_flat"])],
 		["levels.levels.boss.sides.enemy.start_gold", 1234.0, func() -> float: return float(DataRegistry.levels["boss"]["sides"]["enemy"]["start_gold"])],
-		["levels.levels.tutorial.enemy_layout.waves[id=mid_05].launch_at", 333.0, func() -> float: return float(DataRegistry.levels["tutorial"]["enemy_layout"]["waves"][1]["launch_at"])],
+		["levels.levels.tutorial.enemy_layout.waves[id=w_0530].launch_at", 333.0, func() -> float: return float(DataRegistry.levels["tutorial"]["enemy_layout"]["waves"][1]["launch_at"])],
 		["meta.talents[might].costs[0]", 55.0, func() -> float: return float(DataRegistry.talents["might"]["costs"][0])],
 		["meta.items[ring].hp", 250.0, func() -> float: return float(DataRegistry.items["ring"]["hp"])],
 		["meta.heroes[hu_mountain_king].cost", 400.0, func() -> float: return float(DataRegistry.meta_heroes["hu_mountain_king"]["cost"])],

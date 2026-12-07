@@ -22,7 +22,7 @@ static func level_keys() -> Array:
 ## 摆出一关。返回 {"ally": {...}, "enemy": {...}, "camps": [...], "level": 关卡定义,
 ## "hero_spawn": 英雄出生点, "ally_blueprint_slots": 预留地, "round_seed": 本局种子}，
 ## 每个势力是 {"player": 势力, "hall": 主基地, "ai": 势力 AI, "army": 军队大脑}。
-## round_seed 是本局随机种子（总览 3.1）：这一步只是原样带回，10 才真正用它挑波次的兵种组合
+## round_seed 是本局随机种子（总览 3.1）：挑每波抽哪套兵种组合（10）用，返回值里原样带回
 static func build_level(level_key: String, round_seed: int = 20261128) -> Dictionary:
 	var level: Dictionary = DataRegistry.get_level(level_key)
 	var map: Dictionary = DataRegistry.get_map(String(level.get("map", "")))
@@ -59,7 +59,7 @@ static func build_level(level_key: String, round_seed: int = 20261128) -> Dictio
 			if not reason.is_empty():
 				World.reset()
 				return {"error": "关卡 %s，敌军布局：%s" % [level_key, reason]}
-			sides[side] = place_scripted_enemy(cfg, sides["ally"]["hall"])
+			sides[side] = place_scripted_enemy(cfg, sides["ally"]["hall"], round_seed)
 			continue
 		var hall_cells := _rect(map["ally_hall"])
 		var mine_cells := _rect(map["ally_mine"])
@@ -96,14 +96,14 @@ static func build_level(level_key: String, round_seed: int = 20261128) -> Dictio
 		"round_seed": round_seed}
 
 
-static func place_scripted_enemy(cfg: Dictionary, ally_hall: Node) -> Dictionary:
+static func place_scripted_enemy(cfg: Dictionary, ally_hall: Node, round_seed: int = 20261128) -> Dictionary:
 	var player := World.add_player(World.TEAM_ENEMY, "orc")
 	var structures := {}
 	for data: Dictionary in cfg["structures"]:
 		structures[data["id"]] = World.spawn_building(data["key"], player, _rect(data["rect"]), 1.0)
 	var controller := EnemyWaveController.new()
 	controller.name = "EnemyWaveController"
-	controller.configure(player, structures, ally_hall, cfg)
+	controller.configure(player, structures, ally_hall, cfg, round_seed)
 	World.add_level_node(controller)
 	return {"player": player, "hall": structures[cfg["main_id"]], "ai": null, "army": null,
 		"wave_controller": controller, "structures": structures}
@@ -190,12 +190,14 @@ static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capa
 			guard_cells[cell] = true
 			guard_food += unit.food
 	var routes := {}
+	var route_sources := {}
 	for route in cfg["routes"]:
 		if not route is Dictionary:
 			return "非法进攻路线记录"
 		var id := String(route.get("id", ""))
 		var source := String(route.get("source_id", ""))
-		if id.is_empty() or routes.has(id) or not footprints.has(source) or source == cfg["main_id"] or route.get("target") != "ally_main":
+		# 路线的来源可以是主堡（V3-10：前哨被拆以后，波次改从主堡出发）
+		if id.is_empty() or routes.has(id) or not footprints.has(source) or route.get("target") != "ally_main":
 			return "路线 %s 的 ID 或攻防来源非法" % id
 		var entry = route.get("entry")
 		var points = route.get("waypoints")
@@ -219,6 +221,7 @@ static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capa
 			if not EnemyWaveController.strict_path(_vec2(points[i - 1]), _vec2(points[i])):
 				return "路线 %s 的第 %d 段无法通过" % [id, i]
 		routes[id] = entry.size()
+		route_sources[id] = source
 	var ids := {}
 	var latest := -1.0
 	var max_wave_food := 0
@@ -227,27 +230,56 @@ static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capa
 			return "非法波次记录"
 		var id := String(wave.get("id", ""))
 		var route_id := String(wave.get("route_id", ""))
-		if id.is_empty() or ids.has(id) or not routes.has(route_id) or not _positive_number(wave.get("launch_at")) \
-				or not wave.get("units") is Array or wave["units"].is_empty():
-			return "波次 %s 的 ID、路线、时间或成员非法" % id
+		if id.is_empty() or ids.has(id) or not routes.has(route_id) or not _positive_number(wave.get("launch_at")):
+			return "波次 %s 的 ID、路线或时间非法" % id
 		var when: float = float(wave["launch_at"])
 		if when <= latest or when < float(cfg["wave_rules"]["warn_seconds"]):
 			return "波次 %s 的时间顺序与预警非法" % id
-		var count := 0
+		# 编成：要么直接给 units，要么给 variants（每一套都有自己的 units），两者必有其一
+		var rosters: Array = []
+		if wave.get("units") is Array and not (wave["units"] as Array).is_empty():
+			rosters.append(wave["units"])
+		elif wave.get("variants") is Array and not (wave["variants"] as Array).is_empty():
+			for variant in wave["variants"]:
+				if not variant is Dictionary or not variant.get("units") is Array or (variant["units"] as Array).is_empty():
+					return "波次 %s 的方案缺编成" % id
+				rosters.append(variant["units"])
+		else:
+			return "波次 %s 的 ID、路线、时间或成员非法" % id
+		# 备用路线：必须存在，而且不能和本波路线从同一栋建筑出发
+		var possible: Array[String] = [route_id]
+		var fallback := String(wave.get("fallback_route_id", ""))
+		if not fallback.is_empty():
+			if not routes.has(fallback) or route_sources[fallback] == route_sources[route_id]:
+				return "波次 %s 的备用路线非法" % id
+			possible.append(fallback)
+		# 标了大波的：守住之后的奖励要有、而且合法
+		if bool(wave.get("big", false)):
+			var reward = cfg["wave_rules"].get("clear_reward")
+			if not reward is Dictionary or not _nonnegative_integer(reward.get("floor_level", 0)) \
+					or int(reward.get("floor_level", 0)) < 1 or not _nonnegative_integer(reward.get("flat_xp", -1)):
+				return "大波 %s 缺合法的 clear_reward" % id
+		# 每一套编成分别查：成员合法，人数不超过它可能走的每条路线的入口数
 		var wave_food := 0
-		for members in wave["units"]:
-			if not members is Dictionary:
-				return "波次 %s 的成员非法" % id
-			var stats := _enemy_unit(members.get("key"))
-			var amount = members.get("count", 0)
-			if stats == null or not _nonnegative_integer(amount) or int(amount) <= 0:
-				return "波次 %s 的成员非法" % id
-			count += int(amount)
-			wave_food += stats.food * int(amount)
-		if count > int(routes[route_id]):
-			return "波次 %s 超过同路入口容量" % id
+		for roster in rosters:
+			var count := 0
+			var food := 0
+			for members in roster:
+				if not members is Dictionary:
+					return "波次 %s 的成员非法" % id
+				var stats := _enemy_unit(members.get("key"))
+				var amount = members.get("count", 0)
+				if stats == null or not _nonnegative_integer(amount) or int(amount) <= 0:
+					return "波次 %s 的成员非法" % id
+				count += int(amount)
+				food += stats.food * int(amount)
+			for name in possible:
+				if count > int(routes[name]):
+					return "波次 %s 超过同路入口容量" % id
+			wave_food = maxi(wave_food, food)
 		latest = when
 		ids[id] = true
+		# 人口按所有波、所有方案里最大的一套算
 		max_wave_food = maxi(max_wave_food, wave_food)
 	if guard_food + max_wave_food > capacity:
 		return "驻军与最大波次超过开局人口"
