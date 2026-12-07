@@ -16,7 +16,7 @@ var _timer: float = 0.0
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# 右下锚：x944–1272、y396–644（宽 328 高 248）
+	# 右下锚：x944–1272、y400–644（宽 328 高 244，坐标见 UITheme.RAIL 的 inspect_top）
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	anchor_left = 1.0
 	anchor_right = 1.0
@@ -24,7 +24,7 @@ func _init() -> void:
 	anchor_bottom = 1.0
 	offset_left = -336.0
 	offset_right = -8.0
-	offset_top = -324.0
+	offset_top = -320.0
 	offset_bottom = -76.0
 	grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	grow_vertical = Control.GROW_DIRECTION_BEGIN

@@ -1,7 +1,7 @@
 extends CanvasLayer
 ## 关卡里的 HUD（PR7）。只读状态、不直接发游戏指令：
 ##   左上   关名、目标、提示（队友回应、学会技能、清掉营地……停 5 秒）
-##   右上   友军的金木人口、队友的军队状态、营地进度、用时
+##   右上   友军的金木人口、队友的军队状态、营地进度、用时；商店行、待选行（V3-05）
 ##   底中   英雄面板：头像、名字等级、血 / 法力 / 经验条、Q W E R 四个技能按钮
 ##   左下   小地图
 ##   右下   按键提示
@@ -59,6 +59,8 @@ var inspect_panel: InspectPanel
 var command_hint_label: Label
 var blueprint_open_button: Button
 var blueprint_picker: AllyBlueprintPicker
+var shop_buttons: Dictionary = {}        # 商店类型 -> 按钮（V3-05）
+var _level_camp_types: Dictionary = {}   # 关卡里有的据点类型：setup 算一次，商店行按它决定显示哪几个按钮
 
 var _alert_until: float = -1.0
 var _last_gold: int = -1
@@ -84,6 +86,11 @@ func _ready() -> void:
 ## 关卡场景生成英雄之后调用一次
 func setup(game: Node) -> void:
 	main = game
+	# 关卡里有哪些据点类型，只在开局算一次（商店行按它决定哪几个按钮显示）
+	_level_camp_types.clear()
+	for camp in World.camps:
+		if is_instance_valid(camp):
+			_level_camp_types[String(camp.camp_type)] = true
 	var hero = game.hero
 	for i in skill_buttons.size():
 		skill_buttons[i].bind(hero, game.hero_command)
@@ -145,6 +152,7 @@ func refresh() -> void:
 	_refresh_hero(hero)
 	_refresh_wallet()
 	_refresh_items(hero)
+	_refresh_shop_row()
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
 		alert_label.text = ""
@@ -234,6 +242,28 @@ func _refresh_items(hero) -> void:
 ## 关闭已打开的战报详情面板，供 04 的 Esc 优先级使用。有打开项时返回 true
 func close_battle_feedback_panel() -> bool:
 	return battle_feedback.close_detail()
+
+
+## 商店行（V3-05）：关卡里没有这种据点的按钮隐藏；开着的能点，没开的灰。
+## 雇佣兵和实验室 13 才进 shops.json，在那之前 is_open 一直是假，按钮一直灰
+func _refresh_shop_row() -> void:
+	for shop_type in shop_buttons:
+		var button: Button = shop_buttons[shop_type]
+		button.visible = _level_camp_types.has(shop_type)
+		if not button.visible or main.shops == null or not is_instance_valid(main.shops):
+			continue
+		var locked: bool = not main.shops.is_open(shop_type)
+		button.disabled = locked
+		if locked and shop_type == "hero_shop":
+			button.tooltip_text = "清掉野外的英雄商店后开放"
+		else:
+			button.tooltip_text = ""
+
+
+## 打开右上抽屉（V3-05 的下一个界面块接线：商店、06 的技能三选一、08 的队友三选一都走这里）。
+## 抽屉（RailPanel）还没挂上来，先占位
+func open_rail(kind: String) -> void:
+	pass
 
 
 ## 命令提示文本变化时立即刷新（V2-04）
@@ -367,7 +397,8 @@ func _build() -> void:
 	top_left.add_child(objective_label)
 	alert_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_ALERT)
 	alert_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	alert_label.custom_minimum_size = Vector2(640.0, 76.0)
+	# 预留 3 行（20 一行）就够；再高的话左上整块会压到 y 148 起的预警框（界面检查报过 3 像素重叠）
+	alert_label.custom_minimum_size = Vector2(640.0, 72.0)
 	alert_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	top_left.add_child(alert_label)
 	_wave_warning = VBoxContainer.new()
@@ -511,17 +542,40 @@ func _build() -> void:
 	battle_feedback.name = "BattleFeedback"
 	root.add_child(battle_feedback)
 
-	# 蓝图入口（V2-03）：右上 y=156–188，无资格时隐藏
+	# 商店行（V3-05）：右上 x=920–1272、y=160–192。关卡里没有对应据点的按钮隐藏，
+	# 清掉守卫以前是灰的；按下去开右上抽屉（V3-05 的界面块接线，这里先占位）
+	var shop_row := HBoxContainer.new()
+	shop_row.name = "ShopRow"
+	shop_row.add_theme_constant_override("separation", 4)
+	_pin_rail(shop_row, UITheme.RAIL.shop_top, UITheme.RAIL.row_height)
+	shop_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shop_row)
+	for entry in [["hero_shop", "英雄商店"], ["mercenary", "雇佣兵"], ["lab", "实验室"]]:
+		var shop_button := UITheme.button(String(entry[1]), UITheme.FONT_BODY)
+		shop_button.name = "ShopButton_%s" % entry[0]
+		shop_button.custom_minimum_size = Vector2(0.0, UITheme.RAIL.row_height)
+		shop_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for style_name in ["normal", "hover", "pressed", "disabled"]:
+			var box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
+			box.content_margin_top = 4.0
+			box.content_margin_bottom = 4.0
+			shop_button.add_theme_stylebox_override(style_name, box)
+		shop_button.disabled = true
+		shop_button.pressed.connect(open_rail.bind("shop"))
+		shop_row.add_child(shop_button)
+		shop_buttons[String(entry[0])] = shop_button
+
+	# 待选行（V3-05）：右上 y=196–228。左半边是友军升级待选入口（V2-03），右半边 06 放英雄技能待选
+	var pending_row := HBoxContainer.new()
+	pending_row.name = "PendingRow"
+	pending_row.add_theme_constant_override("separation", 4)
+	_pin_rail(pending_row, UITheme.RAIL.pending_top, UITheme.RAIL.row_height)
+	pending_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(pending_row)
+	var half_width := (UITheme.RAIL.width - 4.0) / 2.0
 	blueprint_open_button = UITheme.button("友军升级待选", UITheme.FONT_BODY)
 	blueprint_open_button.name = "BlueprintOpenButton"
-	blueprint_open_button.anchor_left = 1.0
-	blueprint_open_button.anchor_right = 1.0
-	blueprint_open_button.offset_left = -360.0
-	blueprint_open_button.offset_right = -8.0
-	blueprint_open_button.offset_top = 156.0
-	blueprint_open_button.offset_bottom = 188.0
-	blueprint_open_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	blueprint_open_button.custom_minimum_size = Vector2(0.0, 32.0)
+	blueprint_open_button.custom_minimum_size = Vector2(half_width, 32.0)
 	for style_name in ["normal", "hover", "pressed", "disabled"]:
 		var box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
 		box.content_margin_top = 4.0
@@ -529,7 +583,12 @@ func _build() -> void:
 		blueprint_open_button.add_theme_stylebox_override(style_name, box)
 	blueprint_open_button.visible = false
 	blueprint_open_button.pressed.connect(func() -> void: set_build_picker_open(true))
-	root.add_child(blueprint_open_button)
+	pending_row.add_child(blueprint_open_button)
+	var hero_cards_button := UITheme.button("英雄技能待选", UITheme.FONT_BODY)
+	hero_cards_button.name = "HeroCardsOpenButton"
+	hero_cards_button.custom_minimum_size = Vector2(half_width, UITheme.RAIL.row_height)
+	hero_cards_button.visible = false    # 06 接上行为再显示
+	pending_row.add_child(hero_cards_button)
 
 	# 蓝图三选一弹窗
 	blueprint_picker = AllyBlueprintPicker.new()
@@ -573,6 +632,19 @@ func _build() -> void:
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	root.add_child(pause_menu)
+
+
+## 把一个控件钉在父控件的右上角：宽和右边距读 UITheme.RAIL，顶部 top、高 height（V3-05）
+func _pin_rail(control: Control, top: float, height: float) -> void:
+	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	control.anchor_left = 1.0
+	control.anchor_right = 1.0
+	control.anchor_top = 0.0
+	control.anchor_bottom = 0.0
+	control.offset_left = -UITheme.RAIL.width - UITheme.RAIL.right
+	control.offset_right = -UITheme.RAIL.right
+	control.offset_top = top
+	control.offset_bottom = top + height
 
 
 func _right_label(parent: Control, font_size: int, color: Color = UITheme.COLOR_TEXT) -> Label:

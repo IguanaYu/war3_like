@@ -10,12 +10,6 @@ const HISTORY_MAX := 30
 const QUEUE_MAX := 6
 const CARD_SECONDS := 3.6
 const NOTIFY_LINES_MAX := 4
-## 工具栏区域：宽 352、按钮行高 36、卡区高 184
-const TOOLBAR_WIDTH := 352.0
-const TOOLBAR_RIGHT := 8.0
-const BUTTONS_TOP := 120.0
-const CARD_TOP := 192.0
-const CARD_HEIGHT := 184.0
 
 ## 各受众的文字颜色（颜色之外还有「英雄 / 友军 / 敌军」文字，不单靠颜色）
 const AUDIENCE_COLORS := {
@@ -72,7 +66,7 @@ func _build() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.name = "BattleToolbar"
 	buttons.add_theme_constant_override("separation", 4)
-	_pin_right(buttons, BUTTONS_TOP, 36.0)
+	_pin_right(buttons, UITheme.RAIL.toolbar_top, 36.0)
 	buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(buttons)
@@ -95,7 +89,7 @@ func _build() -> void:
 	# 通知卡：和详情面板共用同一块区域
 	_card_panel = PanelContainer.new()
 	_card_panel.name = "FeedbackCard"
-	_pin_right(_card_panel, CARD_TOP, CARD_HEIGHT)
+	_pin_right(_card_panel, UITheme.RAIL.card_top, UITheme.RAIL.card_height)
 	_card_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_card_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_panel.visible = false
@@ -111,13 +105,13 @@ func _build() -> void:
 	_card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_body.max_lines_visible = 6
 	_card_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_card_body.custom_minimum_size = Vector2(TOOLBAR_WIDTH - 16.0, 0.0)
+	_card_body.custom_minimum_size = Vector2(UITheme.RAIL.width - 16.0, 0.0)
 	card_box.add_child(_card_body)
 
 	# 详情面板：打开时替换通知卡
 	_detail_panel = PanelContainer.new()
 	_detail_panel.name = "FeedbackDetail"
-	_pin_right(_detail_panel, CARD_TOP, CARD_HEIGHT)
+	_pin_right(_detail_panel, UITheme.RAIL.card_top, UITheme.RAIL.card_height)
 	_detail_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_detail_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_detail_panel.visible = false
@@ -146,15 +140,15 @@ func _build() -> void:
 	_detail_scroll.add_child(_detail_box)
 
 
-## 把一个控件钉在父控件右上角：宽 TOOLBAR_WIDTH、右边距 TOOLBAR_RIGHT、顶部 top、高 height
+## 把一个控件钉在父控件右上角：宽和右边距读 UITheme.RAIL，顶部 top、高 height
 func _pin_right(control: Control, top: float, height: float) -> void:
 	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	control.anchor_left = 1.0
 	control.anchor_right = 1.0
 	control.anchor_top = 0.0
 	control.anchor_bottom = 0.0
-	control.offset_left = -TOOLBAR_WIDTH - TOOLBAR_RIGHT
-	control.offset_right = -TOOLBAR_RIGHT
+	control.offset_left = -UITheme.RAIL.width - UITheme.RAIL.right
+	control.offset_right = -UITheme.RAIL.right
 	control.offset_top = top
 	control.offset_bottom = top + height
 
