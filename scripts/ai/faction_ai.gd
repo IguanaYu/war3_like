@@ -9,9 +9,8 @@ extends Node
 ##   2. 队友科技的攒钱预约（V3-08）：队首那笔攒够就付钱并回调；队列非空时生产和研究暂停
 ##   3. 建造规则表：人口不够先造房子，然后兵营 -> 升二本 -> 铁匠铺 / 战争磨坊 -> 祭坛 -> 法师建筑 -> 塔
 ##      钱不够就"攒钱"（_saving_for），攒钱期间生产和研究暂停，房子照造
-var _funding: Array[Dictionary] = []   # 队友科技的攒钱预约（V3-08），按登记先后排队
-var _funding_next_id: int = 1          # 预约号，从 1 起递增
-var _keep_clear: Array = []            # [{pos, radius}]：这些点附近不给工地（V3-11 波次路线的入口和路点）
+##   4. 研究、生产
+##      混合敌军的关卡（V3-11）：出兵时给波次导演留 reserve_food 人口
 
 const WorkerScript := preload("res://scripts/units/worker.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
