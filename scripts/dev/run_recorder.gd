@@ -5,7 +5,7 @@ extends Node
 ## 挂着它和没挂，对局结果必须一样：这里不改任何游戏状态、不发信号、不碰 World.rng。
 ## 规格：docs/plans/pt/01_对局记录器.md
 
-const VERSION := 2
+const VERSION := 3                     # 3：营地条目多了 first_fight_at（01d）
 const SAMPLE_SECONDS := 1.0            # 多少游戏秒采一次样
 const DEFAULT_STUCK_SECONDS := 120.0   # 连续这么多秒没进展算"卡住"
 const COMBAT_MEMORY_SECONDS := 3.0     # 最近一次交战后这么多秒内算"在打架"
@@ -106,6 +106,7 @@ func setup(game_node: Node) -> void:
 			"tier": String(camp.data.get("tier", "")),
 			"kind": String(camp.kind),
 			"first_enter_at": -1.0,
+			"first_fight_at": -1.0,
 			"t_cleared": -1.0,
 			"hero_level_at_clear": 0,
 			"hero_hp_ratio_at_clear": 0.0,
@@ -520,6 +521,7 @@ func _on_unit_died(unit, killer) -> void:
 func _on_unit_damaged(unit, amount, source) -> void:
 	if amount == null or float(amount) <= 0.0 or game == null or not is_instance_valid(game):
 		return
+	_note_camp_fight(unit, source)
 	if unit == game.hero:
 		var bin: Dictionary = _minute_bin()
 		bin["hero_damage_taken"] = float(bin["hero_damage_taken"]) + float(amount)
@@ -542,6 +544,39 @@ func _on_unit_damaged(unit, amount, source) -> void:
 			and source.player == game.ally_player():
 		var bin: Dictionary = _minute_bin()
 		bin["hero_damage_dealt"] = float(bin["hero_damage_dealt"]) + float(amount)
+
+
+## 01d：英雄（或它的召唤物）和某个营地的守卫第一次互相出手。守卫身上记着自己属于哪个
+## 营地（unit.gd 的 camp_guard）。远程英雄站在圈外就能把营地清掉，first_enter_at 会一直是 -1，
+## 所以另外记这一条。哪一方是英雄这边、哪一方是守卫都行
+func _note_camp_fight(unit, source) -> void:
+	var guard_unit = null
+	if _is_hero_side(unit):
+		guard_unit = source
+	elif _is_hero_side(source):
+		guard_unit = unit
+	if guard_unit == null or not is_instance_valid(guard_unit):
+		return
+	var camp = guard_unit.get("camp_guard")
+	if camp == null or not is_instance_valid(camp):
+		return
+	var i: int = _camp_nodes.find(camp)
+	if i < 0:
+		return
+	var entry: Dictionary = _camps[i]
+	if float(entry.get("first_fight_at", -1.0)) < 0.0:
+		entry["first_fight_at"] = GameClock.now
+
+
+## 英雄自己，或者英雄的召唤物（友军这一边的 summon；和 _on_unit_damaged 里算英雄输出的是同一个判断）
+func _is_hero_side(node) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+	if node == game.hero:
+		return true
+	if node.get("stats") == null or not (node.stats is UnitStats):
+		return false
+	return node.stats.kind == "summon" and node.player == game.ally_player()
 
 
 func _on_feedback(payload) -> void:

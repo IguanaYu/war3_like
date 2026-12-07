@@ -60,6 +60,16 @@ func _find_camp(id: String):
 	return null
 
 
+## 营地里第一个还活着的守卫；没有返回 null
+func _first_guard(camp):
+	if camp == null:
+		return null
+	for candidate in camp.guards:
+		if is_instance_valid(candidate) and not candidate.dead:
+			return candidate
+	return null
+
+
 ## 不带 --record / --out= 启动：wanted() 是 false，场景下没有 RunRecorder 节点
 func test_hook_stays_off_without_switch() -> void:
 	await frames(2)
@@ -331,6 +341,12 @@ func test_extras_and_damage_by_source() -> void:
 	ok(taken.has(guard_key) and float(taken[guard_key]) > 0.0, "守卫的 key 在 damage_taken_by 里且大于 0")
 	near(float(taken.get(guard_key, -1.0)), float(record["per_minute"][0]["hero_damage_taken"]), 0.001,
 		"按来源分组的伤害和当分钟的 hero_damage_taken 一致")
+	var scouts_entry: Dictionary = {}
+	for item: Dictionary in record["camps"]:
+		if String(item["id"]) == "tutorial_scouts":
+			scouts_entry = item
+	ok(not scouts_entry.is_empty() and float(scouts_entry.get("first_fight_at", -1.0)) >= 0.0,
+		"守卫打英雄也算交手：斥候营的 first_fight_at 不小于 0（实际 %s）" % str(scouts_entry.get("first_fight_at", "没有这一项")))
 
 
 ## 同名的营地分得开（01c）：标准和 Boss 关每种营地有两个、都没有实例 id，名字带位置
@@ -365,3 +381,75 @@ func test_camp_ids_tell_twins_apart() -> void:
 	eq(ids.size(), camps.size(), "8 个营地的 id 各不相同")
 	ok(ruin_ids.has("ruin@200,700") and ruin_ids.has("ruin@2360,1220"),
 		"两个古老废墟的 id 是 ruin@200,700 和 ruin@2360,1220（实际 %s）" % str(ruin_ids))
+
+
+## 第一次交手（01d）：英雄在“到过”的圈外打守卫也算；召唤物打的算，友军单位打的不算
+func test_first_fight_without_entering() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	var scouts = _find_camp("tutorial_scouts")
+	var trolls = _find_camp("tutorial_trolls")
+	var ogres = _find_camp("tutorial_ogres")
+	ok(scouts != null and trolls != null and ogres != null, "找到了三个营地")
+	if scouts == null or trolls == null or ogres == null:
+		return
+	# 英雄放进追击范围（272）、“到过”的圈（162）外：营心朝出生点方向 230 像素。
+	# 不挪的话 take_damage 被"进追击范围才可攻击"挡掉，不发受击事件
+	var toward: Vector2 = (game.hero.global_position - scouts.global_position).normalized()
+	game.hero.teleport_to(scouts.global_position + toward * 230.0)
+	await frames(2)
+	var scouts_guard = _first_guard(scouts)
+	var trolls_guard = _first_guard(trolls)
+	var ogres_guard = _first_guard(ogres)
+	ok(scouts_guard != null and trolls_guard != null and ogres_guard != null, "三个营地都有活着的守卫")
+	if scouts_guard == null or trolls_guard == null or ogres_guard == null:
+		return
+	scouts_guard.take_damage(10.0, game.hero)
+	# 召唤物打食人魔山谷的守卫
+	var summon_index := -1
+	for i in game.hero.skill_count():
+		var data = game.hero.skill_data(i)
+		if data.target == "none" and data.summon_key != "":
+			summon_index = i
+			break
+	ok(summon_index >= 0, "找到了召唤技能（下标 %d）" % summon_index)
+	if summon_index < 0:
+		return
+	ok(game.hero.learn_skill(summon_index) and game.hero.cast_skill(summon_index), "学了并放了召唤技能")
+	var waited := 0
+	while game.hero.summons.size() == 0 and waited < 240:
+		await frames(1)
+		waited += 1
+	ok(game.hero.summons.size() > 0, "召唤物出来了（等了 %d 帧）" % waited)
+	if game.hero.summons.size() > 0:
+		var elemental = game.hero.summons[0]
+		elemental.global_position = ogres.global_position + Vector2(0.0, -60.0)
+		await frames(1)
+		ogres_guard.take_damage(10.0, elemental)
+	# 友军单位打巨魔哨营的守卫：不该算（守卫之间互相打会被敌对规则挡掉，负例要用友军）
+	var ally_unit = null
+	for u in World.units:
+		if is_instance_valid(u) and u != game.hero and not u.dead \
+				and u.player == game.ally_player() and u.stats is UnitStats \
+				and (u.stats.kind == "unit" or u.stats.kind == "worker"):
+			ally_unit = u
+			break
+	ok(ally_unit != null, "找到了友军单位")
+	if ally_unit != null:
+		ally_unit.teleport_to(trolls.global_position + Vector2(0.0, 60.0))
+		await frames(1)
+		trolls_guard.take_damage(10.0, ally_unit)
+	await frames(1)
+	var record: Dictionary = rec.finish("timeout")
+	eq(int(record["version"]), 3, "记录版本是 3")
+	var by_id: Dictionary = {}
+	for entry: Dictionary in record["camps"]:
+		by_id[String(entry["id"])] = entry
+	eq(float(by_id["tutorial_trolls"].get("first_fight_at", 0.0)), -1.0,
+		"友军单位打的：巨魔哨营没有交手记录")
+	ok(float(by_id["tutorial_scouts"].get("first_fight_at", -1.0)) >= 0.0,
+		"英雄在圈外打的：斥候营记了交手")
+	eq(float(by_id["tutorial_scouts"].get("first_enter_at", 0.0)), -1.0,
+		"英雄没进“到过”的圈，first_enter_at 还是 -1")
+	ok(float(by_id["tutorial_ogres"].get("first_fight_at", -1.0)) >= 0.0,
+		"召唤物打的：食人魔山谷记了交手")

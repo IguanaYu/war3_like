@@ -272,7 +272,7 @@ def wave_rows(by, groups):
 
 def camp_rows(by, groups):
     """每个营地：按"组 + 营地 id"一行，营地按出现顺序；局数按记录数算。"""
-    header = ["分组", "营地", "局数", "清掉率", "首次靠近", "清掉用时", "清掉时等级",
+    header = ["分组", "营地", "局数", "清掉率", "首次交手", "首次靠近", "清掉用时", "清掉时等级",
               "附近阵亡"]
     rows = []
     for key, entries in groups:
@@ -288,6 +288,9 @@ def camp_rows(by, groups):
         for cid in order:
             cs = by_id[cid]
             cleared = [c for c in cs if num(c.get("t_cleared")) >= 0]
+            # 首次交手（01d 起）：旧记录没有这个字段，按"没有"处理，写 -
+            fought = [num(c.get("first_fight_at"), -1.0) for c in cs
+                      if num(c.get("first_fight_at"), -1.0) >= 0]
             entered = [num(c.get("first_enter_at"), -1.0) for c in cs
                        if num(c.get("first_enter_at"), -1.0) >= 0]
             rows.append([
@@ -295,6 +298,7 @@ def camp_rows(by, groups):
                 cid,
                 len(cs),
                 fmt_pct(len(cleared) / len(cs)),
+                fmt_clock(statistics.median(fought)) if fought else "-",
                 fmt_clock(statistics.median(entered)) if entered else "-",
                 fmt_clock(statistics.median([num(c.get("t_cleared")) for c in cleared]))
                 if cleared else "-",
