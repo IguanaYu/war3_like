@@ -1,5 +1,7 @@
 """Silhouette-first hero and scout meshes for the frontier preview."""
 
+from math import cos, sin
+
 
 def _volume(art, name, sections, material):
     """Join chamfered cross-sections given as (y, x, depth, width, thickness)."""
@@ -49,9 +51,9 @@ def mountain_king(art):
     box("Broad belt", (-0.08, 0.84, 0.09), (0.82, 0.16, 0.55), "unit leather")
     box("Warm bronze buckle", (-0.07, 0.85, 0.402), (0.23, 0.15, 0.08), "brass", 0.022)
 
-    beam("Arm carrying hammer", (0.53, 1.42, 0.09), (0.74, 1.16, 0.22),
+    beam("Arm carrying hammer", (0.53, 1.42, 0.09), (1.09, 1.16, 0.29),
          0.30, 0.32, "unit steel dark")
-    box("Hammer gauntlet", (0.78, 1.15, 0.26),
+    box("Hammer gauntlet", (1.18, 1.15, 0.31),
         (0.29, 0.26, 0.29), "unit steel light", 0.05)
     beam("Free arm", (-0.53, 1.41, 0.02), (-0.74, 0.96, 0.25), 0.29, 0.33, "unit steel")
     box("Free gauntlet", (-0.74, 0.95, 0.24),
@@ -77,20 +79,21 @@ def mountain_king(art):
     box("Bronze helmet brow", (0.14, 1.86, 0.343),
         (0.56, 0.085, 0.11), "brass", 0.023)
 
-    beam("Exposed hammer handle", (0.49, 0.69, 0.35), (1.29, 1.61, 0.31),
-         0.15, 0.16, "unit leather")
-    box("Horizontal forged hammer", (1.33, 1.65, 0.31),
-        (0.84, 0.43, 0.51), "unit steel", 0.094)
-    box("Light hammer striker", (1.70, 1.65, 0.31),
-        (0.23, 0.51, 0.56), "unit steel light", 0.075)
-    box("Hammer back weight", (0.96, 1.65, 0.31),
-        (0.20, 0.50, 0.55), "unit steel dark", 0.062)
-    box("Bronze hammer face plate", (1.35, 1.65, 0.561),
-        (0.42, 0.32, 0.06), "brass", 0.04)
-    box("Teal hammer insert", (1.35, 1.65, 0.594),
-        (0.30, 0.21, 0.043), "roof middle", 0.028)
-    box("Bronze hammer ferrule", (1.27, 1.43, 0.31),
-        (0.23, 0.12, 0.24), "brass", 0.032)
+    hammer_x, hammer_depth = 1.18, 0.31
+    box("Straight hammer haft", (hammer_x, 1.18, hammer_depth),
+        (0.15, 0.86, 0.16), "unit leather", 0.024)
+    # Face the hammer toward the bake camera so its long edge reads horizontally on screen.
+    for name, across, height, depth, size, material, bevel in (
+        ("Forged hammer head", 0.0, 1.65, 0.0, (0.89, 0.43, 0.51), "unit steel", 0.094),
+        ("Light hammer striker", 0.39, 1.65, 0.0, (0.23, 0.51, 0.56), "unit steel light", 0.075),
+        ("Hammer back weight", -0.39, 1.65, 0.0, (0.20, 0.50, 0.55), "unit steel dark", 0.062),
+        ("Bronze hammer face plate", 0.0, 1.65, 0.251, (0.42, 0.32, 0.06), "brass", 0.04),
+        ("Teal hammer insert", 0.0, 1.65, 0.284, (0.30, 0.21, 0.043), "roof middle", 0.028),
+        ("Bronze hammer ferrule", 0.0, 1.43, 0.0, (0.23, 0.12, 0.24), "brass", 0.032),
+    ):
+        x = hammer_x + across * cos(art.YAW) + depth * sin(art.YAW)
+        z = hammer_depth - across * sin(art.YAW) + depth * cos(art.YAW)
+        box(name, (x, height, z), size, material, bevel).rotation_euler.z = art.YAW
 
 
 def headhunter(art):
