@@ -59,6 +59,7 @@ var sustain_strip: SustainStrip
 var inspect_panel: InspectPanel
 var command_hint_label: Label
 var blueprint_open_button: Button
+var hero_pending_button: Button       # 英雄技能待选入口（V3-06），待选行的右半边
 var blueprint_picker: AllyBlueprintPicker
 var rail: RailPanel                       # 右上抽屉（V3-05）：商店、06 技能三选一、08 队友三选一
 var shop_buttons: Dictionary = {}        # 商店类型 -> 按钮（V3-05）
@@ -110,6 +111,9 @@ func setup(game: Node) -> void:
 		sustain_strip.setup(game.sustain, game.hero_command)
 	inspect_panel.setup(game.hero_command, game)
 	game.hero_command.command_hint_changed.connect(_on_command_hint_changed)
+	if game.skill_upgrades != null and is_instance_valid(game.skill_upgrades):
+		game.skill_upgrades.state_changed.connect(_refresh_hero_pending)
+		_refresh_hero_pending()
 	if game.blueprints != null and is_instance_valid(game.blueprints):
 		blueprint_picker.setup(game.blueprints)
 		game.blueprints.state_changed.connect(_refresh_blueprint_entry)
@@ -155,6 +159,7 @@ func refresh() -> void:
 	_refresh_wallet()
 	_refresh_items(hero)
 	_refresh_shop_row()
+	_refresh_hero_pending()
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
 		alert_label.text = ""
@@ -270,17 +275,32 @@ func _refresh_shop_row() -> void:
 func open_rail(kind: String) -> void:
 	if main == null or not is_instance_valid(main) or main.ended or String(main.load_error) != "":
 		return
-	if kind != "shop" or main.shops == null or not is_instance_valid(main.shops):
-		return
-	# 商店没开门就不开抽屉（按钮灰的时候按了不开）
-	if not main.shops.is_open("hero_shop"):
-		return
-	# 和打开蓝图弹窗前一样：收掉待选、查看和拖拽
+	if kind == "shop":
+		if main.shops == null or not is_instance_valid(main.shops):
+			return
+		# 商店没开门就不开抽屉（按钮灰的时候按了不开）
+		if not main.shops.is_open("hero_shop"):
+			return
+		_prepare_rail_open()
+		rail.show_shop(main.shops.hero_shop_request())
+	elif kind == "hero_cards":
+		if main.skill_upgrades == null or not is_instance_valid(main.skill_upgrades):
+			return
+		# 没有待选的卡就不开（入口只在有待选时亮，这里再守一道）
+		var entry: Dictionary = main.skill_upgrades.first_pending()
+		if entry.is_empty():
+			return
+		_prepare_rail_open()
+		# 抽屉开着时又抽到了卡不跟着换：下一次打开再看，这里每次都按最新一组重建
+		rail.show_choices(main.skill_upgrades.request_for(entry))
+
+
+## 打开抽屉前的统一动作：收掉待选的命令、查看和拖拽，让战报卡给抽屉让位
+func _prepare_rail_open() -> void:
 	main.hero_command.cancel_pending_targeting()
 	main.hero_command.clear_inspection()
 	main.camera.cancel_drag()
 	battle_feedback.set_drawer_open(true)
-	rail.show_shop(main.shops.hero_shop_request())
 
 
 ## 关闭右上抽屉。「关闭」按钮和 Esc 都走这里。没开返回 false
@@ -306,6 +326,21 @@ func _on_rail_action(tab: String, id: String) -> void:
 	elif tab == "sell":
 		main.shops.sell(int(id))
 	rail.show_shop(main.shops.hero_shop_request())
+
+
+## 抽屉里选走一张技能卡（V3-06）：记下；还有待选就接着显示下一组，没有了收抽屉。
+## 「稍后再选」直接收抽屉，待选还在
+func _on_rail_choice(id: String) -> void:
+	if main == null or not is_instance_valid(main) or main.ended:
+		return
+	if main.skill_upgrades == null or not is_instance_valid(main.skill_upgrades):
+		return
+	if not main.skill_upgrades.take(id):
+		return
+	if main.skill_upgrades.pending_count() > 0:
+		rail.show_choices(main.skill_upgrades.request_for(main.skill_upgrades.first_pending()))
+	else:
+		close_rail()
 
 
 ## 命令提示文本变化时立即刷新（V2-04）
@@ -344,6 +379,17 @@ func _refresh_blueprint_entry() -> void:
 	blueprint_open_button.text = "友军升级待选 ×%d" % pending
 	if pending > 0 and main.blueprints.current_offer().is_empty():
 		blueprint_open_button.text += " · 等待可用建筑或地块"
+
+
+## 英雄技能待选入口（V3-06）：有待选的卡才显示，文字带数量。
+## 抽屉开着时待选数变了这里也跟着变（抽屉里的内容不自动刷新）
+func _refresh_hero_pending() -> void:
+	if main == null or not is_instance_valid(main) or main.skill_upgrades == null or not is_instance_valid(main.skill_upgrades):
+		hero_pending_button.visible = false
+		return
+	var count: int = main.skill_upgrades.pending_count()
+	hero_pending_button.visible = count > 0
+	hero_pending_button.text = "英雄技能待选 ×%d" % count
 
 
 func _refresh_hero(hero) -> void:
@@ -635,11 +681,26 @@ func _build() -> void:
 	blueprint_open_button.visible = false
 	blueprint_open_button.pressed.connect(func() -> void: set_build_picker_open(true))
 	pending_row.add_child(blueprint_open_button)
-	var hero_cards_button := UITheme.button("英雄技能待选", UITheme.FONT_BODY)
-	hero_cards_button.name = "HeroCardsOpenButton"
-	hero_cards_button.custom_minimum_size = Vector2(half_width, UITheme.RAIL.row_height)
-	hero_cards_button.visible = false    # 06 接上行为再显示
-	pending_row.add_child(hero_cards_button)
+	# 右半边（V3-06）：不放进 HBox，钉死在待选行的右半（x 1098–1272）——
+	# 左半边的蓝图按钮藏起来时 HBox 会把唯一可见的子控件挪到最左，规格要的是固定半宽的右半
+	hero_pending_button = UITheme.button("英雄技能待选", UITheme.FONT_BODY)
+	hero_pending_button.name = "HeroPendingButton"
+	hero_pending_button.custom_minimum_size = Vector2(half_width, UITheme.RAIL.row_height)
+	# 和左半边的蓝图按钮同一套样式：内边距压到 4，按钮才装得进 32 高的行（默认内边距最小高 36）
+	for style_name in ["normal", "hover", "pressed", "disabled"]:
+		var hero_box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
+		hero_box.content_margin_top = 4.0
+		hero_box.content_margin_bottom = 4.0
+		hero_pending_button.add_theme_stylebox_override(style_name, hero_box)
+	hero_pending_button.anchor_left = 1.0
+	hero_pending_button.anchor_right = 1.0
+	hero_pending_button.offset_left = -half_width - UITheme.RAIL.right
+	hero_pending_button.offset_right = -UITheme.RAIL.right
+	hero_pending_button.offset_top = UITheme.RAIL.pending_top
+	hero_pending_button.offset_bottom = UITheme.RAIL.pending_top + UITheme.RAIL.row_height
+	hero_pending_button.visible = false    # 有待选的卡才显示（refresh / state_changed 里更新）
+	hero_pending_button.pressed.connect(open_rail.bind("hero_cards"))
+	root.add_child(hero_pending_button)
 
 	# 蓝图三选一弹窗
 	blueprint_picker = AllyBlueprintPicker.new()
@@ -686,6 +747,8 @@ func _build() -> void:
 	root.add_child(rail)
 	rail.closed.connect(func() -> void: battle_feedback.set_drawer_open(false))
 	rail.action_requested.connect(_on_rail_action)
+	rail.choice_made.connect(_on_rail_choice)
+	rail.later_requested.connect(close_rail)
 
 	# 暂停菜单
 	pause_menu = PauseMenu.new()

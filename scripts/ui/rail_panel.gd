@@ -206,12 +206,13 @@ func _fill_shop_rows() -> void:
 		_body_box.add_child(_build_shop_row(row_data, selling))
 
 
-## 一行三选一卡片：Button 高 100、宽占满正文（正文宽 = 抽屉宽减内边距），里面「类别 · 名称 + 价钱」一行、说明最多三行
+## 一行三选一卡片：Button 高 96、宽占满正文（正文宽 = 抽屉宽减内边距），里面「类别 · 名称 + 价钱」一行、说明最多三行。
+## 抽屉正文的高减掉标题和页脚后约 311：三张 100 放不下（差 1 像素出滚动条），96 × 3 + 两个间距正好
 func _build_choice_card(card_data: Dictionary) -> Button:
 	var card_id := String(card_data.get("id", ""))
 	var card := UITheme.button("", UITheme.FONT_BODY)
 	card.name = "ChoiceCard_%s" % card_id
-	card.custom_minimum_size = Vector2(0.0, 100.0)
+	card.custom_minimum_size = Vector2(0.0, 96.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.disabled = bool(card_data.get("disabled", false))
 	card.tooltip_text = String(card_data.get("disabled_reason", ""))

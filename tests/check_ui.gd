@@ -70,6 +70,15 @@ func _run() -> void:
 			problems += await _check(validator, "hero shop sell %s" % viewport_size)
 			shell.game.hud.close_rail()
 		root.size = Vector2i(1280, 720)
+		# 技能卡抽屉（V3-06）：让英雄学一次暴风雪，右上角亮出入口，抽屉开起来查两个尺寸
+		shell.game.hero.skill_points += 1
+		shell.game.hero.learn_skill(0)
+		for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+			root.size = viewport_size
+			shell.game.hud.open_rail("hero_cards")
+			problems += await _check(validator, "hero cards drawer %s" % viewport_size)
+			shell.game.hud.close_rail()
+		root.size = Vector2i(1280, 720)
 	var clock: Node = root.get_node("GameClock")
 	clock.now = 160.0
 	await physics_frame

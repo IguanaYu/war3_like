@@ -53,6 +53,9 @@ func request_for(entry: Dictionary) -> Dictionary:
 		var card: Dictionary = DataRegistry.get_skill_upgrade(String(key))
 		var rarity := String(card.get("rarity", "white"))
 		var rarity_def: Dictionary = DataRegistry.skill_upgrade_rules.get("rarities", {}).get(rarity, {})
+		# 已经拿过的卡灰掉、写明原因：同一个技能的两组待选是在选走之前抽的，可能都有这一张
+		# （一张卡一局只能拿一次，按它 take 会返回 false）
+		var owned := _owned.has(String(key))
 		cards.append({
 			"id": String(key),
 			"name": String(card.get("name_cn", key)),
@@ -60,8 +63,8 @@ func request_for(entry: Dictionary) -> Dictionary:
 			"tag_color": Color(String(rarity_def.get("color", "#ffffff"))),
 			"desc": String(card.get("desc", "")),
 			"cost_text": "",
-			"disabled": false,
-			"disabled_reason": "",
+			"disabled": owned,
+			"disabled_reason": "已拥有" if owned else "",
 		})
 	return {
 		"title": "选一张卡",
