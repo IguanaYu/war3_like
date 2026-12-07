@@ -1,0 +1,6 @@
+{
+ "_note": "战斗力公式的系数。第一版，都没有标定：interval 是得分的下限、上限倍数；win_exponent 是胜率曲线的陡度（1 = 得分比就是赔率比）。标定以后改这里",
+ "armor_coef": 0.06,
+ "interval": [0.8, 1.25],
+ "win_exponent": 1.0
+}
