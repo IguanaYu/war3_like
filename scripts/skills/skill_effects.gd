@@ -9,8 +9,9 @@ extends RefCounted
 const BuildingScript := preload("res://scripts/buildings/building.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
-## 施放一个技能。target_pos 是地面点，target 是选中的单位或建筑，用哪个看 data.target
-static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target) -> void:
+## 施放一个技能。target_pos 是地面点，target 是选中的单位或建筑，用哪个看 data.target。
+## damage_mult_extra 是英雄在施放那一刻给伤害另乘的倍率（"二次震击"的第二下）
+static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target, damage_mult_extra: float = 1.0) -> void:
 	var p := data.params(level)
 	match data.key:
 		"blizzard":
@@ -24,7 +25,7 @@ static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target
 		"storm_bolt":
 			_storm_bolt(hero, data, p, target)
 		"thunder_clap":
-			_thunder_clap(hero, data, p)
+			_thunder_clap(hero, data, p, damage_mult_extra)
 		"avatar":
 			_avatar(hero, p)
 		"mass_teleport":
@@ -45,11 +46,18 @@ static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2) ->
 		if u.global_position.distance_to(center) > radius:
 			continue
 		u.take_damage(damage, hero, "spell", true)
-		# "冰霜减速"卡：打中的敌人按卡上的参数减速
+		# 目标可能被这一波打死
 		if is_instance_valid(u) and not u.dead:
+			# "冰霜减速"卡：打中的敌人按卡上的参数减速
 			var slow = hero.skill_value(data.key, "slow")
 			if slow is Dictionary:
 				u.apply_slow(float(slow.get("mult", 1.0)), float(slow.get("seconds", 0.0)))
+			# "深度冰冻"卡：离中心不超过 半径 × ratio 的敌人冻住。
+			# 冻过的名单记在英雄身上（引导 / 代放开始时清空），一次施法每个敌人只冻一次
+			var freeze = hero.skill_value(data.key, "freeze")
+			if freeze is Dictionary and u.global_position.distance_to(center) <= radius * float(freeze.get("ratio", 0.0)) \
+					and not hero.note_freeze(u):
+				u.apply_stun(float(freeze.get("seconds", 0.0)))
 	# 一波冰雨：圈里炸开一圈蓝色的点
 	Fx.burst(center, Fx.ICE, 16, 0.35, radius)
 	Fx.ring(center, radius, Fx.ICE, 0.4)
@@ -67,22 +75,29 @@ static func _summon(hero, data: SkillData, p: Dictionary) -> void:
 	var duration: float = float(p.get("duration", 60.0)) * hero.skill_mod(data.key, "duration_mult")
 	for i in count:
 		var pos: Vector2 = hero.global_position + Vector2.from_angle(TAU * float(i) / float(count) + 0.5) * 80.0
-		var unit = World.spawn_unit(data.summon_key, hero.player, pos)
-		# 记下放大的倍数：调数值页面重算基础值时（unit.refresh_from_data）要乘上
-		unit.summon_hp_scale = hp_scale
-		unit.summon_damage_scale = damage_scale
-		unit.modifiers.set_base("max_hp", float(unit.stats.hp) * hp_scale)
-		unit.hp = unit.max_hp()
-		unit.modifiers.set_base("attack_damage", (unit.stats.damage_min + unit.stats.damage_max) * 0.5 * damage_scale)
+		var unit = spawn_summon_unit(hero, data.summon_key, pos, hp_scale, damage_scale, duration)
 		# "坚冰"卡改护甲类型：stats 是同一种召唤物共用的资源对象，拷一份再改这一个的
 		var armor_type = hero.skill_value(data.key, "summon_armor_type")
 		if armor_type != null:
 			unit.stats = unit.stats.duplicate()
 			unit.stats.armor_type = String(armor_type)
-		unit.apply_timed_life(duration)
-		hero.summons.append(unit)
 		Fx.burst(pos, Fx.TELEPORT, 10, 0.5, 50.0)
 	Fx.ring(hero.global_position, 110.0, Fx.TELEPORT, 0.5)
+
+
+## 造一个召唤物：按倍率设好血量、攻击，套上存活时间，进英雄的召唤物名单。
+## 召唤（上面）和分裂（hero.gd 的 _split_dead_summon）两处共用
+static func spawn_summon_unit(hero, summon_key: String, pos: Vector2, hp_scale: float, damage_scale: float, duration: float):
+	var unit = World.spawn_unit(summon_key, hero.player, pos)
+	# 记下放大的倍数：调数值页面重算基础值时（unit.refresh_from_data）要乘上
+	unit.summon_hp_scale = hp_scale
+	unit.summon_damage_scale = damage_scale
+	unit.modifiers.set_base("max_hp", float(unit.stats.hp) * hp_scale)
+	unit.hp = unit.max_hp()
+	unit.modifiers.set_base("attack_damage", (unit.stats.damage_min + unit.stats.damage_max) * 0.5 * damage_scale)
+	unit.apply_timed_life(duration)
+	hero.summons.append(unit)
+	return unit
 
 
 static func _storm_bolt(hero, data: SkillData, p: Dictionary, target) -> void:
@@ -92,18 +107,66 @@ static func _storm_bolt(hero, data: SkillData, p: Dictionary, target) -> void:
 	Fx.bolt(hero.global_position + Vector2(0.0, -24.0), target.global_position, Fx.HOLY, 0.15)
 	Fx.burst(target.global_position, Fx.HOLY, 8, 0.3, 40.0)
 	# 伤害吃装备等加的倍率（雷霆护符），眩晕时间加卡上加的几秒（余震）
-	target.take_damage(float(p.get("damage", 0.0)) * hero.skill_mod(data.key, "damage_mult"), hero, "spell", true)
+	var damage: float = float(p.get("damage", 0.0)) * hero.skill_mod(data.key, "damage_mult")
+	target.take_damage(damage, hero, "spell", true)
 	# 目标可能被这一锤打死了
 	if is_instance_valid(target) and not target.dead:
 		var stun_add = hero.skill_value(data.key, "stun_add")
 		target.apply_stun(float(p.get("stun", 0.0)) + (float(stun_add) if stun_add != null else 0.0))
+	_bounce_bolt(hero, data, damage, target)
+	_quake_stun(hero, data, target)
 
 
-static func _thunder_clap(hero, data: SkillData, p: Dictionary) -> void:
+## 连锁（蓝卡"连锁"）：锤子再弹给落点附近另一个敌人，伤害乘卡上的倍率，不眩晕。
+## 候选只看活着的敌方单位（建筑不算，刚打过的那个也不算），取离落点最近的
+static func _bounce_bolt(hero, data: SkillData, damage: float, target) -> void:
+	if not hero.skill_flags(data.key).has("bounce"):
+		return
+	var radius_value = hero.skill_value(data.key, "bounce_radius")
+	var bounce_radius: float = float(radius_value) if radius_value != null else 0.0
+	if bounce_radius <= 0.0:
+		return
+	var bounce_mult = hero.skill_value(data.key, "bounce_mult")
+	var mult: float = float(bounce_mult) if bounce_mult != null else 1.0
+	var best = null
+	var best_dist := INF
+	for u in UnitGrid.query(target.global_position, bounce_radius):
+		if u == target or not _is_enemy_of(hero, u):
+			continue
+		var d: float = u.global_position.distance_to(target.global_position)
+		if d <= bounce_radius and d < best_dist:
+			best_dist = d
+			best = u
+	if best == null:
+		return
+	Fx.bolt(target.global_position, best.global_position, Fx.HOLY, 0.15)
+	best.take_damage(damage * mult, hero, "spell", true)
+
+
+## 震地锤（金卡）：落点周围一圈的其他敌人也被震晕（第一个目标不算，它已经被锤晕了）
+static func _quake_stun(hero, data: SkillData, target) -> void:
+	var aoe = hero.skill_value(data.key, "aoe_stun")
+	if not (aoe is Dictionary):
+		return
+	var aoe_dict: Dictionary = aoe
+	var radius := float(aoe_dict.get("radius", 0.0))
+	var seconds := float(aoe_dict.get("seconds", 0.0))
+	if radius <= 0.0 or seconds <= 0.0:
+		return
+	for u in UnitGrid.query(target.global_position, radius):
+		if u == target or not _is_enemy_of(hero, u):
+			continue
+		if u.global_position.distance_to(target.global_position) > radius:
+			continue
+		u.apply_stun(seconds)
+	Fx.ring(target.global_position, radius, Fx.HOLY, 0.4)
+
+
+static func _thunder_clap(hero, data: SkillData, p: Dictionary, damage_mult_extra: float = 1.0) -> void:
 	var center: Vector2 = hero.global_position
-	# 范围和伤害都吃装备等加的倍率（雷霆护符、扩震）
+	# 范围和伤害都吃装备等加的倍率（雷霆护符、扩震），再乘"二次震击"第二下的倍率
 	var radius: float = hero.skill_radius(data)
-	var damage: float = float(p.get("damage", 0.0)) * hero.skill_mod(data.key, "damage_mult")
+	var damage: float = float(p.get("damage", 0.0)) * hero.skill_mod(data.key, "damage_mult") * damage_mult_extra
 	# 减速时间加卡上加的几秒（长震）
 	var slow_add = hero.skill_value(data.key, "slow_seconds_add")
 	var slow_seconds := float(p.get("slow_seconds", 4.0)) + (float(slow_add) if slow_add != null else 0.0)

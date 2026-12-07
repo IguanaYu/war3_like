@@ -34,7 +34,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		if float(_cooldowns.get(key, 0.0)) > GameClock.now:
 			continue
-		if unit.mana < float(data.get("mana", 0)):
+		if unit.mana < float(data.get("mana", 0)) * unit.mana_cost_multiplier():
 			continue
 		var cast := false
 		match key:
@@ -45,7 +45,7 @@ func _physics_process(delta: float) -> void:
 			"bloodlust":
 				cast = _bloodlust(data)
 		if cast:
-			unit.mana -= float(data.get("mana", 0))
+			unit.mana -= float(data.get("mana", 0)) * unit.mana_cost_multiplier()
 			_cooldowns[key] = GameClock.now + float(data.get("cooldown", 1.0))
 
 

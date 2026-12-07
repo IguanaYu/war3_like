@@ -38,6 +38,9 @@ var respawn_bonus_seconds: float = 0.0   # 局外天赋对复活时间的修正�
 var _respawn_left: float = -1.0
 var _channel: Dictionary = {}       # 正在引导的技能（暴风雪的几波）
 var _delegated: Dictionary = {}     # 水元素代放中的暴风雪（金卡）：英雄不用站着，波照常落
+var _recast: Dictionary = {}        # "再放一次"窗口（金卡"二次震击"）：{"index": 技能序号, "until": 到期时间}
+var _freeze_frozen: Array = []      # 深度冰冻（金卡）：这次施法里冻过的敌人，引导 / 代放开始时清空
+var _split_children: Array = []     # 分裂（金卡）生出来的小水元素，它们死了不再分裂
 var _summon_timer: float = 0.0
 var _spawn_pos := Vector2.ZERO
 # 三围里有多少是升级长出来的（_growth）、多少是额外加的（_bonus：天赋、装备、营地奖励）。
@@ -103,6 +106,12 @@ func _tick_common(delta: float) -> void:
 		hp = minf(max_hp(), hp + regen * delta)
 	for s in skills:
 		s.tick(delta)
+	# "再放一次"的窗口到点没放第二下：从这一刻起进正常冷却
+	if not _recast.is_empty() and GameClock.now >= float(_recast.get("until", 0.0)):
+		var recast_index := int(_recast.get("index", -1))
+		_recast.clear()
+		if recast_index >= 0 and recast_index < skills.size():
+			skills[recast_index].start_cooldown()
 	_tick_channel()
 	_tick_delegated()
 	_tick_aura(delta)
@@ -465,7 +474,8 @@ func cannot_cast_reason(index: int, target_pos: Variant = null, target = null) -
 	var s: SkillRuntimeScript = skills[index]
 	if not s.is_learned():
 		return "还没学"
-	if not s.is_ready():
+	# "再放一次"的窗口里，冷却那一条不算数（第一次放本来就没进冷却，这是双保险）
+	if not s.is_ready() and not _recast_open(index):
 		return "冷却中 %.0f 秒" % s.cooldown_left
 	if mana < s.mana_cost():
 		return "法力不够"
@@ -486,11 +496,30 @@ func cast_skill(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -
 	_channel.clear()
 	var s: SkillRuntimeScript = skills[index]
 	mana -= s.mana_cost()
-	s.start_cooldown()
+	# "再放一次"（金卡"二次震击"）：第一次放不进冷却，开一个窗口；
+	# 窗口里再放是第二下，伤害乘卡上的倍率，放完进正常冷却
+	var recast_mult := 1.0
+	if skill_flags(s.data.key).has("recast"):
+		if _recast_open(index):
+			var mult = skill_value(s.data.key, "recast_mult")
+			recast_mult = float(mult) if mult != null else 1.0
+			_recast.clear()
+			s.start_cooldown()
+		else:
+			var seconds = skill_value(s.data.key, "recast_seconds")
+			_recast = {"index": index, "until": GameClock.now + (float(seconds) if seconds != null else 0.0)}
+	else:
+		s.start_cooldown()
 	note_combat()   # 成功施法（含发起引导技能）刷新脱战时间（V2-02）
-	SkillEffectsScript.apply(self, s.data, s.level, target_pos, target)
+	SkillEffectsScript.apply(self, s.data, s.level, target_pos, target, recast_mult)
 	skill_cast.emit(index)
 	return true
+
+
+## "再放一次"的窗口现在是否有效：是这个技能的、还没过点（第二下放完窗口就清掉了）
+func _recast_open(index: int) -> bool:
+	return not _recast.is_empty() and int(_recast.get("index", -1)) == index \
+		and GameClock.now < float(_recast.get("until", 0.0))
 
 
 ## 冷却还剩几秒
@@ -501,6 +530,7 @@ func cooldown_left(index: int) -> float:
 ## 原地开始引导：每 wave_interval 秒在 center 放一波，共 waves 波
 func start_channel(data: SkillData, skill_level_value: int, center: Vector2) -> void:
 	stop()
+	_freeze_frozen.clear()   # 深度冰冻：一次施法每个敌人只冻一次，名单重新记
 	var p := data.params(skill_level_value)
 	_channel = {
 		"data": data,
@@ -561,6 +591,7 @@ func _wave_interval(data: SkillData, skill_level_value: int) -> float:
 ## 水元素代放（金卡"水元素代放"）：英雄不站着引导，四波冰雨按同样的节奏落在目标点，
 ## 伤害来源仍是英雄。不被移动、攻击、眩晕清掉（那些清的是 _channel）
 func start_delegated_blizzard(data: SkillData, skill_level_value: int, center: Vector2) -> void:
+	_freeze_frozen.clear()   # 深度冰冻：代放也算一次施法，名单重新记
 	_delegated = {
 		"data": data,
 		"level": skill_level_value,
@@ -590,12 +621,22 @@ func _tick_delegated() -> void:
 	SkillEffectsScript.blizzard_wave(self, data, skill_level, center)
 
 
+## 深度冰冻（金卡）：记下 u 这次施法已经冻过。返回 true = 之前已经冻过（不要再冻）。
+## 名单在引导开始 / 代放开始时清空，所以一次施法里同一个敌人只冻一次
+func note_freeze(u) -> bool:
+	if not is_instance_valid(u) or _freeze_frozen.has(u):
+		return true
+	_freeze_frozen.append(u)
+	return false
+
+
 # ---------------------------------------------------------------------------
 # 被动技能
 # ---------------------------------------------------------------------------
 
 ## 辉煌光环：周围的友军（包括英雄自己）回魔。每帧结算。
-## 卡：光环增效乘回蓝倍率，秒表给英雄自己再乘一层，扩大范围 / 聚力乘范围
+## 卡：光环增效乘回蓝倍率，秒表给英雄自己再乘一层，扩大范围 / 聚力乘范围，
+## 法力潮汐给圈里会自动施法的友军一成耗蓝折扣（限时修正每帧续一次）
 func _tick_aura(delta: float) -> void:
 	var index := _skill_index("brilliance_aura")
 	if index < 0 or skills[index].level == 0:
@@ -604,11 +645,14 @@ func _tick_aura(delta: float) -> void:
 	var radius := skill_radius(data)
 	var rate := float(skills[index].params().get("mana_regen", 0.0)) * skill_mod(data.key, "mana_regen_mult")
 	var self_rate := rate * skill_mod(data.key, "self_regen_mult")
+	var tide_mult = skill_value(data.key, "ally_mana_mult")
 	for u in UnitGrid.query(global_position, radius):
 		if u.dead or u.player == null or u.player.team != player.team:
 			continue
 		if u.global_position.distance_to(global_position) > radius:
 			continue
+		if tide_mult != null and u != self and not u.stats.abilities.is_empty():
+			u.add_timed_modifier("mana_tide", "mana_cost_mult", 0.0, float(tide_mult), 0.3)
 		if u.max_mana() > 0.0 and u.mana < u.max_mana():
 			u.mana = minf(u.max_mana(), u.mana + (self_rate if u == self else rate) * delta)
 
@@ -646,6 +690,7 @@ func _tick_summons(delta: float) -> void:
 	for i in range(summons.size() - 1, -1, -1):
 		var s = summons[i]
 		if not is_instance_valid(s) or s.dead:
+			_split_dead_summon(s)
 			summons.remove_at(i)
 			continue
 		if s.is_attacking() or dead:
@@ -670,6 +715,40 @@ func _tick_summons(delta: float) -> void:
 			if u.global_position.distance_to(s.global_position) > radius:
 				continue
 			u.add_timed_modifier("haste:%d" % s.get_instance_id(), "move_speed", 0.0, mult, 0.8)
+
+
+## 分裂（金卡"分裂"）：水元素刚死、又不是分裂出来的小的，就在原地生出几个小的，
+## 血量、攻击各乘卡上的倍率，剩下的存活时间照旧。小的记进 _split_children，死了不再分裂
+func _split_dead_summon(dead_summon) -> void:
+	if dead_summon == null or not is_instance_valid(dead_summon):
+		return
+	if not skill_flags("water_elemental").has("split_on_death") or _is_split_child(dead_summon):
+		return
+	var split = skill_value("water_elemental", "split")
+	if not (split is Dictionary):
+		return
+	var split_dict: Dictionary = split
+	var count := maxi(1, int(split_dict.get("count", 2)))
+	# 剩下的存活时间照旧：抄死掉那个的。到了时间自己消失的不算“死亡”，不分裂
+	# （它的 timed_life_until 已经清成 -1，分出来的小的一生下来就到点，只剩两声白响）
+	var left: float = maxf(0.0, dead_summon.timed_life_until - GameClock.now) \
+		if dead_summon.timed_life_until > 0.0 else 0.0
+	if left <= 0.0:
+		return
+	for j in count:
+		var unit = SkillEffectsScript.spawn_summon_unit(self, dead_summon.stats.key, dead_summon.global_position,
+			dead_summon.summon_hp_scale * float(split_dict.get("hp_mult", 1.0)),
+			dead_summon.summon_damage_scale * float(split_dict.get("damage_mult", 1.0)), left)
+		_split_children.append(unit)
+		Fx.burst(dead_summon.global_position, Fx.ICE, 8, 0.4, 40.0)
+
+
+## 这个召唤物是不是分裂出来的小的
+func _is_split_child(u) -> bool:
+	for s in _split_children:
+		if s == u:
+			return true
+	return false
 
 
 # ---------------------------------------------------------------------------

@@ -1129,6 +1129,16 @@ func max_mana() -> float:
 	return modifiers.get_value("max_mana")
 
 
+## 自动施法耗蓝的倍率：法力潮汐（07）光环里的友军省一成蓝，没被光环罩到时是 1.0。
+## 不用 get_value("mana_cost_mult")：这项没有底值，只有倍率修正，get_value 恒是 0，
+## 所以把各来源的倍率乘起来（规格原文的公式在这里行不通，见 V3-07 的实施记录）
+func mana_cost_multiplier() -> float:
+	var mult := 1.0
+	for entry in modifiers.get_modifier_entries("mana_cost_mult"):
+		mult *= float(entry["mult"])
+	return mult if mult > 0.0 else 1.0
+
+
 ## 眩晕 duration 秒：不能移动、不能攻击。命令和路径都保留，醒过来接着执行
 func apply_stun(duration: float) -> void:
 	_stun_until = maxf(_stun_until, GameClock.now + duration)

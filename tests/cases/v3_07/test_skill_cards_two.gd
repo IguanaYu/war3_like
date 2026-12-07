@@ -1,11 +1,13 @@
 extends "res://tests/support/test_case.gd"
-## V3-07 第一块：技能卡（二）的数据、规则和"纯倍率、简单取值"的读的地方。
+## V3-07 技能卡（二）的数据、规则和全部效果。
 ##   数据：48 张卡（八个技能都有白卡和蓝卡）、装载无错误、6 张带 talent 的卡、
 ##   validate_skill_upgrade_table 对改坏的字典逐条点名；
 ##   抽卡：天赋没买的卡不进池、山丘之王四个技能各抽一次；
-##   卡的效果：辉煌光环（回蓝倍率、英雄自己的倍率、范围两张）、群体传送（耗蓝冷却、范围、急返）、
-##   风暴之锤（加重、余震）、雷霆一击（扩震、长震）、重击（延长、重碾、破甲、加重+破甲）、
-##   天神下凡（强化、持久、疾行、快速化身）。法力潮汐、连锁、震地锤、再放一次、深度冰冻、分裂在第二块。
+##   卡的效果：辉煌光环（回蓝倍率、英雄自己的倍率、范围两张、法力潮汐）、
+##   群体传送（耗蓝冷却、范围、急返）、风暴之锤（加重、余震、连锁、震地锤）、
+##   雷霆一击（扩震、长震、二次震击）、重击（延长、重碾、破甲、加重+破甲）、
+##   天神下凡（强化、持久、疾行、快速化身）、暴风雪（深度冰冻，含代放组合）、
+##   召唤水元素（分裂，小的不再分裂）。
 
 const SkillUpgradesScript := preload("res://scripts/systems/skill_upgrades.gd")
 
@@ -98,6 +100,14 @@ func _grunt(pos: Vector2):
 ## 造一个友方牧师
 func _priest(pos: Vector2):
 	var unit = World.spawn_unit("hu_priest", ally, pos)
+	unit.global_position = pos
+	await frames(2)
+	return unit
+
+
+## 造一个友方步兵
+func _footman(pos: Vector2):
+	var unit = World.spawn_unit("hu_footman", ally, pos)
 	unit.global_position = pos
 	await frames(2)
 	return unit
@@ -295,6 +305,43 @@ func test_aura_radius_cards() -> void:
 	near(p700.mana - 50.0, 0.5 * 2.0, 0.15, "700 的还在圈外（700 > 655.2）")
 
 
+## 法力潮汐：光环里的牧师放一次治疗扣 18 蓝（20 × 0.9）；
+## 走出光环 0.3 秒后限时修正到期，再放一次治疗扣 20
+func test_mana_tide() -> void:
+	var hero = await _hero("hu_archmage", Vector2(800, 800), [2])
+	var upgrades = _cards(hero)
+	ok(upgrades.grant("aura_tide"), "拿到'法力潮汐'")
+	var priest = await _priest(hero.global_position + Vector2(250, 0))
+	priest.modifiers.set_base("mana_regen", 0.0)   # 关掉牧师自回，量出来的就是纯扣蓝
+	var wounded = await _footman(priest.global_position + Vector2(80, 0))
+	wounded.hp = wounded.max_hp() * 0.3
+	priest.mana = priest.max_mana()
+	# 第一击：等牧师第一次花钱（治疗冷却 1 秒，1.5 秒里必有一次）
+	var mana_full: float = priest.max_mana()
+	var first_cost := -1.0
+	for i in 90:
+		await frames(1)
+		if priest.mana < mana_full - 0.001:
+			first_cost = mana_full - priest.mana
+			break
+	near(first_cost, 18.0, 0.05, "法力潮汐：光环里的牧师放一次治疗扣 18 蓝（20 × 0.9）")
+	near(priest.mana_cost_multiplier(), 0.9, 0.001, "光环里牧师的耗蓝倍率是 0.9")
+	# 走出光环：0.3 秒的限时修正到期，倍率回 1.0
+	priest.teleport_to(hero.global_position + Vector2(900, 0))
+	wounded.teleport_to(priest.global_position + Vector2(80, 0))
+	wounded.hp = wounded.max_hp() * 0.3
+	await seconds(0.5)
+	near(priest.mana_cost_multiplier(), 1.0, 0.001, "走出光环 0.3 秒后倍率回 1.0")
+	priest.mana = priest.max_mana()
+	var second_cost := -1.0
+	for i in 90:
+		await frames(1)
+		if priest.mana < mana_full - 0.001:
+			second_cost = mana_full - priest.mana
+			break
+	near(second_cost, 20.0, 0.05, "走出光环后再放一次治疗扣 20")
+
+
 # ---------------------------------------------------------------------------
 # 群体传送
 # ---------------------------------------------------------------------------
@@ -380,6 +427,69 @@ func test_thunder_clap_cards() -> void:
 	ok(inner2.is_slowed(), "5.6 秒后还在减速（原来的 4 秒撑不到这么久）")
 	await seconds(0.7)
 	ok(not inner2.is_slowed(), "6.3 秒后恢复（4 + 2 = 6 秒）")
+
+
+## 连锁：锤子弹给落点 250 内最近的另一个敌方单位，伤害减半、不眩晕；250 外的不弹
+func test_bolt_chain() -> void:
+	var hero = await _hero("hu_mountain_king", Vector2(800, 800), [0])
+	var upgrades = _cards(hero)
+	ok(upgrades.grant("bolt_chain"), "拿到'连锁'")
+	var t1 = await _grunt(hero.global_position + Vector2(300, 0))
+	var close_one = await _grunt(hero.global_position + Vector2(540, 0))   # 离落点 240 < 250
+	var far_one = await _grunt(hero.global_position + Vector2(600, 0))     # 离落点 300 > 250
+	var t1_hp: float = t1.hp
+	var close_hp: float = close_one.hp
+	var far_hp: float = far_one.hp
+	ok(hero.cast_skill(0, Vector2.ZERO, t1), "对第一个敌人放风暴之锤")
+	near(t1_hp - t1.hp, 100.0, 0.01, "第一个目标挨满 100")
+	near(close_hp - close_one.hp, 50.0, 0.01, "连锁：240 内的另一个敌人挨 50（100 × 0.5）")
+	near(far_one.hp, far_hp, 0.01, "300 外的不挨")
+	ok(not close_one.is_stunned(), "连锁的第二个目标不眩晕")
+	near(float(t1._stun_until) - GameClock.now, 2.0, 0.05, "第一个目标照常晕 2 秒")
+
+
+## 震地锤（带 talent 的卡，grant() 不看天赋）：落点 150 内的其他敌人也晕 1 秒，160 的不晕
+func test_bolt_quake() -> void:
+	var hero = await _hero("hu_mountain_king", Vector2(1200, 800), [0])
+	var upgrades = _cards(hero)
+	ok(upgrades.grant("bolt_quake"), "拿到'震地锤'")
+	var t1 = await _grunt(hero.global_position + Vector2(300, 0))
+	var inner = await _grunt(hero.global_position + Vector2(440, 0))    # 离落点 140 < 150
+	var outer = await _grunt(hero.global_position + Vector2(140, 0))    # 离落点 160 > 150
+	ok(hero.cast_skill(0, Vector2.ZERO, t1), "放风暴之锤")
+	near(float(inner._stun_until) - GameClock.now, 1.0, 0.05, "震地锤：落点 140 内的敌人晕 1 秒")
+	ok(not outer.is_stunned(), "160 的不晕")
+	near(float(t1._stun_until) - GameClock.now, 2.0, 0.05, "第一个目标还是锤子的 2 秒")
+
+
+## 二次震击（带 talent 的卡）：第一下不进冷却；1 秒后再放成功、第二下 30（60 × 0.5）、
+## 放完进正常冷却 6 秒；8.5 秒没放第二次的，冷却从过期那一刻起算
+func test_clap_recast() -> void:
+	var hero = await _hero("hu_mountain_king", Vector2(800, 800), [1])
+	var upgrades = _cards(hero)
+	ok(upgrades.grant("clap_double"), "拿到'二次震击'")
+	var g1 = await _grunt(hero.global_position + Vector2(200, 0))
+	var hp0: float = g1.hp
+	hero.mana = hero.max_mana()
+	ok(hero.cast_skill(1), "放第一下雷霆一击")
+	near(hp0 - g1.hp, 60.0, 0.01, "第一下 60")
+	near(hero.skills[1].cooldown_left, 0.0, 0.001, "放完第一次冷却显示 0")
+	await seconds(1.0)
+	var g2 = await _grunt(hero.global_position + Vector2(-200, 0))
+	hero.mana = hero.max_mana()
+	var hp1: float = g2.hp
+	ok(hero.cast_skill(1), "1 秒后能再放")
+	near(hp1 - g2.hp, 30.0, 0.01, "第二下 30（60 × 0.5）")
+	near(hero.skills[1].cooldown_left, 6.0, 0.05, "第二下放完进正常冷却 6 秒")
+	# 窗口过期：另一个英雄放完不下，8.5 秒后再看冷却
+	var hero2 = await _hero("hu_mountain_king", Vector2(1800, 800), [1])
+	var upgrades2 = _cards(hero2)
+	ok(upgrades2.grant("clap_double"), "第二个英雄也拿到'二次震击'")
+	hero2.mana = hero2.max_mana()
+	ok(hero2.cast_skill(1), "放第一下")
+	near(hero2.skills[1].cooldown_left, 0.0, 0.001, "第一下不进冷却")
+	await seconds(8.5)
+	near(hero2.skills[1].cooldown_left, 5.5, 0.05, "8.5 秒没放第二次：冷却 6 − 0.5 = 5.5，从过期那一刻起算")
 
 
 # ---------------------------------------------------------------------------
@@ -491,6 +601,110 @@ func test_avatar_quick() -> void:
 	var upgrades = _cards(hero)
 	ok(upgrades.grant("avatar_quick"), "拿到'快速化身'")
 	near(hero.skill_runtime(3).cooldown_total(), 180.0 * 0.833, 0.05, "冷却 180 × 0.833 ≈ 150 秒")
+
+
+# ---------------------------------------------------------------------------
+# 深度冰冻、分裂
+# ---------------------------------------------------------------------------
+
+## 量一个敌人从被冻住到解开经过了几秒（自己累计的时间，不用全局帧号）。
+## 返回 {stunned: 是否冻过, duration: 冻了几秒}
+func _measure_stun_seconds(target, max_seconds: float) -> Dictionary:
+	var stunned := false
+	var frozen_at := 0.0
+	for i in int(max_seconds * 60.0) + 30:
+		await frames(1)
+		if not stunned and target.is_stunned():
+			stunned = true
+			frozen_at = GameClock.now
+		elif stunned and not target.is_stunned():
+			break
+	var duration := 0.0
+	if stunned:
+		duration = GameClock.now - frozen_at
+	return {"stunned": stunned, "duration": duration}
+
+
+## 深度冰冻（带 talent 的卡）：离中心 40 像素的敌人冻 2 秒，四波只冻这一次（每波重冻会是 2.75+）；
+## 离中心 80 的不冻。代放组合：水元素代放的暴风雪也会冻，同样一次施法只冻一次
+func test_deepfreeze() -> void:
+	var hero = await _hero("hu_archmage", Vector2(800, 800), [0])
+	var upgrades = _cards(hero)
+	ok(upgrades.grant("blizzard_deepfreeze"), "拿到'深度冰冻'")
+	var center: Vector2 = hero.global_position + Vector2(300, 0)
+	var inner = await _grunt(center + Vector2(40, 0))
+	var outer = await _grunt(center + Vector2(80, 0))
+	ok(hero.cast_skill(0, center), "放暴风雪（站着引导四波）")
+	var result: Dictionary = await _measure_stun_seconds(inner, 4.0)
+	ok(bool(result["stunned"]), "离中心 40 的敌人被冻住")
+	near(float(result["duration"]), 2.0, 0.1, "一次施法只冻一次：总共冻 2 秒（四波都重冻会是 2.75 秒以上）")
+	ok(not outer.is_stunned(), "离中心 80 的不冻（44 = 110 × 0.4 圈外）")
+	# 代放 + 深度冰冻：代放的暴风雪也冻，同样只冻一次
+	var hero2 = await _hero("hu_archmage", Vector2(1800, 800), [0, 1])
+	var upgrades2 = _cards(hero2)
+	ok(upgrades2.grant("blizzard_deepfreeze"), "拿到'深度冰冻'")
+	ok(upgrades2.grant("blizzard_delegate"), "拿到'水元素代放'")
+	hero2.mana = hero2.max_mana()
+	ok(hero2.cast_skill(1), "召出水元素")
+	await frames(2)
+	eq(hero2.summons.size(), 1, "1 个水元素")
+	var center2: Vector2 = hero2.summons[0].global_position + Vector2(200, 0)
+	var target2 = await _grunt(center2)
+	ok(hero2.cast_skill(0, center2), "代放暴风雪（英雄不用站着）")
+	eq(hero2.channel_count(), 0, "英雄不进入引导")
+	var result2: Dictionary = await _measure_stun_seconds(target2, 4.0)
+	ok(bool(result2["stunned"]), "代放的暴风雪也把敌人冻住")
+	near(float(result2["duration"]), 2.0, 0.1, "代放的四波同样只冻一次：总共冻 2 秒")
+
+
+## 分裂（带 talent 的卡）：水元素（血 400）死了以后原地出现 2 个血 140 的小水元素
+## （400 × 0.35），攻击 7（17.5 × 0.4），剩下的存活时间照旧；小的死了不再分裂
+func test_water_split() -> void:
+	var hero = await _hero("hu_archmage", Vector2(800, 800), [1])
+	var upgrades = _cards(hero)
+	ok(upgrades.grant("water_split"), "拿到'分裂'")
+	eq(hero.skill_flags("water_elemental"), ["split_on_death"], "开关登记了")
+	hero.mana = hero.max_mana()
+	ok(hero.cast_skill(1), "召出水元素")
+	await frames(2)
+	eq(hero.summons.size(), 1, "1 个水元素")
+	var parent = hero.summons[0]
+	near(parent.max_hp(), 400.0, 0.01, "水元素血 400")
+	var life: float = parent.timed_life_until
+	parent.take_damage(999999.0, hero, "spell", true)
+	ok(parent.dead, "水元素死了")
+	# 死亡是每 0.5 秒看一次，最多等 1.5 秒
+	var smalls: Array = []
+	for i in 90:
+		await frames(1)
+		if hero.summons.size() == 2:
+			smalls = hero.summons.duplicate()
+			break
+	eq(smalls.size(), 2, "原地出现 2 个小水元素")
+	for s in smalls:
+		near(s.max_hp(), 140.0, 0.01, "小的血 140（400 × 0.35）")
+		near(s.modifiers.get_value("attack_damage"), 17.5 * 0.4, 0.001, "小的攻击 7（17.5 × 0.4）")
+		near(s.timed_life_until, life, 0.2, "剩下的存活时间照旧")
+	# 小的死了不再分裂
+	smalls[0].take_damage(999999.0, hero, "spell", true)
+	await seconds(0.9)
+	eq(hero.summons.size(), 1, "小水元素死了没有再分裂")
+	ok(hero.summons[0] == smalls[1], "剩下的还是另一个小的")
+
+
+## 到了时间自己消失的水元素不算“死亡”：不分裂（分出来的小的没有剩下的存活时间，只会白响两声）
+func test_water_split_skips_expired() -> void:
+	var hero = await _hero("hu_archmage", Vector2(800, 800), [1])
+	var upgrades = _cards(hero)
+	ok(upgrades.grant("water_split"), "拿到'分裂'")
+	hero.mana = hero.max_mana()
+	ok(hero.cast_skill(1), "召出水元素")
+	await frames(2)
+	eq(hero.summons.size(), 1, "1 个水元素")
+	hero.summons[0].timed_life_until = GameClock.now + 0.1
+	await seconds(2.0)
+	eq(hero.summons.size(), 0, "到点的水元素消失了")
+	eq(hero._split_children.size(), 0, "到点消失的没有分裂")
 
 
 # ---------------------------------------------------------------------------
