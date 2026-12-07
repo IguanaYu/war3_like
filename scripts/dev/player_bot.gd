@@ -2,7 +2,8 @@ extends Node
 ## 代打机器人（PT-02）：替玩家操作英雄——按路线打营地、学技能、放技能、残血
 ## 撤退回血、用补给、选三选一、开打新营地之前先整备、打不动的营地先放着；
 ## 配合和走位（02b）：点名营地（5.4 的 d 步）、远程英雄不被贴身（5.4 的 b2 步、5.9）、
-## 防守信号与回防（5.10）、轨迹（5.11）。
+## 防守信号与回防（5.10）、轨迹（5.11）；
+## 大招（02d）：任何状态都想一想放不放——群体传送保命 / 回防、残血开天神下凡。
 ## 轨迹通过记录器的 extras 并进记录（03 的启动器来做）。
 ## 不进正式场景，由单局启动器（PT-03）挂到关卡场景上；测试里自己挂。
 ## 只走玩家的正式入口（PT 总览 3.4）：issue_move / issue_attack / issue_attack_move、
@@ -174,6 +175,8 @@ func _think() -> void:
 		return
 	_pick_blueprint()
 	_learn()
+	if _try_ultimate():
+		return
 	if _retreating:
 		_tick_retreat()
 		return
@@ -458,8 +461,12 @@ func _learn() -> void:
 	_learn_waiting = false
 
 
-## 学哪个（5.5）：召唤物 > 点 / 敌人目标 > 其余 none > passive > ally
+## 学哪个（5.5）：大招 > 召唤物 > 点 / 敌人目标 > 其余 none > passive > ally。
+## 大招一能学（英雄 6 级）就先学（02d，主对话 2026-12-07 加）：以前它排在最后一个，6 级时的技能点
+## 先被召唤物和点目标分光，要到 8 级才学得到，真实对局里一次都没放过
 func _skill_rank(data: SkillData) -> int:
+	if data.ultimate:
+		return 0
 	var t: String = data.target
 	if t == "none" and data.summon_key != "":
 		return 1
@@ -472,6 +479,63 @@ func _skill_rank(data: SkillData) -> int:
 	if t == "ally":
 		return 5
 	return 6
+
+
+## 大招（02d）：不管在打营地、撤退还是回防，学完技能先看一眼大招能不能放，
+## 放成了返回真（这一想到此为止）。还是只走玩家的正式入口。
+## ult_use 为假、英雄死了、没学过大招、冷却没好、蓝不够都不放。
+## 群体传送（ally）两种情况放，目标都是友军主基地（要有效、没被打掉）：
+## 保命（血量比例低于撤退线的一半、英雄周围 250 像素内至少 2 个敌人）和
+## 回防（上一步的状态是 defend、人离回防的点超过 800 像素）。
+## 天神下凡（none）：血量比例低于 0.5、英雄周围 300 像素内至少 3 个敌人时开；
+## "只在重营放"的老规则还在 _cast() 里，不动。
+func _try_ultimate() -> bool:
+	if not _pb("ult_use") or hero.dead:
+		return false
+	var skill := -1
+	for i in hero.skill_count():
+		if hero.skill_level(i) > 0 and hero.skill_data(i).ultimate:
+			skill = i
+			break
+	if skill < 0:
+		return false
+	var data: SkillData = hero.skill_data(skill)
+	if data.target == "ally":
+		var ally: Dictionary = game.side("ally")
+		var hall = ally.get("hall")
+		if not is_instance_valid(hall) or hall.dead:
+			return false
+		var save_self := _hp_ratio() < _pf("retreat_hp_ratio") * 0.5 \
+			and _enemies_near(hero.global_position, float(data.radius_px)) >= 2
+		var from_stand: float = hero.global_position.distance_to(_stand_point())
+		var go_home := state == "defend" and from_stand > 800.0
+		if not save_self and not go_home:
+			return false
+		if hero.can_cast(skill, hall.global_position, hall) \
+				and hero.cast_skill(skill, hall.global_position, hall):
+			_trace.append({"t": GameClock.now, "kind": "cast", "skill": skill})
+			return true
+		return false
+	if data.target == "none":
+		if _hp_ratio() >= 0.5 or _enemies_near(hero.global_position, 300.0) < 3:
+			return false
+		if hero.cast_skill(skill):
+			_trace.append({"t": GameClock.now, "kind": "cast", "skill": skill})
+			return true
+	return false
+
+
+## 英雄周围半径内的活敌人数：World.units 里活着、和英雄敌对的单位
+func _enemies_near(pos: Vector2, radius: float) -> int:
+	var count := 0
+	for unit in World.units:
+		if not is_instance_valid(unit) or unit.dead or unit.player == null:
+			continue
+		if not World.is_hostile(hero.player, unit.player):
+			continue
+		if unit.global_position.distance_to(pos) <= radius:
+			count += 1
+	return count
 
 
 ## 三选一（5.6）。第一次看到这份候选记下时间，等够才选

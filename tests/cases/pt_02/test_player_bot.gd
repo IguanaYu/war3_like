@@ -45,8 +45,9 @@ func _profile(key: String, overrides: Dictionary) -> Dictionary:
 	return result["profile"]
 
 
-## 开一局教学关（重开时先清掉上一局的世界、机器人、关卡场景）
-func _open_level(key: String) -> void:
+## 开一局（重开时先清掉上一局的世界、机器人、关卡场景）。
+## 英雄不是默认解锁的（比如山丘之王）要先 SaveData.heroes[key] = true
+func _open_level(key: String, hero_key: String = "hu_archmage") -> void:
 	if bot != null and is_instance_valid(bot):
 		bot.free()
 	bot = null
@@ -58,7 +59,7 @@ func _open_level(key: String) -> void:
 	World.rng.seed = 20261128
 	game = MAIN.instantiate()
 	game.level_key = key
-	game.hero_key = "hu_archmage"
+	game.hero_key = hero_key
 	game.blueprint_seed_override = 20261128
 	tree.root.add_child(game)
 
@@ -84,6 +85,23 @@ func _summon_skill(hero) -> int:
 		if data.target == "none" and data.summon_key != "":
 			return i
 	return -1
+
+
+## 按技能的 data key 找下标（大招不写死数字）；没有返回 -1
+func _find_skill_by_key(hero, key: String) -> int:
+	for i in hero.skill_count():
+		if String(hero.skill_data(i).key) == key:
+			return i
+	return -1
+
+
+## 轨迹里有没有这样一条放技能记录（skill 是技能下标）
+func _trace_has_cast(ult: int) -> bool:
+	for row in bot.trace():
+		if row is Dictionary and String(row.get("kind", "")) == "cast" \
+				and int(row.get("skill", -1)) == ult:
+			return true
+	return false
 
 
 ## 等斥候营被清掉，最多 45 秒。返回营地节点（null = 没等到）
@@ -423,3 +441,99 @@ func test_camp_names_tell_twins_apart() -> void:
 	eq(ruin_names.size(), 2, "标准关有两个古老废墟")
 	ok(ruin_names.has("ruin@200,700") and ruin_names.has("ruin@2360,1220"),
 		"两个废墟的名字是 ruin@200,700 和 ruin@2360,1220（实际 %s）" % str(ruin_names))
+
+
+## 大招画像参数（02d）：默认开、新手关、--bot 能覆盖
+func test_ult_use_profile_param() -> void:
+	await frames(2)
+	for key in ["expert", "average"]:
+		var merged: Dictionary = Bot.merged(key, {})
+		ok(merged["errors"].is_empty(), "画像 %s 合并没有错误（%s）" % [key, str(merged["errors"])])
+		eq(bool(merged["profile"]["ult_use"]), true, "%s 的 ult_use 是真（用默认）" % key)
+	var novice: Dictionary = Bot.merged("novice", {})
+	ok(novice["errors"].is_empty(), "novice 合并没有错误")
+	eq(bool(novice["profile"]["ult_use"]), false, "novice 的 ult_use 是假（新手不放技能）")
+	var off: Dictionary = Bot.merged("expert", {"ult_use": false})
+	ok(off["errors"].is_empty(), "--bot ult_use=false 不记错误")
+	eq(bool(off["profile"]["ult_use"]), false, "--bot ult_use=false 能覆盖默认的真")
+
+
+## 保命传送（02d）：血量掉到撤退线的一半以下、身边有敌人，大法师用群体传送
+## 直接传回友军主基地。敌兵打不死英雄的办法选了“每帧把血量按住”：
+## 不碰敌兵的内部状态，改动最小；血量被按住也不影响断言（看冷却和位置）
+func test_ult_mass_teleport_saves_low_hero() -> void:
+	await frames(2)
+	_open_level("tutorial")
+	_attach_bot(_profile("expert", {}))
+	var hero = game.hero
+	hero.gain_xp(2100.0)   # 直接练到 6 级，6 个技能点
+	var ult := _find_skill_by_key(hero, "mass_teleport")
+	ok(ult >= 0, "大法师有群体传送")
+	if ult < 0:
+		return
+	eq(hero.learn_skill(ult), true, "测试替机器人先学群体传送")
+	var ally: Dictionary = game.side("ally")
+	var hall = ally.get("hall")
+	ok(is_instance_valid(hall) and not hall.dead, "友军主基地在")
+	if not is_instance_valid(hall) or hall.dead:
+		return
+	hero.hp = hero.max_hp() * 0.25   # 低于撤退线 0.6 的一半
+	var enemy_player = World.player_of_team(World.TEAM_ENEMY)
+	var spawned: Array = []
+	for j in 2:
+		spawned.append(World.spawn_unit("or_grunt", enemy_player,
+			hero.global_position + Vector2(110.0, 0.0).rotated(TAU * float(j) / 2.0)))
+	var cast_seen := false
+	for i in 3 * 60:
+		await frames(1)
+		if not is_instance_valid(hero) or hero.dead:
+			break
+		hero.hp = hero.max_hp() * 0.25   # 每帧按住血量，别让两个敌兵把英雄打死
+		if hero.cooldown_left(ult) > 0.0:   # 群体传送只有这一处会放，冷却在转就是放成了
+			cast_seen = true
+			break
+	ok(cast_seen, "3 秒内放了保命传送")
+	ok(hero.global_position.distance_to(hall.global_position) <= 300.0,
+		"英雄传到了友军主基地旁（离主基地 %d 像素）" % int(hero.global_position.distance_to(hall.global_position)))
+	ok(_trace_has_cast(ult), "轨迹里有放大招的 cast 记录")
+	for unit in spawned:
+		if is_instance_valid(unit):
+			unit.free()
+
+
+## 残血开大（02d）：山丘之王血量低于一半、身边 300 像素内有 3 个敌人，
+## 直接开天神下凡（不在营地边上，_cast 的“只在重营放”管不着这一路）。
+## 同样每帧按住血量：开大会回 500 血，按回去也不影响断言（断言只看冷却和轨迹）
+func test_ult_avatar_at_low_hp() -> void:
+	await frames(2)
+	SaveData.heroes["hu_mountain_king"] = true   # main.gd 会把没解锁的英雄退回默认
+	_open_level("standard", "hu_mountain_king")
+	_attach_bot(_profile("expert", {}))
+	var hero = game.hero
+	eq(String(hero.stats.key), "hu_mountain_king", "这局的英雄是山丘之王")
+	hero.gain_xp(2100.0)   # 直接练到 6 级，6 个技能点
+	var ult := _find_skill_by_key(hero, "avatar")
+	ok(ult >= 0, "山丘之王有天神下凡")
+	if ult < 0:
+		return
+	eq(hero.learn_skill(ult), true, "测试替机器人先学天神下凡")
+	hero.hp = hero.max_hp() * 0.45   # 低于一半
+	var enemy_player = World.player_of_team(World.TEAM_ENEMY)
+	var spawned: Array = []
+	for j in 3:
+		spawned.append(World.spawn_unit("or_grunt", enemy_player,
+			hero.global_position + Vector2(110.0, 0.0).rotated(TAU * float(j) / 3.0)))
+	var cast_seen := false
+	for i in 3 * 60:
+		await frames(1)
+		if not is_instance_valid(hero) or hero.dead:
+			break
+		hero.hp = hero.max_hp() * 0.45   # 每帧按住血量，别让三个敌兵把英雄打死
+		if hero.cooldown_left(ult) > 0.0:   # 天神下凡冷却 180 秒，在转就是放成了
+			cast_seen = true
+			break
+	ok(cast_seen, "3 秒内开了天神下凡（冷却 %s）" % str(hero.cooldown_left(ult)))
+	ok(_trace_has_cast(ult), "轨迹里有放大招的 cast 记录")
+	for unit in spawned:
+		if is_instance_valid(unit):
+			unit.free()
