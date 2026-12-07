@@ -27,6 +27,7 @@ var _seq: int = 0
 var _card_remaining := 0.0
 var _last_tick := 0.0
 var _current_card: Dictionary = {}
+var _drawer_open: bool = false   # 抽屉（RailPanel）开着：卡收起、队列暂停，关闭后接着播
 var _detail_open: bool = false
 var _detail_mode: String = ""    # "report" / "ally" / "hero"
 var _detail_rows: Array = []
@@ -160,6 +161,8 @@ func _process(_delta: float) -> void:
 	var blocked := _is_blocked()
 	for button in [_ally_button, _report_button, _hero_button]:
 		button.disabled = blocked
+	if _drawer_open:
+		return    # 抽屉盖着这块：卡的倒计时停住，不从队列里取下一张
 	if _detail_open:
 		if not blocked and now >= _next_refresh:
 			_next_refresh = now + 0.2
@@ -242,7 +245,8 @@ func _enqueue(payload: Dictionary) -> void:
 		return
 	_queue.append(payload)
 	_trim_queue()
-	if _card_remaining <= 0.0 and not _queue.is_empty():
+	# 抽屉开着时只排队，不抽下一张（关掉以后从这里接着播）
+	if not _drawer_open and _card_remaining <= 0.0 and not _queue.is_empty():
 		_show_card(_queue.pop_front())
 
 
@@ -270,7 +274,7 @@ func _show_card(payload: Dictionary) -> void:
 		body.append("…")
 	_card_body.text = "\n".join(body)
 	_card_body.modulate = _audience_color(payload)
-	_card_panel.visible = not _detail_open
+	_card_panel.visible = not _detail_open and not _drawer_open
 
 
 # ---------------------------------------------------------------------------
@@ -312,10 +316,21 @@ func close_detail() -> bool:
 		return false
 	_detail_open = false
 	_detail_panel.visible = false
-	# 还没播完的通知卡继续播
-	if _card_remaining > 0.0:
+	# 还没播完的通知卡继续播（抽屉开着时仍然收着）
+	if _card_remaining > 0.0 and not _drawer_open:
 		_card_panel.visible = true
 	return true
+
+
+## 右上抽屉开合（V3-05）。打开：关掉详情、把正在播的卡收起来（队列不动，
+## 之后进来的战报照常排队）；关闭：队列里的卡接着播
+func set_drawer_open(open: bool) -> void:
+	_drawer_open = open
+	if open:
+		_card_remaining = 0.0
+		_current_card = {}
+		_card_panel.hide()
+		close_detail()
 
 
 func _fill_detail(rows: Array) -> void:

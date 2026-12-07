@@ -53,6 +53,23 @@ func _run() -> void:
 		problems += await _check(validator, "blueprint picker %s" % viewport_size)
 	shell.game.hud.set_build_picker_open(false)
 	root.size = Vector2i(1280, 720)
+	# 抽屉（V3-05）：清掉英雄商店以后开买页，再切卖页；尺寸换 1024 x 768 再各查一遍
+	var shop_camp: Node = null
+	for camp2 in world.camps:
+		if is_instance_valid(camp2) and camp2.camp_instance_id == "tutorial_shop":
+			shop_camp = camp2
+	if shop_camp != null:
+		shell.game.hero.teleport_to(shop_camp.global_position)
+		for guard in shop_camp.guards.duplicate():
+			guard.take_damage(10000.0, shell.game.hero, "spell", true)
+		for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+			root.size = viewport_size
+			shell.game.hud.open_rail("shop")
+			problems += await _check(validator, "hero shop drawer %s" % viewport_size)
+			shell.game.hud.rail.get_node("Panel/Box/FooterRow/Tab_sell").pressed.emit()
+			problems += await _check(validator, "hero shop sell %s" % viewport_size)
+			shell.game.hud.close_rail()
+		root.size = Vector2i(1280, 720)
 	var clock: Node = root.get_node("GameClock")
 	clock.now = 160.0
 	await physics_frame

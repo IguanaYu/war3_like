@@ -19,6 +19,7 @@ const BattleFeedback := preload("res://scripts/ui/battle_feedback.gd")
 const SustainStrip := preload("res://scripts/ui/sustain_strip.gd")
 const InspectPanel := preload("res://scripts/ui/inspect_panel.gd")
 const AllyBlueprintPicker := preload("res://scripts/ui/ally_blueprint_picker.gd")
+const RailPanelScript := preload("res://scripts/ui/rail_panel.gd")
 
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
@@ -59,6 +60,7 @@ var inspect_panel: InspectPanel
 var command_hint_label: Label
 var blueprint_open_button: Button
 var blueprint_picker: AllyBlueprintPicker
+var rail: RailPanel                       # 右上抽屉（V3-05）：商店、06 技能三选一、08 队友三选一
 var shop_buttons: Dictionary = {}        # 商店类型 -> 按钮（V3-05）
 var _level_camp_types: Dictionary = {}   # 关卡里有的据点类型：setup 算一次，商店行按它决定显示哪几个按钮
 
@@ -156,6 +158,9 @@ func refresh() -> void:
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
 		alert_label.text = ""
+	# 分出胜负时收掉抽屉（main._end 只关蓝图弹窗，main.gd 不为此改）
+	if main.ended and rail.is_open():
+		close_rail()
 
 
 func _refresh_enemy_wave() -> void:
@@ -260,10 +265,47 @@ func _refresh_shop_row() -> void:
 			button.tooltip_text = ""
 
 
-## 打开右上抽屉（V3-05 的下一个界面块接线：商店、06 的技能三选一、08 的队友三选一都走这里）。
-## 抽屉（RailPanel）还没挂上来，先占位
+## 打开右上抽屉（V3-05 商店；06 加 "hero_cards"，08 加 "ally_techs"）。
+## 不是弹窗：不暂停、不挡世界操作；抽屉自己的矩形会吃掉落在它上面的鼠标
 func open_rail(kind: String) -> void:
-	pass
+	if main == null or not is_instance_valid(main) or main.ended or String(main.load_error) != "":
+		return
+	if kind != "shop" or main.shops == null or not is_instance_valid(main.shops):
+		return
+	# 商店没开门就不开抽屉（按钮灰的时候按了不开）
+	if not main.shops.is_open("hero_shop"):
+		return
+	# 和打开蓝图弹窗前一样：收掉待选、查看和拖拽
+	main.hero_command.cancel_pending_targeting()
+	main.hero_command.clear_inspection()
+	main.camera.cancel_drag()
+	battle_feedback.set_drawer_open(true)
+	rail.show_shop(main.shops.hero_shop_request())
+
+
+## 关闭右上抽屉。「关闭」按钮和 Esc 都走这里。没开返回 false
+func close_rail() -> bool:
+	if rail == null or not is_instance_valid(rail) or not rail.is_open():
+		return false
+	rail.close()
+	battle_feedback.set_drawer_open(false)
+	return true
+
+
+## 抽屉里按了一行商店货：按页签买卖，然后不管成败都重开这一页
+## （金币、价钱、灰态跟着变）。没买成给一句提示
+func _on_rail_action(tab: String, id: String) -> void:
+	if main == null or not is_instance_valid(main) or main.ended:
+		return
+	if main.shops == null or not is_instance_valid(main.shops):
+		return
+	if tab == "buy":
+		if not main.shops.buy(id):
+			var pos: Vector2 = main.hero.global_position if main.hero != null and is_instance_valid(main.hero) else Vector2.ZERO
+			EventBus.alert.emit("没买成：金币不够或物品栏满了", pos)
+	elif tab == "sell":
+		main.shops.sell(int(id))
+	rail.show_shop(main.shops.hero_shop_request())
 
 
 ## 命令提示文本变化时立即刷新（V2-04）
@@ -359,10 +401,19 @@ func toggle_pause() -> void:
 
 
 ## 选技能目标时按 Esc 是"取消"，不弹菜单。hero_command 排在场景树后面，会先收到这一下并吞掉。
-## 已经分出胜负的两秒里也不弹：结算画面马上就来
+## 已经分出胜负的两秒里也不弹：结算画面马上就来。
+## 剩下的按层关：抽屉 → 战报详情 → 蓝图弹窗 → 暂停菜单
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		if main != null and is_instance_valid(main) and main.ended:
+			return
+		if rail != null and is_instance_valid(rail) and rail.is_open():
+			close_rail()
+			get_viewport().set_input_as_handled()
+			return
+		if battle_feedback.is_detail_open():
+			battle_feedback.close_detail()
+			get_viewport().set_input_as_handled()
 			return
 		if blueprint_picker.visible:
 			close_build_picker_requested.emit()
@@ -543,7 +594,7 @@ func _build() -> void:
 	root.add_child(battle_feedback)
 
 	# 商店行（V3-05）：右上 x=920–1272、y=160–192。关卡里没有对应据点的按钮隐藏，
-	# 清掉守卫以前是灰的；按下去开右上抽屉（V3-05 的界面块接线，这里先占位）
+	# 清掉守卫以前是灰的；按下去开右上抽屉
 	var shop_row := HBoxContainer.new()
 	shop_row.name = "ShopRow"
 	shop_row.add_theme_constant_override("separation", 4)
@@ -627,6 +678,14 @@ func _build() -> void:
 	inspect_panel = InspectPanel.new()
 	inspect_panel.name = "InspectPanel"
 	root.add_child(inspect_panel)
+
+	# 右上抽屉（V3-05）：打开时盖住战报卡和查看卡的位置，暂停菜单还在它上面。
+	# 直接挂在 Root 下：界面越界检查要能如实查它和别的控件重不重叠（宽 328，不压英雄面板）
+	rail = RailPanelScript.new()
+	rail.name = "RailPanel"
+	root.add_child(rail)
+	rail.closed.connect(func() -> void: battle_feedback.set_drawer_open(false))
+	rail.action_requested.connect(_on_rail_action)
 
 	# 暂停菜单
 	pause_menu = PauseMenu.new()

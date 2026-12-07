@@ -1,7 +1,7 @@
 extends "res://tests/support/test_case.gd"
 ## V3-05 第二块（右上角排版）：工具栏 / 商店行 / 待选行 / 战报卡 / 查看卡都在 UITheme.RAIL 的位置上、
 ## 商店行按关卡据点决定显示哪几个按钮、按开门状态设灰、清掉商店以后能点、
-## 蓝图入口挪进待选行以后入口还在。抽屉（RailPanel）和"点一下抽屉打开"是下一个界面块，不在这里测。
+## 蓝图入口挪进待选行以后入口还在。抽屉（RailPanel）和"点一下抽屉打开"在 test_rail_panel.gd 里测。
 
 const TEST_SAVE := "user://test_v3_05_rail_save.json"
 
