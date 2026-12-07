@@ -13,6 +13,7 @@ signal respawned(hero: Node)
 
 const SkillRuntimeScript := preload("res://scripts/skills/skill_runtime.gd")
 const SkillEffectsScript := preload("res://scripts/skills/skill_effects.gd")
+const HeroItemsScript := preload("res://scripts/units/hero_items.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
 const UnitScript := preload("res://scripts/units/unit.gd")
@@ -29,6 +30,7 @@ var agility: float = 0.0
 var intelligence: float = 0.0
 var skills: Array = []              # 四个 SkillRuntime，顺序对应 Q W E R
 var summons: Array = []             # 自己召唤出来、还活着的单位
+var items: HeroItemsScript          # 6 格物品栏（V3-04），setup() 末尾建好
 var respawn_seconds: float = 0.0    # 这次要等多久
 var respawn_bonus_seconds: float = 0.0   # 局外天赋对复活时间的修正（负数 = 更快），main.gd 开局设置
 
@@ -40,6 +42,8 @@ var _spawn_pos := Vector2.ZERO
 # 平时只是跟着记；调数值页面改了英雄数据后 refresh_from_data() 靠它们重算，成长和加成都不会丢
 var _growth := {"str": 0.0, "agi": 0.0, "int": 0.0}
 var _bonus := {"str": 0.0, "agi": 0.0, "int": 0.0}
+# 技能倍率表（V3-04）：{来源名: {技能 key: {项目: 倍率}}}。装备登记在 "items" 名下，06 的技能卡接着用
+var _skill_mods: Dictionary = {}
 
 
 # ---------------------------------------------------------------------------
@@ -64,6 +68,10 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 	_refresh_bases()
 	hp = max_hp()
 	mana = max_mana()
+	# 每秒回血是装备加出来的属性（恢复戒指），基础值 0；父类的属性表里只有 mana_regen
+	modifiers.set_base("hp_regen", 0.0)
+	items = HeroItemsScript.new()
+	items.setup(self)
 
 
 func _ready() -> void:
@@ -85,6 +93,10 @@ func _physics_process(delta: float) -> void:
 
 func _tick_common(delta: float) -> void:
 	super._tick_common(delta)
+	# 装备的每秒回血（恢复戒指），和父类的回蓝一样按帧结算。死了不进来（_physics_process 提前返回）
+	var regen := modifiers.get_value("hp_regen")
+	if regen > 0.0:
+		hp = minf(max_hp(), hp + regen * delta)
 	for s in skills:
 		s.tick(delta)
 	_tick_channel()
@@ -278,6 +290,34 @@ func refresh_from_data() -> void:
 	hp = minf(hp, max_hp())
 	mana = minf(mana, max_mana())
 	overlay.queue_redraw()
+	# 装备的数值也按新底表重算（调数值页面改了装备的数，英雄身上立刻跟着变）
+	if items != null:
+		items.apply_all()
+
+
+# ---------------------------------------------------------------------------
+# 技能倍率与物品栏（V3-04）
+# ---------------------------------------------------------------------------
+
+## 登记一个来源对各个技能的倍率。mods 形如 {技能 key: {项目: 倍率}}。同名的再登记就是覆盖
+func set_source_mods(source: String, mods: Dictionary) -> void:
+	_skill_mods[source] = mods
+
+
+## 某个技能某一项目的总倍率：把所有来源的乘起来。没人加过返回 1.0
+func skill_mod(skill_key: String, stat: String) -> float:
+	var result := 1.0
+	for mods in _skill_mods.values():
+		var stat_mods: Dictionary = mods.get(skill_key, {})
+		if stat_mods.is_empty():
+			continue
+		result *= float(stat_mods.get(stat, 1.0))
+	return result
+
+
+## 技能现在的范围半径（数据里的 radius_px 乘上范围倍率）
+func skill_radius(data: SkillData) -> float:
+	return data.radius_px * skill_mod(data.key, "radius_mult")
 
 
 # ---------------------------------------------------------------------------
@@ -478,7 +518,7 @@ func _perform_attack() -> void:
 	var p: Dictionary = skills[index].params()
 	if World.rng.randf() >= float(p.get("chance", 0.0)):
 		return
-	target.take_damage(float(p.get("damage", 0.0)), self, "spell", true)
+	target.take_damage(float(p.get("damage", 0.0)) * skill_mod("bash", "damage_mult"), self, "spell", true)
 	if is_instance_valid(target) and not target.dead:
 		target.apply_stun(float(p.get("stun", 1.0)))
 

@@ -18,7 +18,7 @@ static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target
 		"water_elemental":
 			_summon(hero, data, p)
 		"storm_bolt":
-			_storm_bolt(hero, p, target)
+			_storm_bolt(hero, data, p, target)
 		"thunder_clap":
 			_thunder_clap(hero, data, p)
 		"avatar":
@@ -33,23 +33,25 @@ static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target
 static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2) -> void:
 	var p := data.params(level)
 	var damage := float(p.get("wave_damage", 0.0))
-	for u in UnitGrid.query(center, data.radius_px):
+	# 范围吃装备等加的倍率（冰霜法杖），查询、判断、特效都用同一个数
+	var radius: float = hero.skill_radius(data)
+	for u in UnitGrid.query(center, radius):
 		if not _is_enemy_of(hero, u):
 			continue
-		if u.global_position.distance_to(center) > data.radius_px:
+		if u.global_position.distance_to(center) > radius:
 			continue
 		u.take_damage(damage, hero, "spell", true)
 	# 一波冰雨：圈里炸开一圈蓝色的点
-	Fx.burst(center, Fx.ICE, 16, 0.35, data.radius_px)
-	Fx.ring(center, data.radius_px, Fx.ICE, 0.4)
+	Fx.burst(center, Fx.ICE, 16, 0.35, radius)
+	Fx.ring(center, radius, Fx.ICE, 0.4)
 
 
 static func _summon(hero, data: SkillData, p: Dictionary) -> void:
 	var count := maxi(1, int(p.get("count", 1)))
 	var summon_level := int(p.get("summon_level", 1))
-	# 技能等级越高，召唤物越强
-	var hp_scale := 1.0 + 0.35 * float(summon_level - 1)
-	var damage_scale := 1.0 + 0.4 * float(summon_level - 1)
+	# 技能等级越高，召唤物越强；装备（召唤护符）再乘一层
+	var hp_scale: float = (1.0 + 0.35 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_hp_mult")
+	var damage_scale: float = (1.0 + 0.4 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_damage_mult")
 	for i in count:
 		var pos: Vector2 = hero.global_position + Vector2.from_angle(TAU * float(i) / float(count) + 0.5) * 80.0
 		var unit = World.spawn_unit(data.summon_key, hero.player, pos)
@@ -65,13 +67,14 @@ static func _summon(hero, data: SkillData, p: Dictionary) -> void:
 	Fx.ring(hero.global_position, 110.0, Fx.TELEPORT, 0.5)
 
 
-static func _storm_bolt(hero, p: Dictionary, target) -> void:
+static func _storm_bolt(hero, data: SkillData, p: Dictionary, target) -> void:
 	if target == null or not is_instance_valid(target) or target.dead:
 		return
 	# 一道金光飞过去，到了再炸开。伤害是即时结算的，光只是给人看的
 	Fx.bolt(hero.global_position + Vector2(0.0, -24.0), target.global_position, Fx.HOLY, 0.15)
 	Fx.burst(target.global_position, Fx.HOLY, 8, 0.3, 40.0)
-	target.take_damage(float(p.get("damage", 0.0)), hero, "spell", true)
+	# 伤害吃装备等加的倍率（雷霆护符）
+	target.take_damage(float(p.get("damage", 0.0)) * hero.skill_mod(data.key, "damage_mult"), hero, "spell", true)
 	# 目标可能被这一锤打死了
 	if is_instance_valid(target) and not target.dead:
 		target.apply_stun(float(p.get("stun", 0.0)))
@@ -79,14 +82,17 @@ static func _storm_bolt(hero, p: Dictionary, target) -> void:
 
 static func _thunder_clap(hero, data: SkillData, p: Dictionary) -> void:
 	var center: Vector2 = hero.global_position
-	Fx.ring(center, data.radius_px, Fx.SLOW, 0.45)
-	Fx.burst(center, Fx.SLOW, 14, 0.4, data.radius_px * 0.8)
-	for u in UnitGrid.query(center, data.radius_px):
+	# 范围和伤害都吃装备等加的倍率（雷霆护符）
+	var radius: float = hero.skill_radius(data)
+	var damage: float = float(p.get("damage", 0.0)) * hero.skill_mod(data.key, "damage_mult")
+	Fx.ring(center, radius, Fx.SLOW, 0.45)
+	Fx.burst(center, Fx.SLOW, 14, 0.4, radius * 0.8)
+	for u in UnitGrid.query(center, radius):
 		if not _is_enemy_of(hero, u):
 			continue
-		if u.global_position.distance_to(center) > data.radius_px:
+		if u.global_position.distance_to(center) > radius:
 			continue
-		u.take_damage(float(p.get("damage", 0.0)), hero, "spell", true)
+		u.take_damage(damage, hero, "spell", true)
 		if is_instance_valid(u) and not u.dead:
 			u.apply_slow(float(p.get("slow", 0.5)), float(p.get("slow_seconds", 4.0)))
 
