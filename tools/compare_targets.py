@@ -130,6 +130,8 @@ def stats(records):
     out["level_at_all_cleared"] = median_or(at_clear)
     out["cleared_all"] = len(at_clear)
     out["cleared_ge2"] = sum(1 for r in records if int(r["outcome"].get("camps_cleared", 0)) >= 2)
+    # 这一组每局最长跑多少分钟游戏时间（记录里的 max_minutes；“没分出胜负”是相对它说的）
+    out["cap"] = max([float(r["run_meta"].get("max_minutes") or 0) for r in records], default=0.0)
     return out
 
 
@@ -257,8 +259,9 @@ def main():
             continue
         s = stats(groups[key])
         if s["n"] and s["timeouts"] / s["n"] > 0.20:
-            say("- %s关、%s画像、变体 %s：15 分钟没分出胜负的局 %d / %d，超过 20%%。" % (
-                LEVEL_CN.get(key[1], key[1]), PROFILE_CN.get(key[2], key[2]), key[3], s["timeouts"], s["n"]))
+            say("- %s关、%s画像、变体 %s：%s没分出胜负的局 %d / %d，超过 20%%。" % (
+                LEVEL_CN.get(key[1], key[1]), PROFILE_CN.get(key[2], key[2]), key[3],
+                ("%g 分钟" % s["cap"]) if s["cap"] > 0 else "到时间", s["timeouts"], s["n"]))
     say()
 
     say("## 并排看（过关率、用时中位、清营、阵亡；%s 排在最前）" % first)
