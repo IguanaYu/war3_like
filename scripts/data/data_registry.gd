@@ -22,6 +22,7 @@ var items: Dictionary = {}        # key -> 装备定义
 var meta_heroes: Dictionary = {}  # key -> 英雄在养成里的定义（价钱、介绍）
 var equipment: Dictionary = {}    # key -> equipment.json 里的一件局内装备（原始字典，V3-04）
 var equipment_rules: Dictionary = {}  # equipment.json 里 items 以外的规则（卖价、掉落，V3-04）
+var shops: Dictionary = {}        # key -> shops.json 里的一家商店（原始字典，V3-05）
 var constants: Dictionary = {}
 ## 干净的底表副本：文件名 -> 解析后的 JSON（深拷贝）。调数值页面（Tuning）拿它当"默认值"，
 ## 运行时的调参不会改到这里。DataRegistry 里真正在用的那些字典和对象才是被改的对象
@@ -48,6 +49,7 @@ func reload_all() -> void:
 	items.clear()
 	equipment.clear()
 	equipment_rules.clear()
+	shops.clear()
 	meta_heroes.clear()
 	raw_defaults.clear()
 	load_errors = PackedStringArray()
@@ -80,6 +82,12 @@ func reload_all() -> void:
 	for key in _data_keys(camp_doc.get("creeps", {})):
 		units[key] = UnitStats.from_dict(camp_doc["creeps"][key])
 	camps = camp_doc.get("camps", {})
+	# 商店表（V3-05）：整份原样存着（跳过 _ 开头的说明项）。检查要对着营地的类型查，
+	# 所以放在营地已经读进来之后
+	var shop_doc := _read_json("shops.json")
+	for key in _data_keys(shop_doc):
+		shops[key] = shop_doc[key]
+	load_errors.append_array(validate_shop_table(shop_doc))
 	_load_blueprint_data()
 	# 关卡和地图（PR7）
 	var level_doc := _read_json("levels.json")
@@ -387,6 +395,50 @@ func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
 	return problems
 
 
+## 商店表的检查（V3-05）。doc 是 shops.json 整份。对每家商店（跳过 _ 开头的说明项）检查，
+## 不满足就返回一行点名的中文（哪家商店、哪个字段、现在是什么）。检查这些：
+##   1. key、name_cn、camp_type 是非空字符串，key 和它在文件里的键一致；
+##   2. stock_tiers 是字典，light/medium/heavy 三个档位都有，每一项是非空数组、
+##      内容是 transitional/functional/school 之一；
+##   3. camp_type 必须是营地数据里的类型之一（从 camps 里各条的 type 收集）。
+## 查 camp_type 要用注册表的 camps（reload_all 里已先读进来），所以是实例函数，不做规格里
+## 写的 static（V3-01、03、04 的检查函数也是这么处理的）
+func validate_shop_table(doc: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var tiers := ["transitional", "functional", "school"]
+	var camp_types := {}
+	for camp_key in _data_keys(camps):
+		var camp = camps[camp_key]
+		if camp is Dictionary:
+			camp_types[String(camp.get("type", ""))] = true
+	for file_key in _data_keys(doc):
+		var shop = doc[file_key]
+		if not shop is Dictionary:
+			problems.append("shops.json 的商店 %s 必须是字典，现在是 %s" % [file_key, str(shop)])
+			continue
+		for field in ["key", "name_cn", "camp_type"]:
+			if String(shop.get(field, "")).is_empty():
+				problems.append("shops.json 的商店 %s 的 %s 必须是非空字符串，现在是 %s" % [file_key, field, str(shop.get(field, ""))])
+		if not String(shop.get("key", "")).is_empty() and String(shop["key"]) != String(file_key):
+			problems.append("shops.json 的商店 %s 的 key 和它在文件里的键不一致，现在是 %s" % [file_key, str(shop["key"])])
+		var stock = shop.get("stock_tiers")
+		if not stock is Dictionary:
+			problems.append("shops.json 的商店 %s 的 stock_tiers 必须是字典，现在是 %s" % [file_key, str(stock)])
+		else:
+			for tier_name in ["light", "medium", "heavy"]:
+				var list = stock.get(tier_name)
+				if not list is Array or list.is_empty():
+					problems.append("shops.json 的商店 %s 的 stock_tiers.%s 必须是非空数组，现在是 %s" % [file_key, tier_name, str(list)])
+					continue
+				for entry in list:
+					if not tiers.has(String(entry)):
+						problems.append("shops.json 的商店 %s 的 stock_tiers.%s 里有 %s，只允许 transitional/functional/school" % [file_key, tier_name, str(entry)])
+		var camp_type := String(shop.get("camp_type", ""))
+		if not camp_types.has(camp_type):
+			problems.append("shops.json 的商店 %s 的 camp_type 必须是营地数据里的类型之一，现在是 %s" % [file_key, camp_type])
+	return problems
+
+
 func get_unit(key: String) -> UnitStats:
 	var stats: UnitStats = units.get(key)
 	if stats == null:
@@ -555,6 +607,11 @@ func get_item(item_key: String) -> Dictionary:
 ## 一件局内装备的定义（equipment.json 里的一项，V3-04）。key 不存在返回 {}，不报错
 func get_equipment(key: String) -> Dictionary:
 	return equipment.get(key, {})
+
+
+## 一家商店的定义（shops.json 里的一项，V3-05）。key 不存在返回 {}，不报错
+func get_shop(shop_type: String) -> Dictionary:
+	return shops.get(shop_type, {})
 
 
 ## 一个英雄在养成里的定义（价钱、介绍）。key 不存在返回 {}

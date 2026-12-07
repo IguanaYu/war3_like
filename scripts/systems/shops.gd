@@ -1,0 +1,302 @@
+extends Node
+## 商店（V3-05 起 hero_shop；13 加 mercenary 和 lab）。清掉对应类型的据点就开门，
+## 买卖走右上角的抽屉（界面在下一步接上）。开不开门每次都现数 World.camps，不抄状态：
+## 有这种类型的据点被友军清掉就是开着，开着的据点里档位最高的决定货架。
+## 现价 = 装备底表价钱 × game.shop_price_mult()（这一步恒 1.0，15 的天赋"商店便宜一成"会改它），
+## 卖价 = 现价 × sell_ratio 向下取整到 10。买卖的战报自己发（item_bought / item_sold）；
+## 解锁的信息不单独发卡，是清营卡里加一行（EventBus.camp_capture_rewards，钱包 / 掉落也是这么写的）。
+## 所有计时用自己的成员变量；状态只存在自己的成员里，随关卡场景生灭。
+
+const UITheme := preload("res://scripts/ui/ui_theme.gd")
+
+signal state_changed              # 开门状态或货架变了（抽屉开着时刷新用）
+
+## 营地档位从低到高（best_tier 取最高的）
+const TIER_ORDER := {"light": 0, "medium": 1, "heavy": 2}
+## 装备档位的中文标签
+const TIER_LABELS := {"transitional": "过渡", "functional": "功能", "school": "流派"}
+
+var game: Node = null
+var _opened := {}                 # 商店类型 -> true：这一局已经报过"解锁"，只报一次
+var _finished := false
+var _buys := 0                    # 本局第几次购买（战报来源用，连买同名也不合并）
+var _sells := 0                   # 本局第几次卖出
+
+
+func configure(game_node: Node) -> void:
+	game = game_node
+	EventBus.camp_captured.connect(_on_camp_captured)
+	EventBus.camp_capture_rewards.connect(_on_camp_capture_rewards)
+
+
+## 至少有一个这种类型的据点被友军清掉了。每次都现数 World.camps，不抄状态
+func is_open(shop_type: String) -> bool:
+	return best_tier(shop_type) != ""
+
+
+## 这种商店这一版游戏里做出来了吗：看 shops.json 里有没有这家（05 只有英雄商店，13 加另两家）。
+## 查看卡上"清掉后能干什么"那一行靠它决定显不显示，免得功能还没做的商店提前报"可以用了"
+func handles(shop_type: String) -> bool:
+	return DataRegistry.shops.has(shop_type)
+
+
+## 开着的这种商店里最高的档位（轻 < 中 < 重）；没开返回 ""
+func best_tier(shop_type: String) -> String:
+	var shop: Dictionary = DataRegistry.get_shop(shop_type)
+	if shop.is_empty() or game == null:
+		return ""
+	var camp_type := String(shop.get("camp_type", ""))
+	var best := ""
+	var best_rank := -1
+	for camp in World.camps:
+		if not is_instance_valid(camp) or not camp.is_captured:
+			continue
+		if camp.captured_by != game.ally_player():
+			continue
+		if String(camp.camp_type) != camp_type:
+			continue
+		var rank := int(TIER_ORDER.get(String(camp.tier), -1))
+		if rank > best_rank:
+			best_rank = rank
+			best = String(camp.tier)
+	return best
+
+
+## 一件装备的现价：底表价钱 × 折扣，四舍五入成整数
+func price_of(item_key: String) -> int:
+	var item: Dictionary = DataRegistry.get_equipment(item_key)
+	if item.is_empty():
+		return 0
+	var mult := 1.0
+	if game != null and is_instance_valid(game):
+		mult = game.shop_price_mult()
+	return roundi(float(item.get("price", 0)) * mult)
+
+
+## 卖出去能拿回多少：现价 × sell_ratio（用到的时候才读），向下取整到 10 的整数倍
+func sell_price(item_key: String) -> int:
+	var ratio := float(DataRegistry.equipment_rules.get("sell_ratio", 0.6))
+	return floori(price_of(item_key) * ratio / 10.0) * 10
+
+
+## 买一件装备。任何一条不满足就返回 false（原因由界面从 hero_shop_request() 的行里读，
+## 这里不报）：商店开着、它的档位在货架上、英雄还没有这件、英雄用得了、
+## 局外没装备着、物品栏有空格、钱够
+func buy(item_key: String) -> bool:
+	if _finished or game == null or game.hero == null or not is_instance_valid(game.hero):
+		return false
+	if not is_open("hero_shop"):
+		return false
+	var item: Dictionary = DataRegistry.get_equipment(item_key)
+	if item.is_empty():
+		return false
+	# stock_tiers 里写的是装备档位（transitional / functional / school），不是装备 key：
+	# 这一件的档位不在货架的档位里就是没货
+	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(best_tier("hero_shop"), [])
+	if not stock.has(String(item.get("tier", ""))):
+		return false
+	if game.hero.items.has_item(item_key):
+		return false
+	var owner := String(item.get("hero", ""))
+	if owner != "" and owner != String(game.hero.stats.key):
+		return false
+	if SaveData.equipped.has(item_key):
+		return false
+	if not game.hero.items.has_empty():
+		return false
+	var price := price_of(item_key)
+	var before: int = game.wallet.gold
+	if not game.wallet.spend(price, false, "shop:hero_shop"):
+		return false
+	if not game.hero.items.add(item_key):
+		# 到不了这里（前面查过空格、英雄和已有的），防御一下：把钱退回去
+		game.wallet.add(price, "shop_refund", true)
+		return false
+	_buys += 1
+	EventBus.battle_feedback.emit({
+		"kind": "item_bought",
+		"title": "买到 %s" % String(item.get("name_cn", item_key)),
+		"source_id": "shop:hero_shop:buy:%s:%d" % [item_key, _buys],
+		"world_pos": game.hero.global_position,
+		"lines": [
+			{"audience": "hero", "label": "金币", "before": before, "after": game.wallet.gold, "delta": -price, "unit": ""},
+			{"audience": "hero", "label": "装备", "text": String(item.get("desc", ""))},
+		],
+	})
+	state_changed.emit()
+	return true
+
+
+## 卖掉物品栏的一格。格子是空的（或越界）返回 false
+func sell(slot: int) -> bool:
+	if _finished or game == null or game.hero == null or not is_instance_valid(game.hero):
+		return false
+	var key: String = game.hero.items.remove_at(slot)
+	if key == "":
+		return false
+	var item: Dictionary = DataRegistry.get_equipment(key)
+	var amount := sell_price(key)
+	var before: int = game.wallet.gold
+	game.wallet.add(amount, "sold", true)
+	_sells += 1
+	EventBus.battle_feedback.emit({
+		"kind": "item_sold",
+		"title": "卖掉 %s" % String(item.get("name_cn", key)),
+		"source_id": "shop:hero_shop:sell:%s:%d" % [key, _sells],
+		"world_pos": game.hero.global_position,
+		"lines": [
+			{"audience": "hero", "label": "金币", "before": before, "after": game.wallet.gold, "delta": amount, "unit": ""},
+			{"audience": "hero", "label": "装备", "text": String(item.get("desc", ""))},
+		],
+	})
+	state_changed.emit()
+	return true
+
+
+## 抽屉要的纯数据（只读，不改世界）。商店没开时"买"的行是空的
+func hero_shop_request() -> Dictionary:
+	var request := {
+		"title": "英雄商店",
+		"wallet": 0,
+		"tabs": [{"id": "buy", "label": "买装备"}, {"id": "sell", "label": "卖装备"}],
+		"rows": {"buy": [], "sell": []},
+		"footer_text": _footer_text(),
+	}
+	if game == null or game.wallet == null or game.hero == null or not is_instance_valid(game.hero):
+		return request
+	request["wallet"] = game.wallet.gold
+	var tier := best_tier("hero_shop")
+	if tier == "":
+		return request
+	# "买"：货架上那几档的装备（stock_tiers 写的是装备档位），去掉英雄用不了的（hero 不符）
+	# 和局外装备着的；按现价从便宜到贵
+	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(tier, [])
+	var candidates: Array = []
+	for key in DataRegistry.equipment:
+		var item: Dictionary = DataRegistry.equipment[key]
+		if not stock.has(String(item.get("tier", ""))):
+			continue
+		var owner := String(item.get("hero", ""))
+		if owner != "" and owner != String(game.hero.stats.key):
+			continue
+		if SaveData.equipped.has(String(key)):
+			continue
+		candidates.append(item)
+	candidates.sort_custom(func(a, b): return price_of(String(a["key"])) < price_of(String(b["key"])))
+	var full: bool = not game.hero.items.has_empty()
+	for item in candidates:
+		var key := String(item["key"])
+		var disabled := false
+		var reason := ""
+		if game.hero.items.has_item(key):
+			disabled = true
+			reason = "已拥有"
+		elif game.wallet.gold < price_of(key):
+			disabled = true
+			reason = "金币不够"
+		elif full:
+			disabled = true
+			reason = "物品栏满了"
+		request["rows"]["buy"].append({
+			"id": key,
+			"name": String(item.get("name_cn", key)),
+			"desc": String(item.get("desc", "")),
+			"tag": String(TIER_LABELS.get(String(item.get("tier", "")), "")),
+			"tag_color": _tier_color(String(item.get("tier", ""))),
+			"price_text": "%d 金" % price_of(key),
+			"action_label": "买",
+			"disabled": disabled,
+			"disabled_reason": reason,
+		})
+	# "卖"：物品栏里每一格一件，从 0 号格开始
+	for i in game.hero.items.slots.size():
+		var key: String = game.hero.items.slots[i]
+		if key == "":
+			continue
+		var item: Dictionary = DataRegistry.get_equipment(key)
+		request["rows"]["sell"].append({
+			"id": str(i),
+			"name": String(item.get("name_cn", key)),
+			"desc": String(item.get("desc", "")),
+			"price_text": "+%d 金" % sell_price(key),
+			"action_label": "卖",
+			"disabled": false,
+			"disabled_reason": "",
+		})
+	return request
+
+
+## 关卡结束：断开信号、停物理处理（这个系统没有每帧逻辑），之后不再买卖
+func finish_match() -> void:
+	set_physics_process(false)
+	_finished = true
+	if EventBus.camp_captured.is_connected(_on_camp_captured):
+		EventBus.camp_captured.disconnect(_on_camp_captured)
+	if EventBus.camp_capture_rewards.is_connected(_on_camp_capture_rewards):
+		EventBus.camp_capture_rewards.disconnect(_on_camp_capture_rewards)
+
+
+# ---------------------------------------------------------------------------
+# 内部
+# ---------------------------------------------------------------------------
+
+## 这个营地类型对应哪家商店？有就返回商店类型（shops.json 的 key），没有返回 ""
+func _shop_of(camp_type: String) -> String:
+	for shop_type in DataRegistry.shops:
+		var shop = DataRegistry.shops[shop_type]
+		if shop is Dictionary and String(shop.get("camp_type", "")) == camp_type:
+			return String(shop_type)
+	return ""
+
+
+## 有据点被清掉（谁清的都算）。和商店同类型的据点变了，开门状态就可能变，
+## 通知界面刷新（右上角的按钮每帧也会查 is_open，这里主要给开着的抽屉用）。
+## 真正报"解锁"在 camp_capture_rewards 里做，那时还能往清营卡里加行
+func _on_camp_captured(camp) -> void:
+	if _finished or camp == null or not is_instance_valid(camp):
+		return
+	if _shop_of(String(camp.camp_type)) == "":
+		return
+	state_changed.emit()
+
+
+## 清营奖励发出来之前（camp.gd）。只许往 lines 里加行，不许再发 battle_feedback。
+## 友军清掉的和某家商店同类型的据点：这一种商店第一次开门时，往清营卡加一行
+## "解锁"，发一条 alert（同一句话），发 state_changed；之后再清同类型的不报
+func _on_camp_capture_rewards(camp, lines: Array) -> void:
+	if _finished or game == null:
+		return
+	if camp == null or not is_instance_valid(camp):
+		return
+	if camp.captured_by != game.ally_player():
+		return
+	var shop_type := _shop_of(String(camp.camp_type))
+	if shop_type == "" or _opened.has(shop_type):
+		return
+	var shop: Dictionary = DataRegistry.get_shop(shop_type)
+	var text := "%s可以用了（右上角）" % String(shop.get("name_cn", shop_type))
+	_opened[shop_type] = true
+	lines.append({"audience": "hero", "label": "解锁", "text": text})
+	EventBus.alert.emit(text, camp.global_position)
+	state_changed.emit()
+
+
+## 一件装备档位的标签颜色：过渡灰白、功能友军蓝、流派金（界面的统一色，只读）
+func _tier_color(tier_name: String) -> Color:
+	match tier_name:
+		"functional":
+			return UITheme.COLOR_ALLY
+		"school":
+			return UITheme.COLOR_GOLD
+	return Color(0.8, 0.8, 0.78)
+
+
+## 页脚那句话跟着卖价比率走：0.1 的整数倍写成"几成"（0.6 → 六成、1.0 → 十成），
+## 不是整数倍写成百分数（0.55 → 55%）
+func _footer_text() -> String:
+	var ratio := float(DataRegistry.equipment_rules.get("sell_ratio", 0.6))
+	var steps := roundi(ratio * 10.0)
+	if absf(ratio * 10.0 - float(steps)) < 0.001 and steps >= 1 and steps <= 10:
+		var names := ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
+		return "卖装备拿回%s成" % names[steps - 1]
+	return "卖装备拿回 %d%%" % roundi(ratio * 100.0)

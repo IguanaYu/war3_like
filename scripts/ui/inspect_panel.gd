@@ -211,7 +211,10 @@ func _unlock_shown(camp_type: String) -> bool:
 		"normal":
 			return is_instance_valid(main.get("item_loot"))
 		"hero_shop", "mercenary", "lab":
-			return is_instance_valid(main.get("shops"))
+			# 商店系统挂上了还不够，要看这一家做出来没有：shops.json 里有哪几家，哪几种据点才显示
+			# （V3-05 只有英雄商店，雇佣兵营地和实验室到 13 加进 shops.json 才显示）
+			var shops = main.get("shops")
+			return is_instance_valid(shops) and shops.handles(camp_type)
 		"mine":
 			return is_instance_valid(main.get("expansions"))
 	return false

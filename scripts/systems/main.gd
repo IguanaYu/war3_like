@@ -12,6 +12,7 @@ const CommandOverlay := preload("res://scripts/systems/command_overlay.gd")
 const AllyBlueprints := preload("res://scripts/systems/ally_blueprints.gd")
 const WalletScript := preload("res://scripts/systems/player_wallet.gd")
 const ItemLootScript := preload("res://scripts/systems/item_loot.gd")
+const ShopsScript := preload("res://scripts/systems/shops.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
@@ -33,6 +34,8 @@ var sustain: Node = null           # 补给系统（V2-02）
 var blueprints: Node = null        # 友军建筑蓝图（V2-03）
 var wallet: Node = null            # 玩家的钱包（V3-02）
 var item_loot: Node = null         # 掉落系统（V3-04）
+var shops: Node = null             # 商店（V3-05）
+var shop_discount: float = 1.0     # 商店价钱的倍率（本局恒 1.0；15 的天赋"商店便宜一成"会改成 0.9）
 var load_error: String = ""        # 关卡数据加载失败原因（V2-05）
 var _bases: Dictionary = {}
 var _kills_by_hero := 0
@@ -99,6 +102,11 @@ func _ready() -> void:
 	item_loot.name = "ItemLoot"
 	add_child(item_loot)
 	item_loot.configure(self, round_seed)
+	# 商店（V3-05）：清掉对应据点以后开门，买卖走右上角的抽屉
+	shops = ShopsScript.new()
+	shops.name = "Shops"
+	add_child(shops)
+	shops.configure(self)
 	hud.setup(self)
 	# 注入世界输入门控和友军信号同步入口（V2-04）
 	hero_command.setup_context(
@@ -288,8 +296,16 @@ func _end(result: String) -> void:
 		wallet.finish_match()
 	if item_loot != null and is_instance_valid(item_loot):
 		item_loot.finish_match()
+	if shops != null and is_instance_valid(shops):
+		shops.finish_match()
 	hud.set_build_picker_open(false)
 	EventBus.level_ended.emit(result)
+
+
+## 商品现价的倍率（V3-05，shops.price_of 用它）。读 shop_discount 成员，
+## 15 的天赋"商店便宜一成"改成员就行，测试也能临时改
+func shop_price_mult() -> float:
+	return shop_discount
 
 
 ## 结算画面要的数字

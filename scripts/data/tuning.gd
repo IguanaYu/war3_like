@@ -606,6 +606,11 @@ func live_slots(segs: PackedStringArray) -> Array:
 				_add_slot(result, DataRegistry.equipment.get(_plain(rest[1])), rest.slice(2))
 			else:
 				_add_slot(result, DataRegistry.equipment_rules, rest)
+		"shops":
+			# 商店表（V3-05）：文件顶层就是各家商店（key 是商店类型），和 heroes 的 heroes.、
+			# equipment 的 items. 不一样，没有中间那层容器。这一步还没有数字，分支先占好位置
+			# （13 加的雇佣兵和实验室也在这里）
+			_add_slot(result, DataRegistry.shops.get(_plain(first)), rest.slice(1))
 	return result
 
 

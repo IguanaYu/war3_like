@@ -1,9 +1,9 @@
 extends "res://tests/support/test_case.gd"
 ## V3-03 第 4 小块（清营、查看卡、界面）：清据点只给经验和玩家的金币（击杀经验、守卫赏金、
 ## 升级带来的三围成长另算，都计入期望）、清营只结算一次、无归属清营不发奖、
-## 查看卡的新格式（没有推荐打法、威胁顺序固定、奖励行按 3.3）、解锁提示只有普通营地显示
-## （V3-04 起掉落功能做出来了，其它类型的功能还没做）、改了清营经验的数据行为跟着变、
-## HUD 的营地进度行。
+## 查看卡的新格式（没有推荐打法、威胁顺序固定、奖励行按 3.3）、解锁提示按功能做没做来显示
+## （V3-04 起掉落、V3-05 起英雄商店做出来了；雇佣兵和实验室跟着 main.shops 提前放开，
+## 功能要到 13；分矿仍不显示）、改了清营经验的数据行为跟着变、HUD 的营地进度行。
 ## 数据和搭建的用例在 test_sites.gd，这里不重复。
 
 const TEST_SAVE := "user://test_v3_03_capture_save.json"
@@ -19,7 +19,7 @@ const SITE_TYPES := {
 	"camp_lab_heavy": "lab",
 	"camp_mine_medium": "mine",
 }
-## 5 种解锁文案（camp.gd 的 TYPE_INFO.unlock）：对应的功能这一步都还没做，查看卡不显示
+## 5 种解锁文案（camp.gd 的 TYPE_INFO.unlock）：显示与否看功能做没做（inspect_panel._unlock_shown）
 const UNLOCK_BY_TYPE := {
 	"normal": "清掉后一定掉一件装备",
 	"hero_shop": "清掉后这里可以随时买卖装备",
@@ -328,9 +328,11 @@ func test_inspect_card_format_and_no_recommendation() -> void:
 # 解锁提示
 # ---------------------------------------------------------------------------
 
-## 解锁提示按类型显示（V3-04 起）：普通营地的掉落功能做出来了，查看卡显示这一行；
-## 商店 / 雇佣兵 / 实验室 / 分矿的功能还没做，仍然不显示。普通营地清掉以后（友军占领）也显示
-func test_unlock_line_shown_for_normal_only() -> void:
+## 解锁提示按功能做没做来显示（V3-03 的门控在 inspect_panel._unlock_shown）：
+## 普通营地（V3-04 掉落）和英雄商店（V3-05 买卖）做出来了，查看卡显示各自这一行；
+## 雇佣兵营地和实验室虽然也归商店系统管，但 shops.json 里还没有这两家（13 才加），所以不显示；
+## 分矿也不显示。普通营地和英雄商店清掉以后（友军占领）仍然显示
+func test_unlock_line_shown_only_for_finished_features() -> void:
 	var game = await _open_game()
 	var panel = game.hud.inspect_panel
 	var camps: Array = []   # [key, 据点] 成对放，8 种各一个
@@ -349,15 +351,16 @@ func test_unlock_line_shown_for_normal_only() -> void:
 		game.hero_command.inspect_target(camp)
 		ok(panel.is_visible_panel(), "%s 的查看卡打开了" % camp_key)
 		var text := String(panel._body.text)
-		if camp_type == "normal":
-			ok(text.contains(String(UNLOCK_BY_TYPE["normal"])),
-				"%s 的查看卡显示掉落解锁行：%s" % [camp_key, UNLOCK_BY_TYPE["normal"]])
+		if camp_type == "normal" or camp_type == "hero_shop":
+			ok(text.contains(String(UNLOCK_BY_TYPE[camp_type])),
+				"%s 的查看卡显示解锁行：%s" % [camp_key, UNLOCK_BY_TYPE[camp_type]])
 			shown += 1
 		else:
+			# 雇佣兵营地、实验室、分矿：功能还没做，哪一句解锁提示都不显示
 			for unlock in UNLOCK_BY_TYPE.values():
 				ok(not text.contains(unlock), "%s 的查看卡没有解锁行：%s" % [camp_key, unlock])
-	eq(shown, 3, "三个普通营地都显示了掉落解锁行，其它四种没有")
-	# 清掉以后（友军占领）：普通营地仍然显示，商店营也不出现
+	eq(shown, 5, "五个据点显示了各自的解锁行（三家普通营地、两家英雄商店），雇佣兵营地、实验室、分矿没有")
+	# 清掉以后（友军占领）：普通营地和商店营都仍然显示
 	var light = camps[0][1]
 	var shop = camps[3][1]
 	var killer = World.spawn_unit("hu_footman", game.ally_player(), light.global_position + Vector2(60, 0))
@@ -374,8 +377,7 @@ func test_unlock_line_shown_for_normal_only() -> void:
 	ok(text.contains(String(UNLOCK_BY_TYPE["normal"])), "清掉以后普通营地还是显示掉落解锁行")
 	game.hero_command.inspect_target(shop)
 	text = String(panel._body.text)
-	for unlock in UNLOCK_BY_TYPE.values():
-		ok(not text.contains(unlock), "清掉以后的商店营也没有解锁行：%s" % unlock)
+	ok(text.contains(String(UNLOCK_BY_TYPE["hero_shop"])), "清掉以后商店营还是显示买卖解锁行")
 
 
 # ---------------------------------------------------------------------------

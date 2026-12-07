@@ -1,0 +1,11 @@
+{
+ "_note": "三家商店（V3-05 英雄商店；雇佣兵营地、地精实验室在 V3-13 加进来）。都是野外据点，清掉守卫以后随时能用。stock_tiers：这个档位的商店卖哪几档装备",
+ "hero_shop": {
+  "key": "hero_shop", "name_cn": "英雄商店", "camp_type": "hero_shop",
+  "stock_tiers": {
+   "light": ["transitional"],
+   "medium": ["transitional", "functional"],
+   "heavy": ["transitional", "functional", "school"]
+  }
+ }
+}
