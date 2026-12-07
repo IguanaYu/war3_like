@@ -1,5 +1,5 @@
 extends Control
-## 查看卡（V2-04）：右下角只读面板，显示点选的单位 / 建筑 / 营地的信息。
+## 查看卡（V2-04，V3-03 改据点格式）：右下角只读面板，显示点选的单位 / 建筑 / 据点的信息。
 ## 每 0.2 秒刷新，对象死亡 / 释放时自动收起。只读，不把查看对象设为选中。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
@@ -173,22 +173,48 @@ func _describe_building(target) -> String:
 func _describe_camp(target) -> String:
 	var details: Dictionary = target.get_inspect_details()
 	var lines: Array[String] = []
-	lines.append("%s · 守卫 %d / %d" % [details["tier_label"], details["guard_count"], details["guard_total"]])
+	lines.append("%s · %s · 守卫 %d / %d" % [details["tier_label"], details["name"], details["guard_count"], details["guard_total"]])
 	var states := {"neutral": "未清", "resetting": "守卫正在回巢", "ally": "友军已占领", "enemy": "敌方已占领", "empty": "已清理"}
 	var status: String = states.get(details["status"], "")
 	lines.append("状态：%s" % status)
+	var camp_type: String = String(details.get("type", ""))
 	if not target.is_captured:
-		var recommendation: String = details["recommendation"]
-		if not recommendation.is_empty():
-			lines.append(recommendation)
+		var intro: String = String(details.get("intro", ""))
+		if not intro.is_empty():
+			lines.append(intro)
+		var guard_names: Array[String] = []
 		for guard in details["guards"]:
-			lines.append("%s %d/%d" % [guard["name"], guard["alive"], guard["total"]])
+			guard_names.append("%s %d/%d" % [guard["name"], guard["alive"], guard["total"]])
+		if not guard_names.is_empty():
+			lines.append("守卫：%s" % "、".join(guard_names))
+		var threats: Array = details.get("threats", [])
+		if not threats.is_empty():
+			lines.append("威胁：%s" % "、".join(threats))
 		for reward in details["reward_lines"]:
 			lines.append(String(reward))
+		if _unlock_shown(camp_type):
+			lines.append(String(details.get("unlock_text", "")))
+	elif String(details.get("status", "")) == "ally":
+		if _unlock_shown(camp_type):
+			lines.append(String(details.get("unlock_text", "")))
 	if is_instance_valid(main) and is_instance_valid(main.sustain):
 		if main.sustain.get_field_pickup_state(target.feedback_source_id()) == "pending":
 			lines.append("有一份野外补给可领取")
 	return "\n".join(lines)
+
+
+## 解锁提示只在对应功能做出来以后才显示（V3-03）：系统没挂上时不写这一行
+func _unlock_shown(camp_type: String) -> bool:
+	if main == null or not is_instance_valid(main):
+		return false
+	match camp_type:
+		"normal":
+			return is_instance_valid(main.get("item_loot"))
+		"hero_shop", "mercenary", "lab":
+			return is_instance_valid(main.get("shops"))
+		"mine":
+			return is_instance_valid(main.get("expansions"))
+	return false
 
 
 ## 测试用：当前是否可见

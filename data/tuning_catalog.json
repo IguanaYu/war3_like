@@ -236,11 +236,6 @@
      "items": [{"items_from": "fighter_stats"}]
     },
     {
-     "name_cn": "巨魔援军",
-     "each": "camps.units",
-     "items": [{"items_from": "fighter_stats"}]
-    },
-    {
      "name_cn": "狗头人援军",
      "each": "ally_blueprints.units",
      "items": [{"items_from": "fighter_stats"}]
@@ -253,13 +248,6 @@
       {"path": "radius", "name_cn": "营地半径", "unit": "像素", "min": 1, "effect": "restart"},
       {"path": "leash_radius", "name_cn": "守卫追击距离", "unit": "像素", "min": 1, "effect": "restart"},
       {"path": "guards[].count", "name_cn": "守卫数量", "int": true, "min": 0, "effect": "restart", "index_name": "camps.creeps"},
-      {"path": "reward.gold", "name_cn": "奖励金币", "int": true, "min": 0},
-      {"path": "reward.lumber", "name_cn": "奖励木材", "int": true, "min": 0},
-      {"path": "reward.income_mult", "name_cn": "采集收入加成（0.2 = +20%）", "min": 0},
-      {"path": "reward.interval", "name_cn": "援军间隔", "unit": "秒", "min": 1},
-      {"path": "reward.count", "name_cn": "每批援军数", "int": true, "min": 1},
-      {"path": "reward.max_alive", "name_cn": "援军同时存在的上限", "int": true, "min": 1},
-      {"path": "reward.hero_stats", "name_cn": "英雄三围各加几点", "int": true, "min": 0},
       {"path": "elite_action.*", "name_cn": "践踏", "min": 0, "effect": "restart", "names": {
         "first_after": "开打几秒后第一次践踏",
         "cooldown": "践踏间隔（秒）",

@@ -272,6 +272,7 @@ func test_post_fall_does_not_end_level_but_halls_decide_once() -> void:
 	listen(EventBus.level_ended, func(result: String) -> void: endings.append(result))
 	var game = MAIN.instantiate()
 	game.level_key = "tutorial"
+	game.round_seed_override = 20261128   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(game)
 	await frames(3)
 	GameClock.now = 180.0
@@ -294,6 +295,7 @@ func test_post_fall_does_not_end_level_but_halls_decide_once() -> void:
 	World.reset()
 	game = MAIN.instantiate()
 	game.level_key = "tutorial"
+	game.round_seed_override = 20261128
 	tree.root.add_child(game)
 	await frames(3)
 	game.side("enemy")["hall"].destroy(game.hero)

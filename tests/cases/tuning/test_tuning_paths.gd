@@ -56,8 +56,8 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 		"skills.skills.storm_bolt.levels[2].stun", "skills.autocast.heal.amount", "skills.summons.hu_water_elemental.hp",
 		"wc3_units_buildings.units.or_grunt.hp", "wc3_units_buildings.buildings.hu_town_hall.gold",
 		"wc3_units_buildings.buildings.or_watch_tower.tower_range_px", "pve_structures.buildings.or_v2_forward_post.hp",
-		"camps.creeps.nt_ogre_lord.hp", "camps.units.merc_troll.hp", "ally_blueprints.units.ally_kobold.hp",
-		"camps.camps.boss_camp.xp", "camps.camps.gnoll_camp.reward.income_mult", "camps.camps.v2_ogre_valley.elite_action.damage",
+		"camps.creeps.nt_ogre_lord.hp", "ally_blueprints.units.ally_kobold.hp",
+		"camps.camps.camp_normal_heavy.xp", "camps.camps.camp_normal_heavy.elite_action.damage",
 		"ally_blueprints.building_common.hp", "ally_blueprints.blueprints.kobold_barracks.effect.interval_seconds",
 		"levels.levels.boss.sides.enemy.start_gold", "levels.levels.boss.sides.enemy.ai.target_workers",
 		"levels.levels.standard.sides.enemy.army.first_attack_after", "levels.levels.tutorial.reward.merit_win",
@@ -99,9 +99,9 @@ func test_effect_is_inherited_from_section() -> void:
 	eq(effects.get("levels.levels.boss.sides.ally.start_gold"), "restart", "条目上标了重开本局")
 	eq(effects.get("levels.levels.boss.sides.enemy.ai.target_workers"), "live", "同一节里没标的条目沿用分组")
 	eq(effects.get("levels.levels.tutorial.reward.merit_win"), "live", "小节没标就是分组的")
-	eq(effects.get("camps.camps.v2_ogre_valley.xp"), "live", "营地小节里没标的条目沿用分组")
-	eq(effects.get("camps.camps.v2_ogre_valley.radius"), "restart", "营地半径开局就定了：条目自己标了重开本局")
-	eq(effects.get("camps.camps.v2_ogre_valley.elite_action.damage"), "restart", "通配展开出来的每一项跟着条目走")
+	eq(effects.get("camps.camps.camp_normal_heavy.xp"), "live", "营地小节里没标的条目沿用分组")
+	eq(effects.get("camps.camps.camp_normal_heavy.radius"), "restart", "营地半径开局就定了：条目自己标了重开本局")
+	eq(effects.get("camps.camps.camp_normal_heavy.elite_action.damage"), "restart", "通配展开出来的每一项跟着条目走")
 	# 开局时一次性算进去的：天赋和装备的效果、开局技能点、人口。对局中间改了场上的不会变
 	for path in [
 		"meta.talents[might].effect.stats", "meta.talents[logistics].effect.income", "meta.talents[resilience].effect.respawn",
@@ -127,7 +127,7 @@ func test_split_and_join_path() -> void:
 	segs = Tuning.split_path("levels.levels.tutorial.enemy_layout.waves[id=mid_03].units[].count")
 	eq(Array(segs), ["levels", "levels", "tutorial", "enemy_layout", "waves", "#id=mid_03", "units", "#", "count"], "拆段：按字段找、通配")
 	eq(Tuning.join_path(segs), "levels.levels.tutorial.enemy_layout.waves[id=mid_03].units[].count", "拼回去")
-	eq(Array(Tuning.split_path("camps.camps.boss_camp.elite_action.*")), ["camps", "camps", "boss_camp", "elite_action", "*"], "拆段：字典通配")
+	eq(Array(Tuning.split_path("camps.camps.camp_normal_heavy.elite_action.*")), ["camps", "camps", "camp_normal_heavy", "elite_action", "*"], "拆段：字典通配")
 	eq(Array(Tuning.split_path("meta.equip_slots")), ["meta", "equip_slots"], "拆段：没有方括号")
 
 
@@ -139,15 +139,14 @@ func test_set_writes_live_data_of_each_kind() -> void:
 		["skills.summons.hu_water_elemental.hp", 500.0, func() -> float: return float(DataRegistry.get_unit("hu_water_elemental").hp)],
 		["wc3_units_buildings.units.hu_footman.hp", 555.0, func() -> float: return float(DataRegistry.get_unit("hu_footman").hp)],
 		["camps.creeps.nt_gnoll.hp", 333.0, func() -> float: return float(DataRegistry.get_unit("nt_gnoll").hp)],
-		["camps.units.merc_troll.hp", 444.0, func() -> float: return float(DataRegistry.get_unit("merc_troll").hp)],
 		["ally_blueprints.units.ally_kobold.hp", 250.0, func() -> float: return float(DataRegistry.get_unit("ally_kobold").hp)],
 		["wc3_units_buildings.buildings.hu_town_hall.hp", 2222.0, func() -> float: return float(DataRegistry.get_building("hu_town_hall").hp)],
 		["wc3_units_buildings.buildings.hu_guard_tower.tower_damage_min", 30.0, func() -> float: return DataRegistry.get_building("hu_guard_tower").tower_damage_min],
 		["pve_structures.buildings.or_v2_forward_post.hp", 1000.0, func() -> float: return float(DataRegistry.get_building("or_v2_forward_post").hp)],
 		["heroes.heroes.hu_archmage.base_hp", 300.0, func() -> float: return DataRegistry.heroes["hu_archmage"].base_hp],
 		["heroes.rules.hp_per_str", 30.0, func() -> float: return float(DataRegistry.hero_rules["hp_per_str"])],
-		["camps.camps.gnoll_camp.reward.gold", 777.0, func() -> float: return float(DataRegistry.camps["gnoll_camp"]["reward"]["gold"])],
-		["camps.camps.boss_camp.xp", 450.0, func() -> float: return float(DataRegistry.camps["boss_camp"]["xp"])],
+		["camps.camps.camp_normal_heavy.xp", 777.0, func() -> float: return float(DataRegistry.camps["camp_normal_heavy"]["xp"])],
+		["camps.camps.camp_normal_heavy.xp", 450.0, func() -> float: return float(DataRegistry.camps["camp_normal_heavy"]["xp"])],
 		["ally_blueprints.blueprints.armory.effect.attack_flat", 9.0, func() -> float: return float(DataRegistry.blueprints["armory"]["effect"]["attack_flat"])],
 		["levels.levels.boss.sides.enemy.start_gold", 1234.0, func() -> float: return float(DataRegistry.levels["boss"]["sides"]["enemy"]["start_gold"])],
 		["levels.levels.tutorial.enemy_layout.waves[id=mid_05].launch_at", 333.0, func() -> float: return float(DataRegistry.levels["tutorial"]["enemy_layout"]["waves"][1]["launch_at"])],

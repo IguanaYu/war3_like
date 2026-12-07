@@ -151,6 +151,7 @@ func test_version_one_save_is_upgraded() -> void:
 func _open_game(level_key: String = "tutorial"):
 	game_inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	game_inst.level_key = level_key
+	game_inst.round_seed_override = 59   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(game_inst)
 	await frames(3)
 	return game_inst

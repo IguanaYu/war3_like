@@ -22,8 +22,8 @@ const END_CHECK_SECONDS := 0.5
 ## 用哪个英雄（data/heroes.json 的 key）。空 = 存档里选的英雄
 @export var hero_key := ""
 
-## 蓝图抽签种子覆盖（V2-03 测试用）。非负时使用给定种子，否则随机
-@export var blueprint_seed_override := -1
+## 本局随机种子覆盖（总览 3.1，测试用）。非负时使用给定种子，否则随机取一个
+@export var round_seed_override := -1
 
 var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
@@ -45,12 +45,19 @@ var _hero_bonus_sources: Array = []   # 开局天赋 / 装备的来源记录（V
 
 func _ready() -> void:
 	var key := level_key if level_key != "" else LevelBuilder.DEFAULT_LEVEL
-	_bases = LevelBuilder.build_level(key)
+	# 本局随机种子（总览 3.1）：全工程只有这里 randomize()。覆盖值非负就用它（测试用），
+	# 否则随机取一个。这一局里所有"什么会变"的东西都由它决定
+	var seed_rng := RandomNumberGenerator.new()
+	seed_rng.randomize()
+	var round_seed := round_seed_override if round_seed_override >= 0 else seed_rng.randi()
+	_bases = LevelBuilder.build_level(key, round_seed)
 	if _bases.has("error"):
 		load_error = String(_bases["error"])
 		set_process(false)
 		set_physics_process(false)
 		return
+	# 战斗里的随机也跟着本局种子走（要在 build_level 之后设：搭建会 World.reset()）
+	World.rng.seed = round_seed
 	level = _bases["level"]
 	var chosen_hero := hero_key if hero_key != "" else SaveData.selected_hero
 	if not SaveData.is_hero_unlocked(chosen_hero):
@@ -70,14 +77,12 @@ func _ready() -> void:
 	cmd_overlay.name = "CommandOverlay"
 	add_child(cmd_overlay)
 	cmd_overlay.setup(hero_command)
-	# 友军建筑蓝图（V2-03）：只用关卡里合法的预留地，不合法的在搭建关卡时已经丢掉
+	# 友军建筑蓝图（V2-03）：只用关卡里合法的预留地，不合法的在搭建关卡时已经丢掉。
+	# 抽签也用本局种子（总览 3.1）
 	var slot_rects: Array = _bases.get("ally_blueprint_slots", [])
 	blueprints = AllyBlueprints.new()
 	blueprints.name = "AllyBlueprints"
 	add_child(blueprints)
-	var blueprint_rng := RandomNumberGenerator.new()
-	blueprint_rng.randomize()
-	var round_seed := blueprint_seed_override if blueprint_seed_override >= 0 else blueprint_rng.randi()
 	blueprints.configure(self, _bases["ally"]["ai"], slot_rects, round_seed)
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
@@ -184,7 +189,7 @@ func get_hero_bonus_rows() -> Array:
 	return rows
 
 
-## 友军当前状态（采集来源、攻防档、持续援军），供「友军」详情（V2-01）
+## 友军当前状态（采集来源、攻防档、三选一建筑的效果），供「友军」详情（V2-01）
 func get_ally_bonus_rows() -> Array:
 	var rows: Array = []
 	var ally := ally_player()
@@ -195,16 +200,6 @@ func get_ally_bonus_rows() -> Array:
 			"text": "%+.0f 个百分点" % (float(row.get("addition", 0.0)) * 100.0), "source_id": String(row.get("source_id", ""))})
 	rows.append({"audience": "ally", "label": "攻击升级", "text": "%d 级" % ally.upgrade_level("attack")})
 	rows.append({"audience": "ally", "label": "护甲升级", "text": "%d 级" % ally.upgrade_level("armor")})
-	for camp in World.camps:
-		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == ally and camp.kind == "reinforce":
-			var st: Dictionary = camp.reinforcement_status()
-			var next := "下一批 %d 秒" % ceili(maxf(0.0, float(st["remaining"])))
-			if st["state"] == "at_cap":
-				next = "已达到上限"
-			elif st["state"] == "no_base":
-				next = "暂无可用基地"
-			rows.append({"audience": "ally", "label": camp.name_cn,
-				"text": "援军 %d/%d · %s" % [int(st["count"]), int(st["cap"]), next]})
 	if is_instance_valid(blueprints):
 		for job: Dictionary in blueprints.active_effects():
 			for line: Dictionary in job["lines"]:

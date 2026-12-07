@@ -31,12 +31,14 @@
 | V3（19 步，在 worktree `rts_war3-v3`、分支 `v3` 上做） | [v3/00_总览.md](v3/00_总览.md) | 进行中（ZCode 主对话 + plan-dev，2026-12-06 开始） | 从回执 23 起，每步一条 |
 | V3-01 英雄 20 级与技能 5 级 | [v3/01_英雄20级与技能5级.md](v3/01_英雄20级与技能5级.md) | 已完成 | 见回执 23 |
 | V3-02 玩家的钱 | [v3/02_玩家的钱.md](v3/02_玩家的钱.md) | 已完成 | 见回执 24 |
+| V3-03 据点类型与分档 | [v3/03_据点类型与分档.md](v3/03_据点类型与分档.md) | 进行中（2026-12-07 阶段性提交：规格四小块做完前三块，全量验证和三关模拟都过；剩新测试文件 `test_site_capture.gd`、页面核对、正式回执和标签） | 见回执 25 |
 
 状态只有四种：**待执行**、**进行中**（写上执行者和开始日期）、**已完成**（验收清单全部打勾并写了回执）、**有问题**（在"待用户确认"里说明）。
 
 ## 2. 待用户确认
 
-（空。规格没覆盖、或者和用户决策冲突的问题记在这里，等用户回答。）
+- **V3-03 的据点位置要不要挪**（2026-12-07，回执 25）：标准和 Boss 关里，基地旁的轻档营地（豺狼人斥候营，(816, 1552)）和分矿营地（废弃金矿，(848, 1744)）离得太近：中心只差 192 像素，两个营地圈重叠，分矿营地的名字被邻居的帐篷图挡住，近战英雄打轻档营地靠南的守卫时可能把分矿守卫也引过来。分矿营地被金矿和 V3-16 的大厅位置定死了，要挪只能挪轻档营地。挪不挪、挪到哪，等用户定；定下来之前游戏照常能玩。
+- **没有英雄时三关都是友军赢**（2026-12-07，回执 25）：换了据点布局以后，标准关电脑队友自己 9 到 11 分钟就赢了（三个种子都是），Boss 关也占了上风。玩家的作用可能不够。V3-11 会重做标准和 Boss 关的时间轴，到时候一起调，还是现在就先查原因，等用户定。
 
 ## 3. 回执
 
@@ -396,3 +398,54 @@
   - 现在只有教学关的三个营地有档位，所以标准和 Boss 关清营没有金币；03 换成新据点以后三关都有。
   - plan-dev 跑 Boss 关模拟时有一次结果打印完引擎进程没自己退出，它按 PID 结束了；主对话重跑三关都正常退出，没复现。
   - 钱包不写 `refresh_from_data()`：除开局金币外都是用到时才读，开局金币标的是重开本局。
+
+### V3-03 据点类型与分档 · 进行中（阶段性提交） · 2026-12-07 · 执行者：ZCode 主对话（GLM-5.4，拆任务、审查、文档、提交）+ plan-dev（GLM-5.3-Flash，实现）
+
+- 状态：规格第 6 节的四小块做完了前三块，**整步还没完**，所以不打 `v3-03` 标签。用户要求先阶段性收尾。没做的和怎么接着做见本条最后两点。
+- 实现内容（worktree `rts_war3-v3`，分支 `v3`）：
+  - 数据：`data/camps.json` 删掉 `units` 段（巨魔援军 `merc_troll` 不再存在），`camps` 段换成 8 个据点（普通营地轻 / 中 / 重、英雄商店中 / 重、雇佣兵营地、地精实验室、废弃金矿），和规格 2.1 逐项相等（主对话用脚本比对的）。`data/levels.json`：教学关 3 个据点，标准和 Boss 关各 8 个，都逐个写明位置（`camp_layout: "explicit"`，不再镜像）；标准和 Boss 关各加一座分矿金矿 `[25,53,3,3]` 和简介；三关的友军建筑预留地都是 6 块。`data/tuning_catalog.json`：删"巨魔援军"小节和 7 个营地奖励项，可调的项数 881 → 883（立刻生效 768 → 743，重开本局 113 → 140）。
+  - 数据检查：`scripts/data/data_registry.gd` 加 `validate_camp_table()`，8 条检查（类型、档位、半径、守卫和站位、威胁、介绍和装饰图、奖励、旧字段），`reload_all()` 末尾调用。
+  - 搭建和本局种子：`level_builder.gd` 的 `build_level(level_key, round_seed = 20261128)` 返回值多一项 `round_seed`，加 `validate_extra_gold_mines()`、`place_extra_gold_mines()`，`camp_layout` 只认 `explicit`，分矿营地的中心必须在金矿上。`main.gd` 的 `blueprint_seed_override` 改名 `round_seed_override`，开局 `World.rng.seed = round_seed`。`sim_ai_vs_ai.gd` 把模拟种子传给 `build_level`，野怪巡视改成每个营地用自己的追击距离。`faction_ai.gd` 的 `_site_ok()` 对所有未清的据点生效。
+  - 营地脚本 `scripts/systems/camp.gd` 按规格 3.3 重写：删掉旧奖励模型（经济 / 援军 / 科技 / 首领）和"没有档位的旧营地"的全部分支；加 `TIER_LABELS`、`TIER_COLORS`、`TYPE_INFO`、`THREAT_LABELS` 和 `camp_type`、`tier`；清营只给经验，金币由钱包在 `camp_capture_rewards` 里给；`get_inspect_details()` 换成新格式，没有 `recommendation`。
+  - 界面：查看卡（`scripts/ui/inspect_panel.gd` 的 `_describe_camp()`）按规格 3.5：档位 · 名称 · 守卫数、状态、一句介绍、守卫构成（一行）、威胁、打掉给什么，没有"推荐打法"；右上角营地进度（`hud.gd`）改成"营地 已清 3 / 8（普通 2、商店 1）"；小地图（`minimap.gd`）没清的据点只按档位上色。
+  - 测试：新 `tests/cases/v3_03/test_sites.gd`（8 个用例：数据、数据检查、三关搭建、分矿金矿、预留地、同一个种子、配置出错、目录）。旧测试的迁移见下一条。
+- 旧测试的改动（规格 5.1 加表外的）：
+  - 删掉 7 个测试函数：`pr6/test_camps.gd` 的 `test_economy_camp_pays_once`、`test_reinforce_camp_sends_trolls_on_a_timer`、`test_tech_camp_upgrades_the_hall_or_researches`、`test_boss_camp_pays_gold_and_hero_stats`（四类旧奖励）和 `test_idle_creeps_regenerate`（见偏离 7）；`v2_01/test_battle_feedback.gd` 的 `test_research_slot_is_consistent`、`test_reinforce_reports_actual_count`。
+  - 改断言：`pr6/test_camps.gd` 的 `test_camp_data_loads`、`test_camp_spawns_neutral_guards`、`test_guards_hold_their_ground_and_chase_only_so_far`、`test_reward_goes_to_the_side_that_cleared_it`、`test_no_reward_when_nobody_killed_the_last_guard`、`test_camp_falls_only_when_every_guard_is_dead`、`test_camp_xp_goes_to_the_capturing_sides_heroes`、`test_main_scene_lists_camps`，`test_dev_map_places_camps_off_the_army_route` 改名 `test_camp_circles_clear_the_routes_in_every_level`；`v2_01/test_battle_feedback.gd` 的 `test_clear_gnoll_posts_actual_rewards`、`test_capture_at_max_does_not_report_xp`、`test_enemy_capture_reports_enemy`；`v2_05/test_camp_tiers.gd` 的 `test_validate_camp_placements`、`test_light_camp_capture_rewards`、`test_signal_radius`、`test_camp_inspect_details`（表外）和另外 5 个只换 key 的；`pr7/test_levels.gd` 的 `test_standard_level_is_the_old_dev_map` 改名 `test_standard_level_layout`、`test_camps_are_off_the_routes_in_every_level`、`test_army_and_creeps_ignore_each_other_until_provoked`（表外，按托管守卫调整了步骤，断言没动）、`test_brain_does_not_defend_against_a_nearby_camp`；`pr7/test_hud.gd` 的开局简介断言（标准关简介换了）；`pr9/test_fx_audio.gd` 两处换 key，英雄站位改进追击圈（托管守卫挡圈外伤害）；`tuning/test_tuning_paths.gd` 和 `tuning/test_tuning_live.gd` 的路径和改名；`pr10/test_ai_building.gd`、`v2_04/test_hero_command.gd`、`v3_02/test_wallet.gd` 换 key 和改名；`v2_03/test_blueprint.gd` 的预留地断言（教学关也是 6 块了）。
+  - 换 key 的对照表照规格 5.1；实例 ID `tutorial_trolls` 改成 `tutorial_shop`。
+  - 打开关卡场景的旧测试都补了 `round_seed_override`（见偏离 6）：`pr0`、`pr5`、`pr6`、`pr7/test_hud`、`pr7/test_levels`、`pr8/test_meta`、`pr9`、`v2_06`、`v3_01` 九个文件，`tools/screenshot.gd` 也定了种子。
+- 验证输出（主对话自己重跑）：`tools\verify.bat` -> ALL PASSED（脚本 108 / 测试 353 / 检查 7159，界面检查全部通过），日志里没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行；`tools\verify.bat v3_03` -> 8 测试 / 224 检查全过。三关 12 分钟模拟全部 `SIM RESULT: PASS`、零报错，营地巡检"野怪都守在各自营地追击距离 + 12 像素以内"三关都过，三关都是 0 个被清：tutorial 友方 2 次、敌方 4 次，死亡 42，最大交战 8（"通过"32 行，和 V3-02 时一样）；standard 3 / 1，58，10（15 行；V3-02 时是 2 / 3，55，9，24 行）；boss 2 / 1，84，10（24 行；V3-02 时是 0 / 4，58，5，24 行）。标准和 Boss 关的变化见"留给后面的问题"第 2 条。中间状态：第 1+2 小块做完、营地脚本还没改的时候，全量是 360 个测试、失败 114 处，逐条看过，全在上面四个旧测试文件里。
+- 页面核对：没做，留给收尾（手册里的数字 883 / 743 / 140 和分组行数 132 有测试把关）。
+- 截图（`F:\godot_game\v3_runs\shots\`，不在仓库里；主对话看过）：`v3_03_inspect.png` 是教学关右键第一个据点的查看卡："轻型 · 豺狼人斥候营 · 守卫 2 / 2"、"状态：未清"、介绍、"守卫：豺狼人斥候 2/2"、"+140 占领经验"、"你的金币 +50"、"友军：解锁一次三选一建设"，没有"推荐""建议"，没有越出卡片；营地上方"轻型 · 豺狼人斥候营"；右上角"营地 已清 0 / 3（还没清）"。`v3_03_standard.png` 是标准关右下角：分矿金矿和"废弃金矿"营地的橙圈套在一起，右上角"营地 已清 0 / 8（还没清）"；**这个营地自己的名字被邻居营地的帐篷图挡住，只看得到一部分**（见"留给后面的问题"第 1 条）。`v3_03_minimap.png` 是标准关整屏，小地图上八个据点、三档形状都在。都是仓库外的临时脚本截的，不是人手玩出来的。
+- 和规格不一致的地方（偏离）：
+  1. 查看卡第一行是"档位 · 名称 · 守卫 N / M"（如"重型 · 食人魔山谷 · 守卫 5 / 5"），照规格 3.5 的格式。规格第 5 节测试表里写的是以"重型 · 普通营地 · 守卫"开头，两处对不上，定了按 3.5（显示名称，和营地上方的字一致）。写 `test_site_capture.gd` 时断言按名称写。
+  2. 分矿的解锁提示看 `main.expansions`。规格 03 的 3.5 写的是 `main.expansion`，是笔误：总览 3.3 和 16 的规格都是 `main.expansions`。
+  3. 清掉以后只有友军占领才显示解锁提示（规格只写了"友军已占领"时显示，没说被敌方占领怎么办；玩家用不了，就不显示）。
+  4. 教学关的预留地也是 6 块，和标准、Boss 关相同。规格 2.2 教学关那一段没写预留地，但总览第 7 节的表（"6 块，三关相同"）和规格第 5 节的测试行都是三关 6 块。
+  5. `validate_camp_table()` 是实例函数，不是规格写的 `static`：查守卫是不是"已登记的野怪"要读注册表的 `units`，和 V3-01 的 `validate_hero_tables()` 同样的处理。`prop` 只在写了的时候检查（规格的固定数据里 `camp_mine_medium` 没写 `prop`，查"必须有"的话自带的数据就过不了）。
+  6. `main.gd` 开局设 `World.rng.seed = round_seed`：总览 3.1 要求，03 的正文没写。连带的事规格没列：不设覆盖值时每局的战斗随机都不同，所以打开 `main.tscn` 的旧测试都补了 `round_seed_override`，不然违反硬规矩 5。从标题画面进关卡的测试（`tests/check_ui.gd` 和 `pr7`、`pr8`、`pr10` 里用 `shell.tscn` 的）没有入口传种子，它们只看界面，不受影响。
+  7. 多删了一个测试 `pr6/test_camps.gd` 的 `test_idle_creeps_regenerate`（规格 5.1 没列）。它测"野怪待命时每秒回 2% 血"，那是没有档位的旧营地才有的行为；现在所有守卫都是托管守卫，待命不回血、回巢到位回满，这个行为在游戏里已经不存在。
+  8. 规格表外的旧测试改动：`test_camp_falls_only_when_every_guard_is_dead` 尾部的"友军金 5300"改成"没变"；`test_camp_inspect_details` 按新格式重写断言；`pr7/test_hud` 的简介断言；`pr7/test_levels` 的还手测试和 `pr9/test_fx_audio` 的英雄站位（托管守卫会挡圈外的伤害、把攻击者共享给全营，步骤要跟着调）；`v2_03` 的预留地断言。
+  9. `pr6` 的路线测试改名 `test_camp_circles_clear_the_routes_in_every_level`，`pr7` 的 `test_standard_level_is_the_old_dev_map` 改名 `test_standard_level_layout`。`pr6` 那个测试删了"营地互相隔得够远"和"离集结点 400 像素以上"两条：规格 2.2 的固定数据里 `std_near` 和 `std_mine` 两个圈本来就重叠（见"留给后面的问题"第 1 条），旧开发地图才有的保证不成立了。`pr6/test_camps.gd` 里没人用的 `TROLL_KIND`、`_count_trolls()`、`_first_troll()` 一并删了。
+  10. 旧测试里替英雄清营的那个单位挪进了营地的追击边界（原来站在 500 像素外），"无归属"的用例改用 `die(null)`。托管守卫挡圈外的伤害，站在圈外营地清不掉。
+  11. `camp.gd` 的 `setup()` 里半径是 `float(data.get("radius", 0.0))`：没有旧模型的 96 / 320 兜底值，缺数据时取 0（数据检查会在 `load_errors` 里点名）。
+  12. 模拟的野怪巡视提示不再写固定的 400，改成"野怪都守在各自营地追击距离 + 12 像素以内"（每个营地的追击距离不同）。
+  13. 派活顺序和规格第 6 节不同：规格说第 2 小块做完"把红的全修好"，但旧营地测试在营地脚本改写之前不可能绿。实际是第 1+2 小块做完时有 114 处预期红，第 3 小块做完才全绿。
+  14. 截图存 F 盘（`F:\godot_game\v3_runs\shots\`），不是规格写的 `C:/temp`。
+- 执行过程：plan-dev 第一次领第 1+2 小块时刚开始就中断了，原因是它的模型撞到 5 小时用量上限，没有留下改动；过了重置时间让它从头做，做完了。第 3 小块一次做完。
+- 审查中改掉的（子智能体交回来以后，主对话改的）：
+  1. 教学关的预留地从 1 块改成 6 块（偏离 4），`test_sites.gd` 的"预留地"用例和 `v2_03` 的断言跟着改。
+  2. 九个旧测试文件和 `tools/screenshot.gd` 补了固定种子（偏离 6）。
+- 留给后面的问题：
+  1. **基地旁的轻档营地和分矿营地离得太近**（标准、Boss 关都有）：`std_near` / `boss_near`（豺狼人斥候营，(816, 1552)，圈半径 112）和分矿营地（废弃金矿，(848, 1744)，圈半径 176）中心只差 192 像素，两个圈重叠。分矿营地的名字画在圈上方，正好落进邻居的帐篷图里，被挡住大半；近战英雄打轻档营地靠南的守卫时会站进分矿营地的索敌圈，可能把 4 个分矿守卫也引过来（远程英雄从北边打不会）。分矿营地的位置被金矿和 V3-16 的大厅位置定死了，要挪只能挪轻档营地。等用户或写规格的定新位置。
+  2. **换了布局以后，没有英雄的电脑对电脑模拟结果大变**。标准关以前是友军被压着打（12:00 时敌方 17 个兵在友军基地），现在友军自己赢：默认种子 11:18 拆掉敌方主堡，换种子 1、2 是 8:57、9:06，三个种子都一样。Boss 关也从"友方一次没出击"变成友方 7:11 首次进攻、12:00 时 11 个兵在攻打敌方基地。模拟只断言运营和战斗发生过，所以还是 PASS。**原因没有查清**。看到的经过是：两边的第一次进攻时间和以前一模一样（标准关 4:08 / 3:55），但这次两支队伍没在半路遇上，友军 6 个兵先打到敌方基地，敌方 4 个兵在友军基地折光，之后就一边倒。可能的原因有三个，没有验证：友军 AI 的选址变了（6 块预留地，加上 8 个据点周围都不许普通选址，而据点全在友军这一侧）；旧布局在敌方那一侧还有 4 个镜像的老营地，现在没了；只是随机数序列变了（但三个种子结果一致，不太像）。要区分的话，在临时副本里分别去掉预留地、去掉据点再跑。这件事关系到难度：三关现在没有英雄都能赢，V3-11 重做标准和 Boss 关的时间轴时会再变，到时候一起看。
+  3. 托管守卫待命时不回血：`scripts/units/unit.gd` 里的 `CREEP_REGEN_PER_SECOND`（待命每秒回 2%）现在没有任何营地能走到，是死代码。守卫只要离过位、回巢就会回满，所以实际影响很小。要不要删掉这段代码、或者反过来给托管守卫加回血，等试玩后定。
+  4. 规格 8 节自己留的两处没试玩过：地精实验室 (1280, 250) 离敌方主堡更近、又是重档，可能没人去打；雇佣兵营地 (200, 700) 离友军基地很近、中档，可能太容易拿。
+  5. `data/camps.json` 顶层还有一句旧的 `_note`（"营地定义和奖励"），规格只要求替换 `camps` 段，没动它。
+  6. 解锁提示那一行现在所有据点都不显示（功能还没做）。V3-04 做完掉落以后普通营地会自动出现，到时候要回头看一眼文字。
+- 接着做（V3-03 收尾，大约半小时）：
+  1. 在 worktree `F:\godot_game\rts_war3-v3`（分支 `v3`）上做，先 `git status` 确认干净（那一堆 `.import` 的改动是导入噪音，不用管）。
+  2. 写 `tests/cases/v3_03/test_site_capture.gd`，规格第 5 节的后 8 行：清据点只给经验和金币、只结算一次、没人领奖、查看卡、解锁提示、改了数据行为跟着变、目录、界面。前三行和查看卡在迁移后的旧测试里各有一份了，新文件按规格再写独立的用例；查看卡第一行的断言按"档位 · 名称 · 守卫"写（偏离 1）。打开 `main.tscn` 的用例要设 `round_seed_override`。派给 plan-dev，一小块。
+  3. 起调数值页面的本地小服务，从 `/api/catalog` 核对：营地小节是 8 个据点，没有奖励项，没有"巨魔援军"；总数 883、立刻生效 743、重开本局 140。
+  4. 跑全量验证和三关模拟，对照规格第 7 节的验收清单逐条打勾。
+  5. 写正式回执（26），提交，打标签 `v3-03`，推送分支和这个标签（不要带 `--tags`）。

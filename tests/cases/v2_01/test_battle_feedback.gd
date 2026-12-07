@@ -1,6 +1,6 @@
 extends "res://tests/support/test_case.gd"
 ## V2-01 验收（收益与战报反馈）：清营到账的实际数值、满级 / 敌方 / 未归属的边界、
-## 科技奖励与付费研究的互斥、援军实发播报、装备预览与实局一致、战报队列与优先级。
+## 装备预览与实局一致、战报队列与优先级。V3-03 起清营只给经验和玩家的金币。
 
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const BattleFeedback := preload("res://scripts/ui/battle_feedback.gd")
@@ -25,9 +25,11 @@ func setup() -> void:
 		feedbacks.append(payload))
 
 
+## 造一个营地，再造一个属于 killer_team 的步兵站在追击边界内（60 像素）当击杀者。
+## 托管守卫挡圈外伤害，击杀者必须进圈（V2-05）
 func _make_camp(key: String, killer_team: PlayerState) -> Dictionary:
 	var camp = World.spawn_camp(key, CAMP_POS)
-	var killer = World.spawn_unit("hu_footman", killer_team, CAMP_POS + Vector2(500, 0))
+	var killer = World.spawn_unit("hu_footman", killer_team, CAMP_POS + Vector2(60, 0))
 	await frames(2)
 	return {"camp": camp, "killer": killer}
 
@@ -52,135 +54,60 @@ func _line_labels(payload: Dictionary) -> Array:
 	return labels
 
 
-## 清营实际到账：经验只报 120，金木 300/100，采集 +20pp；重放不再变
+## 清营实际到账：经验只报 140，队友的金木和采集不变；重放不再变
 func test_clear_gnoll_posts_actual_rewards() -> void:
 	var hero = World.spawn_unit("hu_archmage", ally, Vector2(300, 300))
 	await frames(2)
 	var gold_before: int = ally.gold
 	var lumber_before: int = ally.lumber
-	var made = await _make_camp("gnoll_camp", ally)
+	var made = await _make_camp("camp_normal_medium", ally)
 	await _clear(made["camp"], made["killer"])
-	eq(ally.gold, gold_before + 300, "拿到 300 金")
-	eq(ally.lumber, lumber_before + 100, "拿到 100 木")
-	near(ally.income_mult, 1.2, 0.001, "采集 +20pp")
+	eq(ally.gold, gold_before, "队友的金币不变")
+	eq(ally.lumber, lumber_before, "队友的木头不变")
+	near(ally.income_mult, 1.0, 0.001, "采集没有加成")
+	near(hero.xp, 140.0, 0.001, "英雄 +140 经验")
 	var payload := _last_capture()
 	ok(not payload.is_empty(), "发了清营战报")
-	var xp_line := {}
-	for line in payload.get("lines", []):
-		if String(line.get("label", "")) == "清营经验":
-			xp_line = line
-	near(float(xp_line.get("delta", 0.0)), 120.0, 0.001, "报告里经验只加 120")
+	var labels := _line_labels(payload)
+	eq(labels, ["清营经验"], "清营卡只有经验一行（金币行由钱包加，测试里没有钱包）：%s" % str(labels))
+	near(float(payload["lines"][0].get("delta", 0.0)), 140.0, 0.001, "报告里经验只加 140")
 	# 重放同营死亡回调：资产和报告都不再变
 	var count_before: int = feedbacks.size()
 	made["camp"]._on_unit_died(made["killer"], made["killer"])
-	eq(ally.gold, gold_before + 300, "重放不重复给金")
+	eq(ally.gold, gold_before, "重放不重复给金")
 	eq(feedbacks.size(), count_before, "重放不重复发战报")
 
 
-## 满级英雄清营：不发经验行，仍有金木行
+## 满级英雄清营：不发经验行，也没有任何收益行（兜底状态行）
 func test_capture_at_max_does_not_report_xp() -> void:
 	var hero = World.spawn_unit("hu_archmage", ally, Vector2(300, 300))
 	await frames(2)
 	hero.level = hero.max_level()
-	var made = await _make_camp("gnoll_camp", ally)
+	var made = await _make_camp("camp_normal_medium", ally)
 	await _clear(made["camp"], made["killer"])
 	var payload := _last_capture()
 	var labels := _line_labels(payload)
 	ok(not labels.has("清营经验"), "满级不发经验行：%s" % str(labels))
-	ok(labels.has("金币") and labels.has("木头"), "仍有金木行")
+	eq(labels, ["状态"], "没有其它收益行，用状态行兜底：%s" % str(labels))
 
 
-## 敌方清营：友军金木不变，报告受益方都是 enemy
+## 敌方清营：友军一分没有，报告里没有给友军的行，英雄的行只有经验（没有金币行）
 func test_enemy_capture_reports_enemy() -> void:
+	var foe_hero = World.spawn_unit("hu_mountain_king", enemy, Vector2(300, 1300))
+	await frames(2)
 	var ally_gold: int = ally.gold
-	var made = await _make_camp("gnoll_camp", enemy)
+	var made = await _make_camp("camp_normal_medium", enemy)
 	await _clear(made["camp"], made["killer"])
-	eq(enemy.gold, 5000 + 300, "金归敌方")
 	eq(ally.gold, ally_gold, "友方一分没有")
+	eq(enemy.gold, 5000, "队友的 PlayerState 金币也不变（玩家的金币走钱包）")
+	near(foe_hero.xp, 140.0, 0.001, "经验给了敌方的英雄")
 	var payload := _last_capture()
 	ok(not payload.is_empty(), "有清营战报")
 	for line in payload.get("lines", []):
-		ok(String(line.get("audience", "")) == "enemy", "报告受益方是 enemy：%s" % str(line))
-
-
-## 科技奖励与付费研究的互斥：研究中不提前升、同档研究给替代、满级给双份替代
-func test_research_slot_is_consistent() -> void:
-	var hall = World.spawn_building("hu_town_hall", ally, Rect2i(10, 10, 4, 4), 1.0)
-	var smith = World.spawn_building("hu_blacksmith", ally, Rect2i(18, 10, 3, 3), 0.0)
-	smith.add_build_progress(10000.0)
-	var killer = World.spawn_unit("hu_footman", ally, CAMP_POS + Vector2(500, 0))
-	await frames(2)
-	eq(ally.tier, 1, "前提：一本")
-	# 场景 A：主厅正在升二本，清营不提前改变 tier
-	ally.lumber = 5000
-	ok(hall.start_hall_upgrade(), "开始升二本")
-	var camp_a = World.spawn_camp("ruin", CAMP_POS)
-	await frames(2)
-	await _clear(camp_a, killer)
-	eq(ally.tier, 1, "升二本研究中，清营不提前改变 tier")
-	ok(feedbacks.size() >= 1, "有清营战报")
-	# 场景 B：已付费攻击研究锁定目标，清营给替代资源
-	World.reset()
-	PathGrid.setup(MAP)
-	ally = World.add_player(World.TEAM_ALLY, "human", 5000, 5000)
-	enemy = World.add_player(World.TEAM_ENEMY, "orc", 5000, 5000)
-	feedbacks = []
-	hall = World.spawn_building("hu_town_hall", ally, Rect2i(10, 10, 4, 4), 1.0)
-	smith = World.spawn_building("hu_blacksmith", ally, Rect2i(18, 10, 3, 3), 0.0)
-	smith.add_build_progress(10000.0)
-	killer = World.spawn_unit("hu_footman", ally, CAMP_POS + Vector2(500, 0))
-	await frames(2)
-	ally.gold = 5000
-	ally.lumber = 5000
-	ok(smith.start_research("attack"), "开始付费攻击研究")
-	var gold_before: int = ally.gold
-	var camp_b = World.spawn_camp("ruin", CAMP_POS + Vector2(0, 600))
-	await frames(2)
-	await _clear(camp_b, killer)
-	eq(ally.upgrade_level("attack"), 0, "研究进行中不给免费升级")
-	ok(ally.gold >= gold_before, "攻击研究在进行的替代资源以金木结算")
-	# 场景 C：已二本且两项满级，等量 +100 金 +50 木
-	World.reset()
-	PathGrid.setup(MAP)
-	ally = World.add_player(World.TEAM_ALLY, "human", 5000, 5000)
-	enemy = World.add_player(World.TEAM_ENEMY, "orc", 5000, 5000)
-	feedbacks = []
-	hall = World.spawn_building("hu_town_hall", ally, Rect2i(10, 10, 4, 4), 1.0)
-	killer = World.spawn_unit("hu_footman", ally, CAMP_POS + Vector2(500, 0))
-	await frames(2)
-	ally.tier = 2
-	ally.upgrades["attack"] = 2
-	ally.upgrades["armor"] = 2
-	var gold2: int = ally.gold
-	var lumber2: int = ally.lumber
-	var camp_c = World.spawn_camp("ruin", CAMP_POS)
-	await frames(2)
-	await _clear(camp_c, killer)
-	eq(ally.gold, gold2 + 100, "两项满级各发 50 金，共 +100")
-	eq(ally.lumber, lumber2 + 50, "两项满级各发 25 木，共 +50")
-
-
-## 援军只在实发时播报：45 秒前没有，第一个周期报 2，满员时 at_cap
-func test_reinforce_reports_actual_count() -> void:
-	var hall = World.spawn_building("hu_town_hall", ally, Rect2i(10, 10, 4, 4), 1.0)
-	hall.rally_point = Vector2(1000, 400)
-	var made = await _make_camp("troll_tribe", ally)
-	await _clear(made["camp"], made["killer"])
-	var reinforce_count := 0
-	for p in feedbacks:
-		if String(p.get("kind", "")) == "camp_reinforcement":
-			reinforce_count += 1
-	eq(reinforce_count, 0, "45 秒前没有援军事件")
-	await seconds(46.0)
-	reinforce_count = 0
-	var last = {}
-	for p in feedbacks:
-		if String(p.get("kind", "")) == "camp_reinforcement":
-			reinforce_count += 1
-			last = p
-	eq(reinforce_count, 1, "第一个周期报一次")
-	var st: Dictionary = made["camp"].reinforcement_status()
-	eq(int(st.get("count", 0)), 2, "已出 2 个援军")
+		var audience := String(line.get("audience", ""))
+		ok(audience != "ally", "报告里没有给友军的行：%s" % str(line))
+		if audience == "hero":
+			eq(String(line.get("label", "")), "清营经验", "英雄的行只有经验，没有金币等收益：%s" % str(line))
 
 
 ## 装备预览与两位英雄的实际数值一致

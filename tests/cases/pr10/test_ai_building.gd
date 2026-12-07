@@ -99,7 +99,7 @@ func test_camp_acknowledgement_is_not_overwritten() -> void:
 	for i in 4:
 		World.spawn_unit("hu_footman", ally, brain.rally_point + Vector2(32 * i, 0))
 	brain.first_attack_after = GameClock.now + 300.0
-	var camp = World.spawn_camp("gnoll_camp", Vector2(1400, 950))
+	var camp = World.spawn_camp("camp_normal_medium", Vector2(1400, 950))
 	var alerts: Array[String] = []
 	listen(EventBus.alert, func(message: String, _pos: Vector2) -> void: alerts.append(message))
 	EventBus.ally_signal.emit("attack", camp.global_position + Vector2(28, 0))

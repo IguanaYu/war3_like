@@ -87,8 +87,9 @@ func test_thunder_clap_and_level_up_make_effects() -> void:
 
 
 func test_camp_capture_and_hero_damage_make_effects() -> void:
-	var camp = World.spawn_camp("gnoll_camp", Vector2(800, 800))
-	var hero = World.spawn_unit("hu_archmage", ally, Vector2(1200, 800))
+	var camp = World.spawn_camp("camp_normal_medium", Vector2(800, 800))
+	# 托管守卫要追击范围内的来源才掉血（V2-05）：英雄站在追击圈里
+	var hero = World.spawn_unit("hu_archmage", ally, Vector2(960, 800))
 	await frames(2)
 	for g in camp.guards.duplicate():
 		g.take_damage(99999.0, hero, "spell", true)
@@ -102,6 +103,7 @@ func test_camp_capture_and_hero_damage_make_effects() -> void:
 func test_damage_numbers_follow_the_hero() -> void:
 	game_inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	game_inst.level_key = "tutorial"
+	game_inst.round_seed_override = 67   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(game_inst)
 	await frames(3)
 	var hero = game_inst.hero
@@ -165,7 +167,7 @@ func test_new_sprites_are_used() -> void:
 	eq(DataRegistry.get_unit("nt_ogre_lord").name_cn, "深渊领主", "名字跟着改")
 	near(DataRegistry.get_unit("nt_ogre_lord").tint.a, 0.0, 0.001, "深渊领主不染色")
 	ok(ResourceLoader.exists("res://assets/sprites/units/nt_pit_lord.png"), "深渊领主的图复制进来了")
-	for camp_key in ["gnoll_camp", "troll_tribe", "ruin", "boss_camp"]:
+	for camp_key in ["camp_normal_medium", "camp_mercenary_medium", "camp_shop_medium", "camp_normal_heavy"]:
 		var prop: String = String(DataRegistry.get_camp(camp_key).get("prop", ""))
 		ok(prop != "" and ResourceLoader.exists(prop), "%s 有装饰图且文件存在：%s" % [camp_key, prop])
 	var elemental: UnitStats = DataRegistry.get_unit("hu_water_elemental")

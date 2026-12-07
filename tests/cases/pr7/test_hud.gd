@@ -39,6 +39,7 @@ func teardown() -> void:
 func _open_game(level_key: String = "standard"):
 	game_inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	game_inst.level_key = level_key
+	game_inst.round_seed_override = 53   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(game_inst)
 	await frames(3)
 	return game_inst
@@ -63,7 +64,7 @@ func test_hud_shows_level_hero_and_ally() -> void:
 	var hud = game.hud
 	eq(hud.level_label.text, "第 2 关 · 边境拉锯", "左上角是关名")
 	ok(hud.objective_label.text.contains("兽族主基地"), "左上角是目标：%s" % hud.objective_label.text)
-	ok(hud.alert_label.text.begins_with(">> 双方势均力敌"), "开局显示这一关的简介")
+	ok(hud.alert_label.text.begins_with(">> 边境上的据点各有用处"), "开局显示这一关的简介（V3-03 换了标准关的简介）")
 	eq(hud.hero_name_label.text, "大法师  Lv1", "英雄面板：名字和等级")
 	ok(hud.hero_status_label.text.contains("技能点"), "有技能点时提示去学技能")
 	eq(hud.resource_label.text, "金 500    木 150    人口 10 / 12", "右上角是友军的资源")

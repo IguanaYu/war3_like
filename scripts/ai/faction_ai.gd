@@ -415,12 +415,11 @@ func _site_ok(site: Rect2i, from: Vector2) -> bool:
 	var c := PathGrid.cells_to_rect(site).get_center()
 	if c.distance_to(hall.center()) > 520.0:
 		return false
-	# 保护未清的显式营地：工地最近点离营地中心小于 arena_radius + 32 就拒绝（V2-05）
+	# 保护未清的据点：工地最近点离据点中心小于 arena_radius + 32 就拒绝（V2-05；
+	# V3-03 起每个营地都有档位，所有未清的据点周围都不许普通选址）
 	var site_rect: Rect2 = PathGrid.cells_to_rect(site)
 	for camp in World.camps:
 		if not is_instance_valid(camp) or camp.is_captured:
-			continue
-		if String(camp.data.get("tier", "")) == "":
 			continue
 		var nearest: Vector2 = site_rect.position + (camp.global_position - site_rect.position).clamp(Vector2.ZERO, site_rect.size)
 		if nearest.distance_to(camp.global_position) < camp.arena_radius + 32.0:

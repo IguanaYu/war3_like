@@ -110,18 +110,16 @@ func _draw() -> void:
 	for camp in World.camps:
 		if not is_instance_valid(camp):
 			continue
-		var tier := String(camp.data.get("tier", ""))
-		var color: Color = camp.KIND_COLORS.get(camp.kind, Color.WHITE)
+		var tier := String(camp.tier)
+		# 没清时颜色只看档位（V3-03），清了看阵营
+		var color: Color = camp.TIER_COLORS.get(tier, Color.WHITE)
 		var dot := 4.0
 		match tier:
 			"light":
-				color = Color(0.35, 1.0, 0.5)
 				dot = 4.0
 			"medium":
-				color = Color(1.0, 0.7, 0.25)
 				dot = 5.0
 			"heavy":
-				color = Color(1.0, 0.35, 0.25)
 				dot = 6.0
 		if camp.is_captured:
 			if camp.captured_by != null:

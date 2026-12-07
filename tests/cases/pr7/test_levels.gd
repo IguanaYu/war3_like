@@ -1,12 +1,12 @@
 extends "res://tests/support/test_case.gd"
-## PR7 验收（关卡）：配置读入、standard 关就是原来的开发地图、每关的 AI 参数覆盖生效、
-## 三关的营地都不挡行军路线、主基地倒下分出胜负、野怪和 AI 部队互不主动开战、主基地被拆后工人不报错。
+## PR7 验收（关卡）：配置读入、standard 关的基地与营地布局（V3-03 起是 explicit 的八个据点）、
+## 每关的 AI 参数覆盖生效、三关的营地圈都不挡行军路线、主基地倒下分出胜负、
+## 野怪和 AI 部队互不主动开战、主基地被拆后工人不报错。
 
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const ArmyBrainScript := preload("res://scripts/ai/army_brain.gd")
 
 const MAP := Rect2(0, 0, 1600, 1600)
-const ROUTE_MARGIN := 450.0
 
 var ally: PlayerState
 var enemy: PlayerState
@@ -40,13 +40,14 @@ func test_level_data_loads() -> void:
 	eq(DataRegistry.get_map("field")["cells"], [80.0, 60.0], "地图尺寸读到了")
 
 
-func test_standard_level_is_the_old_dev_map() -> void:
+## 标准关：基地、资源这些和营地无关的东西照旧；八个据点按 V3-03 规格 2.2 逐个核对
+func test_standard_level_layout() -> void:
 	var bases: Dictionary = LevelBuilder.build_level("standard")
 	await frames(2)
 	eq(World.players.size(), 3, "两个势力 + 野怪阵营")
-	eq(World.units.size(), 40, "双方各 5 个农民 + 30 个野怪守卫")
-	eq(World.resource_nodes.size(), 92, "92 个资源点（12 块岩石、78 棵树、2 座金矿）")
-	eq(World.camps.size(), 8, "8 个营地")
+	eq(World.units.size(), 40, "双方各 5 个农民 + 30 个据点守卫")
+	eq(World.resource_nodes.size(), 93, "93 个资源点（12 块岩石、78 棵树、3 座金矿）")
+	eq(World.camps.size(), 8, "8 个据点")
 	near(GameClock.now, 0.0, 0.05, "关卡从第 0 秒开始计时")
 	var ally_side: Dictionary = bases["ally"]
 	var enemy_side: Dictionary = bases["enemy"]
@@ -62,6 +63,28 @@ func test_standard_level_is_the_old_dev_map() -> void:
 	var b: Rect2 = enemy_side["hall"].rect()
 	near(a.position.x + b.end.x, 2560.0, 0.001, "两座主基地绕地图中心对称（横）")
 	near(a.position.y + b.end.y, 1920.0, 0.001, "两座主基地绕地图中心对称（纵）")
+	# 八个据点：实例 ID、营地 key、位置和规格 2.2 一字不差
+	var by_id := {}
+	for camp in World.camps:
+		by_id[String(camp.camp_instance_id)] = camp
+	var expected := [
+		["std_near", "camp_normal_light", Vector2(816, 1552)],
+		["std_west", "camp_normal_light", Vector2(352, 1104)],
+		["std_north", "camp_normal_medium", Vector2(640, 520)],
+		["std_corner", "camp_normal_heavy", Vector2(260, 230)],
+		["std_shop", "camp_shop_medium", Vector2(656, 736)],
+		["std_merc", "camp_mercenary_medium", Vector2(200, 700)],
+		["std_lab", "camp_lab_heavy", Vector2(1280, 250)],
+		["std_mine", "camp_mine_medium", Vector2(848, 1744)],
+	]
+	for entry in expected:
+		var camp = by_id.get(entry[0])
+		ok(camp != null and is_instance_valid(camp), "有实例 %s" % entry[0])
+		if camp == null or not is_instance_valid(camp):
+			continue
+		eq(String(camp.camp_key), entry[1], "%s 用的营地" % entry[0])
+		near(camp.global_position.x, entry[2].x, 0.01, "%s x 坐标" % entry[0])
+		near(camp.global_position.y, entry[2].y, 0.01, "%s y 坐标" % entry[0])
 	World.reset()
 
 
@@ -97,10 +120,11 @@ func test_level_overrides_apply_to_both_ais() -> void:
 
 
 func test_camps_are_off_the_routes_in_every_level() -> void:
+	# 三关都是 explicit 布局（V3-03）：真实寻路的路线，营地圈离路线至少 32 像素
 	for key in LevelBuilder.level_keys():
 		var bases: Dictionary = LevelBuilder.build_level(key)
 		var level: Dictionary = bases["level"]
-		var layout: String = String(level.get("camp_layout", "legacy_mirror"))
+		eq(String(level.get("camp_layout", "")), "explicit", "%s 是 explicit 布局" % key)
 		var routes: Array = []
 		if level.has("enemy_layout"):
 			for route_cfg: Dictionary in level["enemy_layout"]["routes"]:
@@ -119,7 +143,7 @@ func test_camps_are_off_the_routes_in_every_level() -> void:
 					ok(not route.is_empty(), "教学关：波次路点之间有路")
 					route.insert(0, steps[i - 1])
 					routes.append(route)
-		elif layout == "explicit":
+		else:
 			# 3 条真实路线：双方大厅外侧→集结点、友方集结点→敌方大厅外侧（V2-05）
 			var ally_rally := _normalize_rally(bases["ally"]["army"].rally_point)
 			var enemy_rally := _normalize_rally(bases["enemy"]["army"].rally_point)
@@ -129,34 +153,14 @@ func test_camps_are_off_the_routes_in_every_level() -> void:
 				var route: PackedVector2Array = PathGrid.find_path(p[0], p[1])
 				ok(route.size() >= 2, "%s：路线有路" % key)
 				routes.append(route)
-		else:
-			var anchors := {
-				"ally_rally": bases["ally"]["army"].rally_point, "enemy_rally": bases["enemy"]["army"].rally_point,
-				"ally_hall": bases["ally"]["hall"].center(), "enemy_hall": bases["enemy"]["hall"].center(),
-			}
-			var names: Array = anchors.keys()
-			for i in names.size():
-				for j in range(i + 1, names.size()):
-					var route: PackedVector2Array = PathGrid.find_path(anchors[names[i]], anchors[names[j]])
-					ok(route.size() >= 2, "%s：%s 到 %s 有路" % [key, names[i], names[j]])
-					routes.append(route)
-		var margin := 32.0 if layout == "explicit" else ROUTE_MARGIN
 		for camp in World.camps:
 			var nearest := INF
 			for route in routes:
 				for i in route.size() - 1:
 					nearest = minf(nearest, camp.global_position.distance_to(
 						Geometry2D.get_closest_point_to_segment(camp.global_position, route[i], route[i + 1])))
-			var clearance := nearest
-			if layout == "explicit":
-				clearance -= camp.arena_radius
-			ok(clearance >= margin, "%s：%s 离行军路线 %.0f 像素" % [key, camp.name_cn, clearance])
-			for other in World.camps:
-				if other != camp:
-					var gap := margin if layout == "explicit" else ROUTE_MARGIN
-					if layout == "explicit":
-						gap = camp.arena_radius + other.arena_radius
-					ok(camp.global_position.distance_to(other.global_position) > gap, "%s：%s 和 %s 隔得够远" % [key, camp.name_cn, other.name_cn])
+			var clearance: float = nearest - camp.arena_radius
+			ok(clearance >= 32.0, "%s：%s 的圈离行军路线 %.0f 像素" % [key, camp.name_cn, clearance])
 		World.reset()
 
 
@@ -171,6 +175,7 @@ func _normalize_rally(pos: Vector2) -> Vector2:
 func _open_game(level_key: String):
 	var inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	inst.level_key = level_key
+	inst.round_seed_override = 47   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(inst)
 	await frames(2)
 	return inst
@@ -224,21 +229,32 @@ func test_result_counts_hero_kills() -> void:
 
 
 func test_army_and_creeps_ignore_each_other_until_provoked() -> void:
-	var camp = World.spawn_camp("gnoll_camp", Vector2(800, 800))
+	var camp = World.spawn_camp("camp_normal_medium", Vector2(800, 800))
 	await frames(2)
 	var soldier = World.spawn_unit("hu_footman", ally, Vector2(950, 800))
 	await seconds(2.5)
 	near(soldier.hp, soldier.max_hp(), 0.01, "AI 的兵走到守卫跟前，守卫不主动打")
 	ok(soldier.attack_target == null, "AI 的兵也不主动打野怪")
-	# 被打了会还手
+	# 被打了会还手（V3-03：守卫站固定摆法，打离步兵最近的那个守卫）
 	var guard = camp.guards[0]
+	for g in camp.guards:
+		if g.global_position.distance_to(soldier.global_position) < guard.global_position.distance_to(soldier.global_position):
+			guard = g
 	soldier.issue_attack(guard)
 	await wait_until(func() -> bool: return is_instance_valid(guard) and guard.attack_target == soldier, 120)
 	ok(is_instance_valid(guard) and guard.attack_target == soldier, "步兵打守卫，守卫还手")
-	# 点名之后守卫见谁打谁
+	# 点名之后守卫见谁打谁。
+	# V3-03：托管守卫会把攻击者共享给全营（legacy 只有挨打的那只还手），
+	# 先让上一段还手的步兵退场、守卫回巢，再点名看新目标
 	var soldier2 = World.spawn_unit("hu_footman", ally, Vector2(680, 800))
 	await frames(1)
 	soldier2.hold_position()
+	soldier.take_damage(99999.0, null, "spell", true)
+	ok(await wait_until(func() -> bool:
+		for g in camp.guards:
+			if is_instance_valid(g) and not g.dead and (g.attack_target != null or g.camp_guard_returning):
+				return false
+		return true, 240), "守卫脱战回巢")
 	camp.provoke()
 	ok(camp.guards.size() >= 1 and camp.guards[0].provoked, "点名后守卫被标记")
 	await wait_until(func() -> bool: return is_instance_valid(soldier2) and soldier2.hp < soldier2.max_hp() - 0.5, 240)
@@ -248,7 +264,7 @@ func test_army_and_creeps_ignore_each_other_until_provoked() -> void:
 func test_brain_does_not_defend_against_a_nearby_camp() -> void:
 	# 营地摆在基地 400 像素内：没点名的野怪不算威胁
 	var hall = World.spawn_building("hu_town_hall", ally, Rect2i(20, 20, 4, 4), 1.0)
-	var camp = World.spawn_camp("gnoll_camp", hall.center() + Vector2(300, 0))
+	var camp = World.spawn_camp("camp_normal_medium", hall.center() + Vector2(300, 0))
 	var brain: ArmyBrainScript = ArmyBrainScript.new()
 	brain.configure(ally, hall, hall.center() + Vector2(200, 200))
 	World.add_level_node(brain)

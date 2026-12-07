@@ -71,12 +71,10 @@ func reload_all() -> void:
 	# 召唤物（水元素等）当普通单位数据注册进 units，走同一套生成流程
 	for key in skill_doc.get("summons", {}):
 		units[key] = UnitStats.from_dict(skill_doc["summons"][key])
-	# 中立营地：野怪和援军当普通单位数据注册，营地定义原样存着（跳过 _note 这类说明项）
+	# 中立营地：野怪当普通单位数据注册，营地定义原样存着（跳过 _note 这类说明项）
 	var camp_doc := _read_json("camps.json")
 	for key in _data_keys(camp_doc.get("creeps", {})):
 		units[key] = UnitStats.from_dict(camp_doc["creeps"][key])
-	for key in _data_keys(camp_doc.get("units", {})):
-		units[key] = UnitStats.from_dict(camp_doc["units"][key])
 	camps = camp_doc.get("camps", {})
 	_load_blueprint_data()
 	# 关卡和地图（PR7）
@@ -89,6 +87,8 @@ func reload_all() -> void:
 	# 英雄三份数据的交叉检查（V3-01）：经验表、学技能门槛、技能每一级的字段。
 	# 有问题不算解析失败，但要逐条记进 load_errors
 	load_errors.append_array(validate_hero_tables())
+	# 营地表的检查（V3-03）：类型、档位、守卫、威胁、奖励，旧写法的字段报错
+	load_errors.append_array(validate_camp_table(camp_doc))
 
 
 ## 英雄相关三份数据的交叉检查（V3-01）。GDScript 不支持同名重载，"无参"和"带参"两种调用
@@ -167,6 +167,103 @@ func validate_hero_tables(constants_doc: Dictionary = {}, hero_doc: Dictionary =
 					keys_reported = true
 					break
 	return problems
+
+
+## 营地表的检查（V3-03）。camp_doc 是 camps.json 整份（reload_all 用），也可以传 {"camps": {...}}
+## 这样改坏的数据来测（测试用）。对 camps 里每一项（跳过 _ 开头的说明项）检查，不满足就返回
+## 一行点名的中文（哪个营地、哪个字段、现在是什么）。检查这些：
+##   1. type 是 normal/hero_shop/mercenary/lab/mine 之一；
+##   2. tier 是 light/medium/heavy 之一；
+##   3. xp、radius、leash_radius 都是非负数，radius > 0 且 leash_radius > radius；
+##   4. guards 里每个守卫 key 都是已登记的野怪（kind == "creep"）、数量是正整数，
+##      guard_offsets 的个数和守卫总数相等；
+##   5. threats 是数组，每一项是 summon/aoe/self/ranged 之一；
+##   6. intro 是非空字符串；prop 是存在的资源路径（没写 prop 的没有装饰图，不查）；
+##   7. reward 只允许有 field_supply，值是 0 或 1；
+##   8. 出现旧写法的 kind、recommendation 或 reward 里的其它键就报错，防止照旧写法加营地。
+## 查守卫 key 要用注册表的 units（creeps 在 reload_all 里已注册），所以是实例函数，不做 static
+func validate_camp_table(camp_doc: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var types := ["normal", "hero_shop", "mercenary", "lab", "mine"]
+	var tiers := ["light", "medium", "heavy"]
+	var threat_names := ["summon", "aoe", "self", "ranged"]
+	for key in _data_keys(camp_doc.get("camps", {})):
+		var camp = camp_doc["camps"][key]
+		if not camp is Dictionary:
+			problems.append("camps.json 的营地 %s 必须是字典，现在是 %s" % [key, str(camp)])
+			continue
+		var camp_type := String(camp.get("type", ""))
+		if not types.has(camp_type):
+			problems.append("camps.json 的营地 %s 的 type 必须是 normal/hero_shop/mercenary/lab/mine 之一，现在是 %s" % [key, camp_type])
+		var tier := String(camp.get("tier", ""))
+		if not tiers.has(tier):
+			problems.append("camps.json 的营地 %s 的 tier 必须是 light/medium/heavy 之一，现在是 %s" % [key, tier])
+		for field in ["xp", "radius", "leash_radius"]:
+			var value = camp.get(field)
+			if not _is_number(value) or float(value) < 0.0:
+				problems.append("camps.json 的营地 %s 的 %s 必须是非负数，现在是 %s" % [key, field, str(value)])
+		if _is_number(camp.get("radius")) and float(camp["radius"]) <= 0.0:
+			problems.append("camps.json 的营地 %s 的 radius 必须大于 0，现在是 %s" % [key, str(camp["radius"])])
+		if _is_number(camp.get("radius")) and _is_number(camp.get("leash_radius")) \
+				and float(camp["leash_radius"]) <= float(camp["radius"]):
+			problems.append("camps.json 的营地 %s 的 leash_radius 必须大于 radius（现在 %s <= %s）" % [key, str(camp["leash_radius"]), str(camp["radius"])])
+		var guards = camp.get("guards")
+		var offsets = camp.get("guard_offsets")
+		var total := -1
+		if not guards is Array or guards.is_empty():
+			problems.append("camps.json 的营地 %s 的 guards 必须是非空数组，现在是 %s" % [key, str(guards)])
+		else:
+			total = 0
+			for group in guards:
+				if not group is Dictionary or not (group.get("key") is String):
+					problems.append("camps.json 的营地 %s 的 guards 记录必须是带 key 的字典，现在是 %s" % [key, str(group)])
+					continue
+				var stats: UnitStats = units.get(String(group["key"]))
+				if stats == null or stats.kind != "creep":
+					problems.append("camps.json 的营地 %s 的守卫 %s 不是已登记的野怪" % [key, String(group["key"])])
+				var count = group.get("count")
+				if not _is_number(count) or float(count) < 1.0 or float(count) != floorf(float(count)):
+					problems.append("camps.json 的营地 %s 的守卫 %s 的数量必须是正整数，现在是 %s" % [key, String(group["key"]), str(count)])
+				else:
+					total += int(count)
+		if not offsets is Array:
+			problems.append("camps.json 的营地 %s 的 guard_offsets 必须是数组，现在是 %s" % [key, str(offsets)])
+		elif total >= 0 and offsets.size() != total:
+			problems.append("camps.json 的营地 %s 的 guard_offsets 有 %d 个，和守卫总数 %d 不一致" % [key, offsets.size(), total])
+		var threats = camp.get("threats")
+		if not threats is Array:
+			problems.append("camps.json 的营地 %s 的 threats 必须是数组，现在是 %s" % [key, str(threats)])
+		else:
+			for threat in threats:
+				if not threat_names.has(String(threat)):
+					problems.append("camps.json 的营地 %s 的 threats 里有 %s，只允许 summon/aoe/self/ranged" % [key, str(threat)])
+		if String(camp.get("intro", "")).is_empty():
+			problems.append("camps.json 的营地 %s 的 intro 必须是非空字符串，现在是 %s" % [key, str(camp.get("intro", ""))])
+		var prop := String(camp.get("prop", ""))
+		if not prop.is_empty() and not ResourceLoader.exists(prop):
+			problems.append("camps.json 的营地 %s 的 prop 资源不存在：%s" % [key, prop])
+		var reward = camp.get("reward")
+		if reward != null:
+			if not reward is Dictionary:
+				problems.append("camps.json 的营地 %s 的 reward 必须是字典，现在是 %s" % [key, str(reward)])
+			else:
+				for field in reward:
+					if field != "field_supply":
+						problems.append("camps.json 的营地 %s 的 reward 里有旧字段 %s，现在只允许 field_supply" % [key, String(field)])
+				if reward.has("field_supply"):
+					var supply = reward["field_supply"]
+					if not _is_number(supply) or (float(supply) != 0.0 and float(supply) != 1.0):
+						problems.append("camps.json 的营地 %s 的 reward.field_supply 必须是 0 或 1，现在是 %s" % [key, str(supply)])
+		if camp.has("kind"):
+			problems.append("camps.json 的营地 %s 还有旧字段 kind，现在的写法没有它" % key)
+		if camp.has("recommendation"):
+			problems.append("camps.json 的营地 %s 还有旧字段 recommendation，现在的写法没有它" % key)
+	return problems
+
+
+## 是有限的数字（int 或 float，不含 NaN / INF）
+static func _is_number(value) -> bool:
+	return (value is float or value is int) and is_finite(float(value))
 
 
 func get_unit(key: String) -> UnitStats:

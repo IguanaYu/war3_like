@@ -219,6 +219,7 @@ func test_gate_change_takes_effect_live() -> void:
 func test_skill_button_text_at_level_4_and_5() -> void:
 	game_inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	game_inst.level_key = "tutorial"
+	game_inst.round_seed_override = 73   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(game_inst)
 	await frames(3)
 	var hud = game_inst.hud

@@ -31,8 +31,6 @@ const FIGHT_MIN_DEATHS := 6
 ## V2-04 起单位打掉目标后继续走向原目的地，Boss 关最大一场会战少死 1 个；
 ## 门槛取实测四个种子的最低值（用户 2026-12-04 定）
 const FIGHT_MIN_COMBATANTS_PER_SIDE := 5
-## 野怪守卫离营地中心超过这么多像素算被带跑了（PR6）
-const CAMP_LEASH := 400.0
 ## 工地连续这么久没有建造者才算"没人管"：打仗时建造者刚被打死、过几秒才有人补上是正常的（PR7）
 const ORPHAN_SECONDS := 30.0
 const SIDES := ["ally", "enemy"]
@@ -71,7 +69,8 @@ func _ready() -> void:
 	_parse_args()
 	_start_ms = Time.get_ticks_msec()
 	World.rng.seed = sim_seed
-	_bases = LevelBuilder.build_level(level_key)
+	# 模拟的种子就是本局种子（总览 3.1）：同一份种子搭出同一张地图
+	_bases = LevelBuilder.build_level(level_key, sim_seed)
 	if _bases.has("error"):
 		print("SIM RESULT: FAIL (%s)" % _bases["error"])
 		get_tree().quit(1)
@@ -210,17 +209,17 @@ func _finish() -> void:
 	_check(_stuck_violations.is_empty(), "没有战斗单位连续 %d 秒卡在赶路状态（实际 %d 个）" % [STUCK_SECONDS, _stuck_violations.size()])
 	for violation in _stuck_violations:
 		print("    %s" % violation)
-	# ---- 营地（PR6）：野怪守在自己的营地附近，没有被路过的部队带跑 ----
+	# ---- 营地（PR6；V3-03 起每个营地都有自己的追击距离）：野怪守在各自营地附近，没有被带跑 ----
 	var strayed := 0
 	var captured := 0
 	for camp in World.camps:
 		if camp.is_captured:
 			captured += 1
+		var leash: float = float(camp.leash_radius) + 12.0
 		for g in camp.guards:
-			var leash: float = camp.leash_radius + 12.0 if String(camp.data.get("tier", "")) != "" else CAMP_LEASH
 			if is_instance_valid(g) and not g.dead and g.global_position.distance_to(camp.global_position) > leash:
 				strayed += 1
-	_check(strayed == 0, "野怪都守在营地 %d 像素以内（跑远 %d 个）" % [CAMP_LEASH, strayed])
+	_check(strayed == 0, "野怪都守在各自营地追击距离 + 12 像素以内（跑远 %d 个）" % strayed)
 	if is_instance_valid(_enemy_waves):
 		_check(captured == 0, "没有误清教学关营地")
 	print("  营地：%d 个，被清掉 %d 个" % [World.camps.size(), captured])

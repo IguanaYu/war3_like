@@ -19,9 +19,11 @@ static func level_keys() -> Array:
 	return DataRegistry.level_keys()
 
 
-## 摆出一关。返回 {"ally": {...}, "enemy": {...}, "camps": [...], "level": 关卡定义, "hero_spawn": 英雄出生点}，
-## 每个势力是 {"player": 势力, "hall": 主基地, "ai": 势力 AI, "army": 军队大脑}
-static func build_level(level_key: String) -> Dictionary:
+## 摆出一关。返回 {"ally": {...}, "enemy": {...}, "camps": [...], "level": 关卡定义,
+## "hero_spawn": 英雄出生点, "ally_blueprint_slots": 预留地, "round_seed": 本局种子}，
+## 每个势力是 {"player": 势力, "hall": 主基地, "ai": 势力 AI, "army": 军队大脑}。
+## round_seed 是本局随机种子（总览 3.1）：这一步只是原样带回，10 才真正用它挑波次的兵种组合
+static func build_level(level_key: String, round_seed: int = 20261128) -> Dictionary:
 	var level: Dictionary = DataRegistry.get_level(level_key)
 	var map: Dictionary = DataRegistry.get_map(String(level.get("map", "")))
 	var cells := Vector2i(int(map["cells"][0]), int(map["cells"][1]))
@@ -77,14 +79,21 @@ static func build_level(level_key: String) -> Dictionary:
 		if side == "ally":
 			# 预留地在友军基地摆好之后校验：不合法的丢掉并报错，关卡照常可玩（V2-03）
 			blueprint_slots = valid_blueprint_slots(level)
-	# 中立营地：先校验布局，再显式摆放（V2-05：explicit / legacy_mirror）
+	# 分矿的金矿：先校验再摆放（V3-03）。营地校验要在它之后：分矿营地的中心必须压在一座金矿上
+	var mine_errors := validate_extra_gold_mines(level)
+	if not mine_errors.is_empty():
+		World.reset()
+		return {"error": "关卡 %s，分矿金矿：%s" % [level_key, "、".join(mine_errors)]}
+	place_extra_gold_mines(level)
+	# 中立据点：先校验布局，再显式摆放（V3-03：只支持 explicit）
 	var camp_errors := validate_camp_placements(level)
 	if not camp_errors.is_empty():
 		World.reset()
 		return {"error": "、".join(camp_errors)}
 	var camps: Array = place_camps(level)
 	return {"ally": sides["ally"], "enemy": sides["enemy"], "camps": camps, "level": level,
-		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0])), "ally_blueprint_slots": blueprint_slots}
+		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0])), "ally_blueprint_slots": blueprint_slots,
+		"round_seed": round_seed}
 
 
 static func place_scripted_enemy(cfg: Dictionary, ally_hall: Node) -> Dictionary:
@@ -330,15 +339,62 @@ static func _check_blueprint_slots(level: Dictionary) -> Dictionary:
 	return {"errors": errors, "valid": valid}
 
 
-## 校验关卡的营地布局（V2-05）。返回错误列表，空 = 通过
+## 校验分矿的金矿（V3-03）。extra_gold_mines 省略或空表示没有。返回错误列表，空 = 通过。
+## 要在两边的基地和地形摆好之后调用：每一项要是 [x, y, 宽, 高] 的非负整数（宽高大于 0）、
+## 在地图内、不压到任何东西（PathGrid.is_rect_free，压到建筑或岩石都会被发现）
+static func validate_extra_gold_mines(level: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	var level_key := String(level.get("key", ""))
+	var raw = level.get("extra_gold_mines", [])
+	if not raw is Array:
+		errors.append("关卡 %s：extra_gold_mines 必须是数组" % level_key)
+		return errors
+	var bounds := Rect2i(Vector2i.ZERO, Vector2i(PathGrid.cols, PathGrid.rows))
+	for i in raw.size():
+		var entry = raw[i]
+		var problem := ""
+		if not _numeric_array(entry, 4) or not _nonnegative_integer(entry[0]) or not _nonnegative_integer(entry[1]) \
+				or not _nonnegative_integer(entry[2]) or not _nonnegative_integer(entry[3]) \
+				or int(entry[2]) <= 0 or int(entry[3]) <= 0:
+			problem = "必须是 [x, y, 宽, 高] 的非负整数，宽和高大于 0"
+		else:
+			var rect := _rect(entry)
+			if not bounds.encloses(rect):
+				problem = "超出地图边界 %s" % rect
+			elif not PathGrid.is_rect_free(rect):
+				problem = "压到了障碍或已有建筑 %s" % rect
+		if not problem.is_empty():
+			errors.append("关卡 %s：extra_gold_mines[%d] %s" % [level_key, i, problem])
+	return errors
+
+
+## 摆分矿的金矿（V3-03）：每一项一座金矿，储量用 economy.mine_gold。
+## 只摆友军这一侧，不做镜像
+static func place_extra_gold_mines(level: Dictionary) -> Array:
+	var placed: Array = []
+	var mine_gold := float(DataRegistry.constants.get("economy", {}).get("mine_gold", 6000))
+	for entry in level.get("extra_gold_mines", []):
+		placed.append(World.spawn_resource(ResourceScript.Kind.GOLD, _rect(entry), mine_gold))
+	return placed
+
+
+## 分矿营地的中心所在格，是否落在某一座金矿的格子里（V3-03）
+static func _center_on_gold_mine(center: Vector2) -> bool:
+	var cell := PathGrid.to_cell(center)
+	for node in World.resource_nodes:
+		if is_instance_valid(node) and node.kind == ResourceScript.Kind.GOLD \
+				and (node.cells as Rect2i).has_point(cell):
+			return true
+	return false
+
+
+## 校验关卡的营地布局（V2-05 引入，V3-03 起只有 explicit 一种）。返回错误列表，空 = 通过
 static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
 	var errors := PackedStringArray()
 	var level_key := String(level.get("key", ""))
-	var layout: String = String(level.get("camp_layout", "legacy_mirror"))
-	if layout != "explicit" and layout != "legacy_mirror":
-		errors.append("关卡 %s：未知 camp_layout %s" % [level_key, layout])
-		return errors
-	if layout == "legacy_mirror":
+	var layout: String = String(level.get("camp_layout", ""))
+	if layout != "explicit":
+		errors.append("关卡 %s：camp_layout 必须是 explicit，现在是 %s" % [level_key, layout])
 		return errors
 	var placements = level.get("camps", [])
 	if not placements is Array:
@@ -367,12 +423,24 @@ static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
 			errors.append(prefix + "未知营地 key")
 			continue
 		var camp_def: Dictionary = DataRegistry.camps[camp_key]
-		if not _numeric_array(c.get("pos"), 2) or PathGrid.is_solid_at(_vec2(c["pos"])):
+		var camp_type := String(camp_def.get("type", ""))
+		if camp_type != "normal" and camp_type != "hero_shop" and camp_type != "mercenary" \
+				and camp_type != "lab" and camp_type != "mine":
+			errors.append(prefix + "非法 type " + camp_type)
+		var tier := String(camp_def.get("tier", ""))
+		if tier != "light" and tier != "medium" and tier != "heavy":
+			errors.append(prefix + "非法 tier " + tier)
+		if not _numeric_array(c.get("pos"), 2):
 			errors.append(prefix + "pos 必须为地图内可通行的坐标")
 			continue
-		var tier := String(camp_def.get("tier", ""))
-		if tier != "" and tier != "light" and tier != "medium" and tier != "heavy":
-			errors.append(prefix + "非法 tier " + tier)
+		if camp_type == "mine":
+			# 分矿营地的中心要压在一座金矿上（金矿在 build_level 里先于营地摆放）
+			if not _center_on_gold_mine(_vec2(c["pos"])):
+				errors.append(prefix + "分矿营地的中心必须在一座金矿上")
+				continue
+		elif PathGrid.is_solid_at(_vec2(c["pos"])):
+			errors.append(prefix + "pos 必须为地图内可通行的坐标")
+			continue
 		var pool = c.get("blueprint_pool", [])
 		if not pool is Array or (not pool.is_empty() and pool.size() != 6):
 			errors.append(prefix + "blueprint_pool 必须为空或包含 6 项")
@@ -387,10 +455,9 @@ static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
 		if not reward is Dictionary or not _nonnegative_integer(reward.get("field_supply", 0)) \
 				or int(reward.get("field_supply", 0)) > 1:
 			errors.append(prefix + "reward.field_supply 必须为 0 或 1")
-		if tier != "":
-			var problem := _validate_new_camp(camp_def, _vec2(c["pos"]), entry_origin)
-			if not problem.is_empty():
-				errors.append(prefix + problem)
+		var problem := _validate_new_camp(camp_def, _vec2(c["pos"]), entry_origin)
+		if not problem.is_empty():
+			errors.append(prefix + problem)
 	return errors
 
 
@@ -450,19 +517,11 @@ static func _validate_new_camp(camp: Dictionary, center: Vector2, entry_origin: 
 	return ""
 
 
-## 摆放一关的营地（V2-05）。explicit 只摆给出实例一次；legacy_mirror 摆一份 + 镜像
+## 摆放一关的营地（V3-03：只有 explicit，摆给出实例一次）
 static func place_camps(level: Dictionary) -> Array:
 	var camps: Array = []
-	var layout: String = String(level.get("camp_layout", "legacy_mirror"))
-	if layout == "explicit":
-		for c in level.get("camps", []):
-			camps.append(World.spawn_camp(String(c["key"]), _vec2(c["pos"]), c))
-		return camps
-	var rect: Rect2 = World.map_rect
 	for c in level.get("camps", []):
-		var pos := _vec2(c["pos"])
-		camps.append(World.spawn_camp(String(c["key"]), pos))
-		camps.append(World.spawn_camp(String(c["key"]), Vector2(rect.size.x, rect.size.y) - pos))
+		camps.append(World.spawn_camp(String(c["key"]), _vec2(c["pos"]), c))
 	return camps
 
 

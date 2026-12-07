@@ -53,7 +53,7 @@ func teardown() -> void:
 func _open_game():
 	game_inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	game_inst.level_key = "tutorial"
-	game_inst.blueprint_seed_override = 1
+	game_inst.round_seed_override = 1
 	tree.root.add_child(game_inst)
 	await frames(3)
 	return game_inst
@@ -231,7 +231,7 @@ func test_camp_capture_gold() -> void:
 	ok(not payload.is_empty(), "发了清营战报")
 	eq(_hero_gold_delta(payload), 50, "清营卡里英雄金币行的 delta 是 50")
 	# 敌方清掉的据点不给玩家钱、卡里也没有这一行
-	var enemy_camp = World.spawn_camp("v2_gnoll_scouts", Vector2(800, 800))
+	var enemy_camp = World.spawn_camp("camp_normal_light", Vector2(800, 800))
 	var foe_killer = World.spawn_unit("hu_footman", game.side("enemy")["player"], Vector2(860, 800))
 	await frames(2)
 	gold_before = wallet.gold
@@ -296,7 +296,7 @@ func test_data_change_takes_effect() -> void:
 	var tuning = tree.root.get_node("Tuning")
 	# 轻档营地的钱改成 77：用的是新值（用到时才读，不用刷新）
 	ok(bool(tuning.set_value("constants.wallet.camp_gold_by_tier.light", 77.0, false)["ok"]), "把轻档营地的钱改成 77")
-	var camp = World.spawn_camp("v2_gnoll_scouts", Vector2(800, 800))
+	var camp = World.spawn_camp("camp_normal_light", Vector2(800, 800))
 	var killer = World.spawn_unit("hu_footman", game.ally_player(), Vector2(860, 800))
 	await frames(2)
 	var gold_before: int = wallet.gold

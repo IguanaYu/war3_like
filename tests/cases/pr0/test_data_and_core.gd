@@ -135,6 +135,8 @@ func test_main_scene_loads() -> void:
 	if packed == null:
 		return
 	var inst := packed.instantiate()
+	# 本局种子定死（V3-03 起战斗里的随机跟着它走，总览 3.1）
+	inst.set("round_seed_override", 1)
 	tree.root.add_child(inst)
 	await frames(5)
 	ok(inst.get_node_or_null("HeroCommand") != null, "场景里有英雄指令节点")

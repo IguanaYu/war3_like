@@ -21,7 +21,7 @@ const AllyBlueprintPicker := preload("res://scripts/ui/ally_blueprint_picker.gd"
 
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
-const KIND_NAMES := {"economy": "经济", "reinforce": "援军", "tech": "科技", "boss": "首领"}
+const TYPE_NAMES := {"normal": "普通", "hero_shop": "商店", "mercenary": "雇佣兵", "lab": "实验室", "mine": "分矿"}
 const RESOURCE_DELTA_SECONDS := 1.5
 
 signal close_build_picker_requested
@@ -131,7 +131,7 @@ func refresh() -> void:
 	# 退出关卡时世界先被清空、关卡场景帧末才释放：这一帧里军队大脑已经没了
 	var army = side.get("army")
 	team_label.text = "队友  " + (String(army.status_line()) if army != null and is_instance_valid(army) else "")
-	camp_label.text = "营地 已清 %d / %d（%s）" % [main.camps_cleared_by(ally), World.camps.size(), _camp_kinds_text(ally)]
+	camp_label.text = "营地 已清 %d / %d（%s）" % [main.camps_cleared_by(ally), World.camps.size(), _camp_types_text(ally)]
 	time_label.text = UITheme.clock(GameClock.now)
 	if GameClock.now >= _next_wave_refresh_at:
 		_next_wave_refresh_at = GameClock.now + 0.2
@@ -280,18 +280,18 @@ func _refresh_hero(hero) -> void:
 		b.refresh()
 
 
-## 友方清掉的营地按类型汇总，没清返回"还没清"
-func _camp_kinds_text(ally: PlayerState) -> String:
+## 友方清掉的据点按类型汇总，没清返回"还没清"
+func _camp_types_text(ally: PlayerState) -> String:
 	var got := {}
 	for camp in World.camps:
 		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == ally:
-			got[camp.kind] = int(got.get(camp.kind, 0)) + 1
+			got[camp.camp_type] = int(got.get(camp.camp_type, 0)) + 1
 	if got.is_empty():
 		return "还没清"
 	var parts: Array[String] = []
-	for kind in ["economy", "reinforce", "tech", "boss"]:
-		if got.has(kind):
-			parts.append("%s %d" % [KIND_NAMES.get(kind, kind), got[kind]])
+	for camp_type in ["normal", "hero_shop", "mercenary", "lab", "mine"]:
+		if got.has(camp_type):
+			parts.append("%s %d" % [TYPE_NAMES.get(camp_type, camp_type), got[camp_type]])
 	return "、".join(parts)
 
 

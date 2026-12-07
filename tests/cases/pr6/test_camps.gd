@@ -1,12 +1,12 @@
 extends "res://tests/support/test_case.gd"
-## PR6 验收（中立营地）：数据和染色、守卫的中立阵营和活动范围、野怪回血、
-## 清营只算一次、四类奖励、奖励归清营一方、援军的周期和上限、开发地图上的营地不挡主路。
+## PR6 验收（中立营地 → V3-03 据点）：数据和分档、守卫的中立阵营和托管守卫的活动范围、
+## 清营只算一次、清营只给经验和玩家的金币（队友的金木不变）、奖励归清营一方、
+## 三关 explicit 布局的营地圈不挡行军路线、HUD 的营地进度行。
 
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 
 const MAP := Rect2(0, 0, 1600, 1600)
 const CAMP_POS := Vector2(800, 800)
-const TROLL_KIND := "merc_troll"
 
 var ally: PlayerState
 var enemy: PlayerState
@@ -32,10 +32,11 @@ func setup() -> void:
 		feedbacks.append(payload))
 
 
-## 造一个营地，再造一个属于 killer_team 的步兵站在 500 像素外，杀守卫时当击杀者
+## 造一个营地，再造一个属于 killer_team 的步兵站在追击边界内（60 像素），
+## 杀守卫时当击杀者。托管守卫挡圈外伤害，击杀者必须进圈
 func _make_camp(key: String, killer_team: PlayerState) -> Dictionary:
 	var camp = World.spawn_camp(key, CAMP_POS)
-	var killer = World.spawn_unit("hu_footman", killer_team, CAMP_POS + Vector2(500, 0))
+	var killer = World.spawn_unit("hu_footman", killer_team, CAMP_POS + Vector2(60, 0))
 	await frames(2)
 	return {"camp": camp, "killer": killer}
 
@@ -47,21 +48,6 @@ func _clear(camp, killer) -> void:
 	await frames(2)
 
 
-func _count_trolls() -> int:
-	var n := 0
-	for u in World.alive_units_of(ally):
-		if u.stats.key == TROLL_KIND:
-			n += 1
-	return n
-
-
-func _first_troll():
-	for u in World.alive_units_of(ally):
-		if u.stats.key == TROLL_KIND:
-			return u
-	return null
-
-
 ## 点到折线的最近距离
 func _distance_to_route(pos: Vector2, route: PackedVector2Array) -> float:
 	var best := INF
@@ -71,26 +57,41 @@ func _distance_to_route(pos: Vector2, route: PackedVector2Array) -> float:
 	return best
 
 
+## 集结锚若落在实心格，归一化到最近空格心（V2-05）
+func _normalize_rally(pos: Vector2) -> Vector2:
+	var cell := PathGrid.to_cell(pos)
+	if PathGrid.is_solid(cell):
+		cell = PathGrid.nearest_free_cell(cell)
+	return PathGrid.cell_center(cell)
+
+
 func test_camp_data_loads() -> void:
 	eq(DataRegistry.load_errors.size(), 0, "数据文件都存在且能解析")
-	eq(DataRegistry.camp_keys(), ["boss_camp", "gnoll_camp", "ruin", "troll_tribe", "v2_gnoll_scouts", "v2_ogre_valley", "v2_troll_watch"], "七个营地")
-	for key in ["nt_gnoll", "nt_gnoll_warden", "nt_troll", "nt_ogre", "nt_ogre_lord"]:
+	eq(DataRegistry.camp_keys(), ["camp_lab_heavy", "camp_mercenary_medium", "camp_mine_medium",
+		"camp_normal_heavy", "camp_normal_light", "camp_normal_medium", "camp_shop_heavy", "camp_shop_medium"],
+		"八个据点，按字母排")
+	for key in ["nt_gnoll", "nt_gnoll_warden", "nt_troll", "nt_ogre", "nt_ogre_lord", "nt_v2_gnoll_scout"]:
 		eq(DataRegistry.get_unit(key).kind, "creep", "%s 是野怪" % key)
-	eq(DataRegistry.get_unit(TROLL_KIND).kind, "unit", "巨魔援军算部队")
-	ok(not DataRegistry.fighter_keys("human").has(TROLL_KIND) and not DataRegistry.fighter_keys("orc").has(TROLL_KIND),
-		"援军不在任何势力的兵种表里（AI 不会去造它）")
+	ok(not DataRegistry.units.has("merc_troll"), "巨魔援军不再存在（units 段删掉了）")
 	near(DataRegistry.get_unit("nt_gnoll").tint.r, Color("#a07a48").r, 0.001, "豺狼人的染色读到了")
 	near(DataRegistry.get_unit("nt_troll").tint.a, 0.0, 0.001, "没写染色的是透明的（不染）")
-	eq(DataRegistry.get_camp("gnoll_camp").get("kind", ""), "economy", "豺狼人营地是经济型")
-	eq(DataRegistry.get_camp("troll_tribe").get("kind", ""), "reinforce", "巨魔部落是援军型")
-	eq(DataRegistry.get_camp("ruin").get("kind", ""), "tech", "废墟是科技型")
-	eq(DataRegistry.get_camp("boss_camp").get("kind", ""), "boss", "食人魔营地是首领型")
+	eq(DataRegistry.get_camp("camp_normal_light").get("type", ""), "normal", "斥候营是普通营地")
+	eq(DataRegistry.get_camp("camp_normal_light").get("tier", ""), "light", "斥候营是轻档")
+	eq(DataRegistry.get_camp("camp_normal_medium").get("type", ""), "normal", "豺狼人营地是普通营地")
+	eq(DataRegistry.get_camp("camp_normal_medium").get("tier", ""), "medium", "豺狼人营地是中档")
+	eq(DataRegistry.get_camp("camp_normal_heavy").get("type", ""), "normal", "食人魔山谷是普通营地")
+	eq(DataRegistry.get_camp("camp_normal_heavy").get("tier", ""), "heavy", "食人魔山谷是重档")
+	eq(DataRegistry.get_camp("camp_shop_medium").get("type", ""), "hero_shop", "英雄商店是商店")
+	eq(DataRegistry.get_camp("camp_shop_heavy").get("type", ""), "hero_shop", "重档英雄商店也是商店")
+	eq(DataRegistry.get_camp("camp_mercenary_medium").get("type", ""), "mercenary", "雇佣兵营地是雇佣兵")
+	eq(DataRegistry.get_camp("camp_lab_heavy").get("type", ""), "lab", "地精实验室是实验室")
+	eq(DataRegistry.get_camp("camp_mine_medium").get("type", ""), "mine", "废弃金矿是分矿")
 
 
 func test_camp_spawns_neutral_guards() -> void:
 	ok(World.player_of_team(World.TEAM_NEUTRAL) == null, "没有营地时没有野怪阵营")
 	eq(World.camps.size(), 0, "一开始没有营地")
-	var camp = World.spawn_camp("gnoll_camp", CAMP_POS)
+	var camp = World.spawn_camp("camp_normal_medium", CAMP_POS)
 	await frames(2)
 	eq(World.camps.size(), 1, "营地登记在 World 里")
 	eq(camp.guards.size(), 4, "3 个豺狼人 + 1 个卫兵")
@@ -113,13 +114,13 @@ func test_camp_spawns_neutral_guards() -> void:
 
 
 func test_guards_hold_their_ground_and_chase_only_so_far() -> void:
-	var camp = World.spawn_camp("gnoll_camp", CAMP_POS)
+	var camp = World.spawn_camp("camp_normal_medium", CAMP_POS)
 	await frames(2)
 	var passerby = World.spawn_unit("hu_footman", ally, CAMP_POS + Vector2(500, 0))
 	await seconds(1.5)
 	near(passerby.hp, passerby.max_hp(), 0.01, "从 500 像素外路过不会被打")
 	for g in camp.guards:
-		ok(g.global_position.distance_to(CAMP_POS) < 120.0, "守卫没有追出去")
+		ok(g.global_position.distance_to(CAMP_POS) < 120.0, "守卫守在站位上")
 	# AI 的部队走到跟前也不会被打：营地是留给英雄清的，野怪不主动打 AI 的部队（PR7）
 	passerby.teleport_to(CAMP_POS + Vector2(150, 0))
 	await seconds(2.0)
@@ -131,80 +132,63 @@ func test_guards_hold_their_ground_and_chase_only_so_far() -> void:
 	hero.teleport_to(CAMP_POS + Vector2(150, 0))
 	await wait_until(func() -> bool: return hero.hp < hero.max_hp() - 1.0, 120)
 	ok(hero.hp < hero.max_hp() - 1.0, "英雄靠近营地会被守卫攻击")
-	# 目标一下子跑出追击范围：守卫回到营地
+	# 目标一下子跑出追击边界（320）：守卫脱战回巢
 	hero.teleport_to(CAMP_POS + Vector2(900, 0))
 	passerby.teleport_to(CAMP_POS + Vector2(900, 200))
-	await wait_until(func() -> bool:
+	ok(await wait_until(func() -> bool:
+		for g in camp.guards:
+			if is_instance_valid(g) and not g.camp_guard_returning:
+				return false
+		return true, 120), "目标出界后守卫脱战回巢")
+	ok(await wait_until(func() -> bool:
 		for g in camp.guards:
 			if is_instance_valid(g) and g.global_position.distance_to(CAMP_POS) > 110.0:
 				return false
-		return true, 600)
-	var far := 0
-	for g in camp.guards:
-		if is_instance_valid(g) and g.global_position.distance_to(CAMP_POS) > 110.0:
-			far += 1
-	eq(far, 0, "守卫都回到了营地（最多追 320 像素）")
+		return true, 600), "守卫都回到了营地（最多追 320 像素）")
+	ok(await wait_until(func() -> bool:
+		for g in camp.guards:
+			if is_instance_valid(g) and g.hp < g.max_hp() - 0.01:
+				return false
+		return true, 240), "回到站位后回满血（托管守卫不待命回血）")
 	eq(camp.alive_guard_count(), 4, "守卫没死也不会再生成")
 
 
-func test_idle_creeps_regenerate() -> void:
-	var camp = World.spawn_camp("gnoll_camp", CAMP_POS)
-	await frames(2)
-	var guard = camp.guards[0]
-	near(guard.max_hp(), 400.0, 0.001, "测试前提：豺狼人 400 血")
-	guard.take_damage(300.0, null, "spell", true)
-	near(guard.hp, 100.0, 0.01, "测试前提：打掉 300 血")
-	await seconds(3.0)
-	ok(guard.hp > 115.0 and guard.hp < 135.0, "待命时每秒回 2%% 最大血量（3 秒约 24 点）：%.0f" % guard.hp)
-	await wait_until(func() -> bool: return guard.hp >= guard.max_hp() - 0.01, 2400)
-	near(guard.hp, guard.max_hp(), 0.01, "过一会儿回满")
-
-
-func test_economy_camp_pays_once() -> void:
-	var made = await _make_camp("gnoll_camp", ally)
-	var camp = made["camp"]
-	var gold_before: int = ally.gold
-	var lumber_before: int = ally.lumber
-	near(ally.income_mult, 1.0, 0.001, "测试前提：收入倍率是 1")
-	await _clear(camp, made["killer"])
-	ok(camp.is_captured, "守卫全灭就算清营")
-	ok(camp.captured_by == ally, "清营的是友方")
-	eq(ally.gold, gold_before + 300, "拿到 300 金")
-	eq(ally.lumber, lumber_before + 100, "拿到 100 木")
-	near(ally.income_mult, 1.2, 0.001, "采集收入 +20%")
-	eq(captured_camps.size(), 1, "发了一次 camp_captured")
-	ok(feedbacks.size() >= 1 and String(feedbacks[feedbacks.size() - 1].get("title", "")).contains("豺狼人营地"), "有清营战报：%s" % str(feedbacks))
-	await seconds(5.0)
-	eq(camp.guards.size(), 0, "营地不刷新守卫")
-	# 没有守卫之后再报死亡，不会重复给奖励
-	camp._on_unit_died(made["killer"], made["killer"])
-	eq(ally.gold, gold_before + 300, "不会重复给奖励")
-	eq(captured_camps.size(), 1, "camp_captured 只发一次")
-
-
 func test_reward_goes_to_the_side_that_cleared_it() -> void:
-	var made = await _make_camp("gnoll_camp", enemy)
+	var enemy_hero = World.spawn_unit("hu_mountain_king", enemy, Vector2(300, 1300))
+	await frames(2)
+	var made = await _make_camp("camp_normal_medium", enemy)
 	var ally_gold: int = ally.gold
+	var ally_lumber: int = ally.lumber
+	near(ally.income_mult, 1.0, 0.001, "测试前提：友方收入倍率是 1")
 	await _clear(made["camp"], made["killer"])
 	ok(made["camp"].captured_by == enemy, "敌方清的营")
-	eq(enemy.gold, 5000 + 300, "金归敌方")
-	eq(ally.gold, ally_gold, "友方一分没有")
+	near(enemy_hero.xp, 140.0, 0.001, "清营的 140 经验给了敌方的英雄（他离得很远，击杀经验不算）")
+	eq(ally.gold, ally_gold, "友方的金一分没有")
+	eq(ally.lumber, ally_lumber, "友方的木一分没有")
+	near(ally.income_mult, 1.0, 0.001, "友方的采集倍率没变")
+	eq(ally.tier, 1, "友方的主基地没有升级")
 	var last: Dictionary = feedbacks[feedbacks.size() - 1]
-	var has_enemy := false
+	var has_ally := false
 	for line in last.get("lines", []):
-		if String(line.get("audience", "")) == "enemy":
-			has_enemy = true
-	ok(feedbacks.size() >= 1 and has_enemy, "战报里写的是敌方：%s" % str(feedbacks))
+		if String(line.get("audience", "")) == "ally":
+			has_ally = true
+	ok(feedbacks.size() >= 1 and not has_ally, "战报里没有给友军的行：%s" % str(feedbacks))
 
 
 func test_no_reward_when_nobody_killed_the_last_guard() -> void:
-	var camp = World.spawn_camp("gnoll_camp", CAMP_POS)
+	var hero = World.spawn_unit("hu_archmage", ally, Vector2(300, 300))
+	var foe_hero = World.spawn_unit("hu_mountain_king", enemy, Vector2(300, 1300))
 	await frames(2)
+	var camp = World.spawn_camp("camp_normal_medium", CAMP_POS)
+	await frames(2)
+	# 直接 die(null)：托管守卫挡住空来源的伤害，这里要的就是"死但没人领奖"
 	for g in camp.guards.duplicate():
-		g.take_damage(99999.0, null, "spell", true)
+		g.die(null)
 	await frames(2)
 	ok(camp.is_captured, "也算清营")
 	ok(camp.captured_by == null, "但没有人领奖")
+	near(hero.xp, 0.0, 0.001, "无归属时友方英雄经验不涨")
+	near(foe_hero.xp, 0.0, 0.001, "无归属时敌方英雄经验也不涨")
 	eq(ally.gold, 5000, "友方没有奖励")
 	eq(enemy.gold, 5000, "敌方也没有")
 	eq(captured_camps.size(), 1, "camp_captured 照样发（界面要更新）")
@@ -213,7 +197,7 @@ func test_no_reward_when_nobody_killed_the_last_guard() -> void:
 
 
 func test_camp_falls_only_when_every_guard_is_dead() -> void:
-	var made = await _make_camp("gnoll_camp", ally)
+	var made = await _make_camp("camp_normal_medium", ally)
 	var camp = made["camp"]
 	var guards: Array = camp.guards.duplicate()
 	for i in 3:
@@ -227,149 +211,81 @@ func test_camp_falls_only_when_every_guard_is_dead() -> void:
 	await frames(2)
 	ok(camp.is_captured, "最后一个也死了：清营")
 	eq(captured_camps.size(), 1, "发了 camp_captured")
-	eq(ally.gold, 5300, "这时才给奖励")
-
-
-func test_reinforce_camp_sends_trolls_on_a_timer() -> void:
-	var hall = World.spawn_building("hu_town_hall", ally, Rect2i(10, 10, 4, 4), 1.0)
-	hall.rally_point = Vector2(1000, 400)
-	var made = await _make_camp("troll_tribe", ally)
-	var camp = made["camp"]
-	await _clear(camp, made["killer"])
-	ok(camp.is_captured, "巨魔部落清掉了")
-	eq(_count_trolls(), 0, "先等一个周期才有援军")
-	var food_before: int = ally.food_used
-	await seconds(46.0)
-	eq(_count_trolls(), 2, "45 秒后来了 2 个巨魔")
-	ok(ally.food_used == food_before, "援军不占人口")
-	var troll = _first_troll()
-	ok(troll.player == ally and troll.stats.kind == "unit", "巨魔援军是友方的部队")
-	await seconds(3.0)
-	ok(_first_troll().global_position.distance_to(Vector2(1000, 400)) < 140.0, "援军到主基地后会去集结点")
-	await seconds(42.0)
-	eq(_count_trolls(), 4, "90 秒后 4 个")
-	await seconds(46.0)
-	eq(_count_trolls(), 6, "135 秒后 6 个（上限）")
-	await seconds(46.0)
-	eq(_count_trolls(), 6, "到了上限就不再来")
-	# 死了几个，下一波会补
-	_first_troll().take_damage(99999.0, null, "spell", true)
-	_first_troll().take_damage(99999.0, null, "spell", true)
-	await seconds(46.0)
-	eq(_count_trolls(), 6, "补回到上限")
-
-
-func test_tech_camp_upgrades_the_hall_or_researches() -> void:
-	var hall = World.spawn_building("hu_town_hall", ally, Rect2i(10, 10, 4, 4), 1.0)
-	var killer = World.spawn_unit("hu_footman", ally, CAMP_POS + Vector2(500, 0))
-	await frames(2)
-	eq(ally.tier, 1, "测试前提：友方是一本")
-	var first = World.spawn_camp("ruin", CAMP_POS)
-	await frames(2)
-	await _clear(first, killer)
-	eq(ally.tier, 2, "清掉废墟：立刻升到二本")
-	eq(hall.stats.key, "hu_keep", "主基地变成了主堡")
-	eq(ally.gold, 5000, "免费")
-	eq(ally.lumber, 5000, "没花木头")
-	# 已经是二本：再清一个废墟就变成免费研究
-	var second = World.spawn_camp("ruin", CAMP_POS + Vector2(0, 600))
-	await frames(2)
-	await _clear(second, killer)
-	eq(ally.upgrade_level("attack"), 1, "攻击升级 +1 级")
-	eq(ally.upgrade_level("armor"), 1, "护甲升级 +1 级")
-	eq(ally.gold, 5000, "还是没花钱")
-	near(killer.get_armor(), killer.stats.armor + 2.0, 0.001, "已经在场上的单位也吃到护甲升级")
-
-
-func test_boss_camp_pays_gold_and_hero_stats() -> void:
-	var hero = World.spawn_unit("hu_archmage", ally, Vector2(300, 300))
-	await frames(2)
-	var stats: HeroStats = hero.hero_stats
-	var strength_before: float = hero.strength
-	var hp_before: float = hero.max_hp()
-	var mana_before: float = hero.max_mana()
-	var made = await _make_camp("boss_camp", ally)
-	await _clear(made["camp"], made["killer"])
-	eq(ally.gold, 5000 + 500, "拿到 500 金")
-	# 清营的 400 经验刚好够升到 2 级，所以三围里还带着升级的成长
-	eq(hero.level, 2, "测试前提：英雄升到了 2 级")
-	near(hero.strength, strength_before + stats.strength_growth + 3.0, 0.001, "力量 +3（另加升级的成长）")
-	near(hero.agility, stats.agility + stats.agility_growth + 3.0, 0.001, "敏捷 +3（另加升级的成长）")
-	near(hero.intelligence, stats.intelligence + stats.intelligence_growth + 3.0, 0.001, "智力 +3（另加升级的成长）")
-	near(hero.max_hp(), hp_before + stats.strength_growth * 25.0 + 75.0, 0.001, "血上限 +75（另加升级的成长）")
-	near(hero.max_mana(), mana_before + stats.intelligence_growth * 15.0 + 45.0, 0.001, "法上限 +45（另加升级的成长）")
-	near(hero.hp, hero.max_hp(), 0.01, "满血的时候加属性还是满血")
+	eq(ally.gold, 5000, "队友的金木不变（清营只给经验和玩家的金币）")
 
 
 func test_camp_xp_goes_to_the_capturing_sides_heroes() -> void:
 	var hero = World.spawn_unit("hu_archmage", ally, Vector2(300, 300))
 	var foe_hero = World.spawn_unit("hu_mountain_king", enemy, Vector2(300, 1300))
 	await frames(2)
-	var made = await _make_camp("gnoll_camp", ally)
+	var made = await _make_camp("camp_normal_medium", ally)
 	await frames(1)
 	var xp_before: float = hero.xp
 	await _clear(made["camp"], made["killer"])
-	near(hero.xp, xp_before + 120.0, 0.001, "清营的 120 经验给了友方英雄（他离得很远，击杀经验不算）")
+	near(hero.xp, xp_before + 140.0, 0.001, "清营的 140 经验给了友方英雄（他离得很远，击杀经验不算）")
 	near(foe_hero.xp, 0.0, 0.001, "敌方英雄没有")
 	# 倒下的英雄拿不到
 	hero.take_damage(99999.0, null, "spell", true)
-	var second = World.spawn_camp("gnoll_camp", CAMP_POS + Vector2(0, 600))
+	var second = World.spawn_camp("camp_normal_medium", CAMP_POS + Vector2(0, 600))
 	await frames(2)
+	made["killer"].teleport_to(CAMP_POS + Vector2(60, 600))   # 击杀者要进第二个营地的追击边界
 	await _clear(second, made["killer"])
-	near(hero.xp, xp_before + 120.0, 0.001, "倒下时清营，经验不给")
+	near(hero.xp, xp_before + 140.0, 0.001, "倒下时清营，经验不给")
 
 
-func test_dev_map_places_camps_off_the_army_route() -> void:
-	var bases: Dictionary = LevelBuilder.build_dev_level()
-	eq(bases["camps"].size(), 8, "开发地图上有 8 个营地（4 种各 2 个）")
-	eq(World.camps.size(), 8, "都登记了")
-	var kinds := {}
-	var by_key := {}
-	var anchors := {
-		"ally_rally": bases["ally"]["army"].rally_point, "enemy_rally": bases["enemy"]["army"].rally_point,
-		"ally_hall": bases["ally"]["hall"].center(), "enemy_hall": bases["enemy"]["hall"].center(),
-	}
-	# 两个基地、两个集结点两两之间的路都算行军路线
-	var names: Array = anchors.keys()
-	var routes: Array = []
-	for i in names.size():
-		for j in range(i + 1, names.size()):
-			var route: PackedVector2Array = PathGrid.find_path(anchors[names[i]], anchors[names[j]])
-			ok(route.size() >= 2, "%s 到 %s 有路" % [names[i], names[j]])
-			routes.append(route)
-	for camp in World.camps:
-		kinds[camp.kind] = true
-		by_key[camp.camp_key] = int(by_key.get(camp.camp_key, 0)) + 1
-		for rally in [anchors["ally_rally"], anchors["enemy_rally"]]:
-			ok(camp.global_position.distance_to(rally) >= 400.0, "%s 离集结点够远" % camp.name_cn)
-		var nearest := INF
-		for route in routes:
-			nearest = minf(nearest, _distance_to_route(camp.global_position, route))
-		ok(nearest >= 450.0, "%s 不在行军路线上（最近 %.0f 像素）" % [camp.name_cn, nearest])
-		var mirrored: Vector2 = Vector2(2560.0, 1920.0) - camp.global_position
-		var has_mirror := false
-		for other in World.camps:
-			if other == camp:
-				continue
-			ok(camp.global_position.distance_to(other.global_position) >= 450.0, "%s 和 %s 隔得够远" % [camp.name_cn, other.name_cn])
-			if other.camp_key == camp.camp_key and other.global_position.distance_to(mirrored) < 1.0:
-				has_mirror = true
-		ok(has_mirror, "%s 在敌方那一侧有一个镜像" % camp.name_cn)
-		for g in camp.guards:
-			ok(PathGrid.has_path(g.global_position, anchors["ally_rally"]), "%s 的守卫所在的位置和外界连通" % camp.name_cn)
-	eq(kinds.size(), 4, "四种营地都有")
-	for key in ["gnoll_camp", "ruin", "boss_camp", "troll_tribe"]:
-		eq(by_key.get(key, 0), 2, "%s 有 2 个" % key)
-	World.reset()
+## 三关都是 explicit 布局（V3-03）：真实寻路的行军路线上，营地圈离路线至少 32 像素
+func test_camp_circles_clear_the_routes_in_every_level() -> void:
+	for key in LevelBuilder.level_keys():
+		var bases: Dictionary = LevelBuilder.build_level(key)
+		ok(bases["camps"].size() == World.camps.size() and World.camps.size() > 0, "%s 的营地都登记了" % key)
+		var routes: Array = []
+		var level: Dictionary = bases["level"]
+		if level.has("enemy_layout"):
+			# 教学关：波次的出兵路线
+			for route_cfg: Dictionary in level["enemy_layout"]["routes"]:
+				var steps := PackedVector2Array()
+				for raw in route_cfg["waypoints"]:
+					steps.append(Vector2(raw[0], raw[1]))
+				steps.append(bases["ally"]["hall"].approach_point(steps[-1], 22.0))
+				for start in route_cfg["entry"]:
+					var origin := Vector2(start[0], start[1])
+					var route: PackedVector2Array = PathGrid.find_path(origin, steps[0])
+					ok(not route.is_empty(), "%s：出兵入口能到首个路点" % key)
+					route.insert(0, origin)
+					routes.append(route)
+				for i in range(1, steps.size()):
+					var route := PathGrid.find_path(steps[i - 1], steps[i])
+					ok(not route.is_empty(), "%s：波次路点之间有路" % key)
+					route.insert(0, steps[i - 1])
+					routes.append(route)
+		if bases["enemy"]["army"] != null:
+			# 双方大厅外侧→集结点、友方集结点→敌方大厅外侧（V2-05）
+			var ally_rally := _normalize_rally(bases["ally"]["army"].rally_point)
+			var enemy_rally := _normalize_rally(bases["enemy"]["army"].rally_point)
+			var ally_out: Vector2 = bases["ally"]["hall"].approach_point(ally_rally, 22.0)
+			var enemy_out: Vector2 = bases["enemy"]["hall"].approach_point(enemy_rally, 22.0)
+			for p in [[ally_out, ally_rally], [enemy_out, enemy_rally], [ally_rally, enemy_out]]:
+				var route: PackedVector2Array = PathGrid.find_path(p[0], p[1])
+				ok(route.size() >= 2, "%s：行军路线有路" % key)
+				routes.append(route)
+		for camp in World.camps:
+			var nearest := INF
+			for route in routes:
+				nearest = minf(nearest, _distance_to_route(camp.global_position, route))
+			var clearance: float = nearest - camp.arena_radius
+			ok(clearance >= 32.0, "%s：%s 的圈离行军路线 %.0f 像素" % [key, camp.name_cn, clearance])
+			for g in camp.guards:
+				ok(PathGrid.has_path(g.global_position, bases["ally"]["hall"].center()), "%s 的守卫所在的位置和外界连通" % camp.name_cn)
+		World.reset()
 
 
 func test_main_scene_lists_camps() -> void:
 	# PR7 起调试文字换成了 HUD：营地进度在右上角那一行
 	var inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	inst.round_seed_override = 43   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(inst)
 	await frames(6)
 	var hud = inst.get_node("Hud")
-	ok(hud.camp_label.text.contains("营地 已清 0 / 8"), "HUD 上的营地进度：%s" % hud.camp_label.text)
-	ok(hud.camp_label.text.contains("还没清"), "还没清任何营地")
+	eq(hud.camp_label.text, "营地 已清 0 / 8（还没清）", "HUD 上的营地进度：%s" % hud.camp_label.text)
 	inst.free()
 	World.reset()

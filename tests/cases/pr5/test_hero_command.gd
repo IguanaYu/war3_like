@@ -163,6 +163,7 @@ func test_hero_lines_when_dead() -> void:
 func test_main_scene_shows_hero_panel() -> void:
 	# 主场景里的英雄是英雄脚本，HUD 的英雄面板里有他的名字、等级、技能点提示和四个技能按钮（PR7 换成了 HUD）
 	var inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	inst.round_seed_override = 41   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(inst)
 	await frames(6)
 	var hero = null

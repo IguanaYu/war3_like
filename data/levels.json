@@ -63,12 +63,12 @@
    "objective": "守住友军主基地，摧毁东北的兽族主堡",
    "camp_layout": "explicit",
    "camps": [
-    {"id": "tutorial_scouts", "key": "v2_gnoll_scouts", "pos": [816, 1552],
+    {"id": "tutorial_scouts", "key": "camp_normal_light", "pos": [816, 1552],
      "blueprint_pool": ["kobold_barracks", "armory", "hero_workshop", "recruiting_post", "field_infirmary", "siege_workshop"]},
-    {"id": "tutorial_trolls", "key": "v2_troll_watch", "pos": [560, 1008]},
-    {"id": "tutorial_ogres", "key": "v2_ogre_valley", "pos": [400, 592]}
+    {"id": "tutorial_shop", "key": "camp_shop_medium", "pos": [560, 1008]},
+    {"id": "tutorial_ogres", "key": "camp_normal_heavy", "pos": [400, 592]}
    ],
-   "ally_blueprint_slots": [[14, 44, 2, 2]],
+   "ally_blueprint_slots": [[14, 44, 2, 2], [14, 48, 2, 2], [14, 40, 2, 2], [4, 48, 2, 2], [8, 50, 2, 2], [17, 44, 2, 2]],
    "enemy_layout": {
      "mode": "scripted_pve",
      "main_id": "orc_main",
@@ -128,14 +128,21 @@
   },
   "standard": {
    "key": "standard", "order": 2, "name_cn": "边境拉锯", "tag": "标准", "map": "field",
-   "briefing": "双方势均力敌。四类营地各有两个：经济、援军、科技、首领。清掉哪一半、什么时候清，决定了友军能不能先一步压过去。",
+   "briefing": "边境上的据点各有用处：普通营地掉装备，商店、雇佣兵营地和地精实验室要清掉守卫才能用，废弃的金矿可以开分矿。先打哪一处，由你决定。",
    "objective": "推掉右上角的兽族主基地，别让友军主基地（左下）被拆",
+   "camp_layout": "explicit",
    "camps": [
-    {"key": "gnoll_camp", "pos": [640, 520]},
-    {"key": "ruin", "pos": [200, 700]},
-    {"key": "boss_camp", "pos": [260, 230]},
-    {"key": "troll_tribe", "pos": [1280, 250]}
+    {"id": "std_near", "key": "camp_normal_light", "pos": [816, 1552]},
+    {"id": "std_west", "key": "camp_normal_light", "pos": [352, 1104]},
+    {"id": "std_north", "key": "camp_normal_medium", "pos": [640, 520]},
+    {"id": "std_corner", "key": "camp_normal_heavy", "pos": [260, 230]},
+    {"id": "std_shop", "key": "camp_shop_medium", "pos": [656, 736]},
+    {"id": "std_merc", "key": "camp_mercenary_medium", "pos": [200, 700]},
+    {"id": "std_lab", "key": "camp_lab_heavy", "pos": [1280, 250]},
+    {"id": "std_mine", "key": "camp_mine_medium", "pos": [848, 1744]}
    ],
+   "ally_blueprint_slots": [[14, 44, 2, 2], [14, 48, 2, 2], [14, 40, 2, 2], [4, 48, 2, 2], [8, 50, 2, 2], [17, 44, 2, 2]],
+   "extra_gold_mines": [[25, 53, 3, 3]],
    "sides": {
     "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"first_attack_after": 248}},
     "enemy": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"attack_size": 4, "first_attack_after": 235}}
@@ -145,14 +152,21 @@
   },
   "boss": {
    "key": "boss", "order": 3, "name_cn": "破碎隘口", "tag": "Boss", "map": "pass",
-   "briefing": "兽族主力守在隘口后面，钱多、兵多、出手更狠。靠清营地把友军喂强，守住左下的基地，再从隘口打过去。",
+   "briefing": "兽族主力守在隘口后面。这里的据点更硬：多数是中档和重档，英雄商店只此一家、守得最紧。想清楚先打哪一处。",
    "objective": "顶住兽族的攻势，推掉右上角的兽族主基地",
+   "camp_layout": "explicit",
    "camps": [
-    {"key": "gnoll_camp", "pos": [640, 520]},
-    {"key": "ruin", "pos": [120, 960]},
-    {"key": "boss_camp", "pos": [260, 230]},
-    {"key": "troll_tribe", "pos": [1280, 250]}
+    {"id": "boss_near", "key": "camp_normal_light", "pos": [816, 1552]},
+    {"id": "boss_west", "key": "camp_normal_medium", "pos": [320, 960]},
+    {"id": "boss_north", "key": "camp_normal_medium", "pos": [880, 760]},
+    {"id": "boss_corner", "key": "camp_normal_heavy", "pos": [260, 230]},
+    {"id": "boss_shop", "key": "camp_shop_heavy", "pos": [640, 520]},
+    {"id": "boss_merc", "key": "camp_mercenary_medium", "pos": [200, 700]},
+    {"id": "boss_lab", "key": "camp_lab_heavy", "pos": [1280, 250]},
+    {"id": "boss_mine", "key": "camp_mine_medium", "pos": [848, 1744]}
    ],
+   "ally_blueprint_slots": [[14, 44, 2, 2], [14, 48, 2, 2], [14, 40, 2, 2], [4, 48, 2, 2], [8, 50, 2, 2], [17, 44, 2, 2]],
+   "extra_gold_mines": [[25, 53, 3, 3]],
    "sides": {
     "ally": {"start_gold": 725, "start_lumber": 200, "income_mult": 1.1, "ai": {"tier2_minute": 2.7, "gold_workers": 6}, "army": {"first_attack_after": 420}},
     "enemy": {

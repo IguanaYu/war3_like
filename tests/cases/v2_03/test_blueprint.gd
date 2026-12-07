@@ -340,7 +340,7 @@ func test_actual_tutorial_picker_escape_reopens_same_options() -> void:
 	blueprint = null
 	actual_game = MAIN.instantiate()
 	actual_game.level_key = "tutorial"
-	actual_game.blueprint_seed_override = 42
+	actual_game.round_seed_override = 42
 	tree.root.add_child(actual_game)
 	await frames(2)
 	var camp
@@ -395,7 +395,9 @@ func test_blueprint_slot_validation_names_level_and_index() -> void:
 	eq(LevelBuilder.validate_blueprint_slots(level).size(), 1, "相交时只报后面那块，先出现的保留")
 	World.reset()
 	var tutorial: Dictionary = LevelBuilder.build_level("tutorial")
-	eq(tutorial["ally_blueprint_slots"], [Rect2i(14, 44, 2, 2)], "教学关的正式预留地通过校验")
+	# V3-03 起预留地三关相同，都是 6 块（总览第 7 节）
+	eq(tutorial["ally_blueprint_slots"].size(), 6, "教学关的 6 块正式预留地都通过校验")
+	eq(tutorial["ally_blueprint_slots"][0], Rect2i(14, 44, 2, 2), "第一块还是原来那块")
 
 
 func test_choose_rejects_unknown_option_and_commits_once() -> void:
@@ -553,7 +555,7 @@ func test_same_frame_reopen_and_ended_game_ignore_stale_input() -> void:
 	await frames(2)
 	actual_game = MAIN.instantiate()
 	actual_game.level_key = "tutorial"
-	actual_game.blueprint_seed_override = 42
+	actual_game.round_seed_override = 42
 	stale.free()
 	tree.root.add_child(actual_game)
 	await frames(2)

@@ -30,7 +30,10 @@ func _run() -> void:
 		print("SCREENSHOT: 打不开场景 %s" % scene_path)
 		quit(1)
 		return
-	root.add_child(packed.instantiate())
+	# 本局种子定死（总览 3.1）：同一张截图每次截到一样的局面。不是关卡场景时这一行不起作用
+	var inst: Node = packed.instantiate()
+	inst.set("round_seed_override", 20261128)
+	root.add_child(inst)
 	await process_frame
 	if args.has("at"):
 		var parts: PackedStringArray = String(args["at"]).split(",")

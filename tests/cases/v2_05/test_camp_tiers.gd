@@ -1,6 +1,6 @@
 extends "res://tests/support/test_case.gd"
 ## V2-05 验收（营地分级与关卡布置）：三关营地数、explicit 布局与路径、配置校验、
-## 轻营奖励、中营野战补给、查看字典、signal_radius、蓝图表与实例 ID。
+## 轻营清掉后只给经验和金币（V3-03）、中营野战补给、查看字典、signal_radius、托管守卫与践踏。
 
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 
@@ -42,7 +42,7 @@ func test_build_level_camp_counts() -> void:
 		ids[camp.camp_instance_id] = true
 		tiers[camp.data.get("tier", "")] = true
 	eq(World.camps.size(), 3, "教学都登记了")
-	ok(ids.has("tutorial_scouts") and ids.has("tutorial_trolls") and ids.has("tutorial_ogres"), "三个实例 ID 齐全")
+	ok(ids.has("tutorial_scouts") and ids.has("tutorial_shop") and ids.has("tutorial_ogres"), "三个实例 ID 齐全")
 	ok(tiers.has("light") and tiers.has("medium") and tiers.has("heavy"), "轻中重三档都有")
 	var first = World.camps[0]
 	near(first.global_position.x, 816.0, 0.01, "首营 x 坐标")
@@ -57,20 +57,23 @@ func test_build_level_camp_counts() -> void:
 	World.reset()
 
 
-## explicit 布局的配置校验：重复 ID、蓝图池数量错误
+## explicit 布局的配置校验：legacy_mirror 非法、重复 ID、蓝图池数量错误
 func test_validate_camp_placements() -> void:
+	var mirror_errors: Array = LevelBuilder.validate_camp_placements(
+		{"key": "t", "camp_layout": "legacy_mirror", "camps": []})
+	ok(not mirror_errors.is_empty() and " ".join(mirror_errors).contains("explicit"), "legacy_mirror 现在是非法值：%s" % str(mirror_errors))
 	var level := {
 		"key": "t", "camp_layout": "explicit",
 		"camps": [
-			{"id": "a", "key": "v2_gnoll_scouts", "pos": [800, 800]},
-			{"id": "a", "key": "v2_troll_watch", "pos": [500, 500]},
+			{"id": "a", "key": "camp_normal_light", "pos": [800, 800]},
+			{"id": "a", "key": "camp_shop_medium", "pos": [500, 500]},
 		],
 	}
 	var errors := LevelBuilder.validate_camp_placements(level)
 	ok(not errors.is_empty(), "重复 ID 报错：%s" % str(errors))
 	var level2 := {
 		"key": "t", "camp_layout": "explicit",
-		"camps": [{"id": "a", "key": "v2_gnoll_scouts", "pos": [800, 800], "blueprint_pool": ["x", "y"]}],
+		"camps": [{"id": "a", "key": "camp_normal_light", "pos": [800, 800], "blueprint_pool": ["x", "y"]}],
 	}
 	var errors2 := LevelBuilder.validate_camp_placements(level2)
 	ok(not errors2.is_empty(), "蓝图池数量错误报错：%s" % str(errors2))
@@ -78,7 +81,7 @@ func test_validate_camp_placements() -> void:
 
 func test_validate_camp_geometry_and_guard_offsets() -> void:
 	var level := {"key": "probe", "camp_layout": "explicit",
-		"camps": [{"id": "light", "key": "v2_gnoll_scouts", "pos": [800, 800]}]}
+		"camps": [{"id": "light", "key": "camp_normal_light", "pos": [800, 800]}]}
 	eq(LevelBuilder.validate_camp_placements(level).size(), 0, "模板加合法坐标可布置")
 	var slot := PathGrid.to_cell(CAMP_POS + Vector2(32, 0))
 	PathGrid.set_solid(slot, true)
@@ -86,7 +89,7 @@ func test_validate_camp_geometry_and_guard_offsets() -> void:
 	ok(" ".join(blocked).contains("guard_offsets[1]"), "守位被岩石占用时明确报告")
 	PathGrid.set_solid(slot, false)
 	var key := "test_unguarded_camp"
-	var invalid := DataRegistry.get_camp("v2_gnoll_scouts").duplicate(true)
+	var invalid := DataRegistry.get_camp("camp_normal_light").duplicate(true)
 	DataRegistry.camps[key] = invalid
 	level["camps"][0]["key"] = key
 	invalid["guard_offsets"] = [[-32, 0], [-31, 0]]
@@ -98,58 +101,76 @@ func test_validate_camp_geometry_and_guard_offsets() -> void:
 	DataRegistry.camps.erase(key)
 
 
-## 轻营友方最后击杀：+100/+40、采集 +0.05、英雄 +140 XP
+## 轻营友方最后击杀：只有经验和玩家的金币（金币走钱包，测试里没有钱包节点），金木和采集不变
 func test_light_camp_capture_rewards() -> void:
 	var hero = World.spawn_unit("hu_archmage", ally, Vector2(300, 300))
 	await frames(2)
 	var gold_before: int = ally.gold
 	var lumber_before: int = ally.lumber
-	var made = await _make_camp("v2_gnoll_scouts", ally)
+	var made = await _make_camp("camp_normal_light", ally)
 	await _clear(made["camp"], made["killer"])
-	eq(ally.gold, gold_before + 100, "+100 金")
-	eq(ally.lumber, lumber_before + 40, "+40 木")
-	near(ally.income_mult, 1.05, 0.001, "采集 +0.05")
+	eq(ally.gold, gold_before, "队友的金币不变")
+	eq(ally.lumber, lumber_before, "队友的木头不变")
+	near(ally.income_mult, 1.0, 0.001, "采集没有加成")
 	near(hero.xp, 140.0, 0.001, "英雄 +140 XP（远距离无击杀经验）")
 	eq(made["camp"].guards.size(), 0, "两个斥候都死了")
 
 
 ## 中营奖励带 field_supply=1（02 通过 camp_captured 读取）
 func test_medium_camp_field_supply() -> void:
-	var made = await _make_camp("v2_troll_watch", ally)
+	var made = await _make_camp("camp_shop_medium", ally)
 	eq(int(made["camp"].data.get("reward", {}).get("field_supply", 0)), 1, "中营带野战补给")
 	await _clear(made["camp"], made["killer"])
 	ok(made["camp"].is_captured, "中营清掉了")
 
 
-## 查看字典：实例 ID、分级、守卫、奖励行
+## 查看字典（V3-03 格式）：实例 ID、类型、档位、介绍、威胁（中文、顺序固定）、奖励行、解锁文本
 func test_camp_inspect_details() -> void:
-	var made = await _make_camp("v2_gnoll_scouts", ally, {"id": "tutorial_scouts", "blueprint_pool": ["kobold_barracks", "armory", "hero_workshop", "recruiting_post", "field_infirmary", "siege_workshop"]})
+	var made = await _make_camp("camp_normal_light", ally, {"id": "tutorial_scouts", "blueprint_pool": ["kobold_barracks", "armory", "hero_workshop", "recruiting_post", "field_infirmary", "siege_workshop"]})
 	var d: Dictionary = made["camp"].get_inspect_details()
 	eq(String(d.get("id", "")), "tutorial_scouts", "实例 ID")
+	eq(String(d.get("type", "")), "normal", "类型")
+	eq(String(d.get("type_label", "")), "普通营地", "类型名")
 	eq(String(d.get("tier", "")), "light", "轻型")
-	eq(String(d.get("tier_label", "")), "轻型", "分级名")
+	eq(String(d.get("tier_label", "")), "轻型", "档位名")
+	ok(not d.has("recommendation"), "没有推荐打法")
+	ok(String(d.get("intro", "")).contains("豺狼人"), "有介绍：%s" % d.get("intro", ""))
+	eq(d.get("threats", []).size(), 0, "轻营没有威胁标签")
+	var lines: Array = d.get("reward_lines", [])
+	eq(lines, ["英雄：+140 占领经验，击杀经验另计", "你的金币 +50", "友军：解锁一次三选一建设"],
+		"奖励行按 3.3 的顺序：%s" % str(lines))
+	ok(String(d.get("unlock_text", "")).contains("装备"), "有解锁文本：%s" % d.get("unlock_text", ""))
 	eq(int(d.get("guard_count", 0)), 2, "两个守卫")
 	ok(int(d.get("guard_total", 0)) == 2, "守卫总数 2")
-	var lines: Array = d.get("reward_lines", [])
-	var joined := "".join(lines)
-	ok(joined.contains("+100 金"), "奖励行有金木：%s" % joined)
-	ok(joined.contains("三选一"), "奖励行有蓝图：%s" % joined)
+	# 重档营地：威胁按 summon、aoe、self、ranged 的固定顺序写中文名，奖励行没有三选一
+	var heavy = World.spawn_camp("camp_normal_heavy", CAMP_POS + Vector2(600, 0))
+	await frames(2)
+	var hd: Dictionary = heavy.get_inspect_details()
+	eq(hd.get("threats", []), ["范围伤害", "自身能打", "远程"], "威胁中文名、顺序固定：%s" % str(hd.get("threats", [])))
+	var heavy_lines: Array = hd.get("reward_lines", [])
+	eq(heavy_lines, ["英雄：+320 占领经验，击杀经验另计", "你的金币 +200"], "重档奖励行：%s" % str(heavy_lines))
+	eq(int(hd.get("guard_total", 0)), 5, "守卫总数 5")
+	heavy.queue_free()
+	await frames(1)
 
 
-## signal_radius：新营地用可见圈，legacy 用 320
+## signal_radius / inspect_radius：都等于可见圈（两个档位各查一个）
 func test_signal_radius() -> void:
-	var light = World.spawn_camp("v2_gnoll_scouts", CAMP_POS)
+	var light = World.spawn_camp("camp_normal_light", CAMP_POS)
 	await frames(1)
 	eq(light.signal_radius(), 112.0, "轻型营地信号半径 = 可见圈")
+	eq(light.inspect_radius(), 112.0, "轻型营地点选半径 = 可见圈")
 	light.queue_free()
-	var legacy = World.spawn_camp("gnoll_camp", CAMP_POS)
 	await frames(1)
-	eq(legacy.signal_radius(), 320.0, "legacy 营地信号半径 = 320")
-	legacy.queue_free()
+	var heavy = World.spawn_camp("camp_normal_heavy", CAMP_POS)
+	await frames(1)
+	eq(heavy.signal_radius(), 248.0, "重型营地信号半径 = 可见圈")
+	eq(heavy.inspect_radius(), 248.0, "重型营地点选半径 = 可见圈")
+	heavy.queue_free()
 
 
 func test_guard_acquires_in_ring_and_respects_signal_expiry() -> void:
-	var camp = World.spawn_camp("v2_gnoll_scouts", CAMP_POS)
+	var camp = World.spawn_camp("camp_normal_light", CAMP_POS)
 	var fighter = World.spawn_unit("hu_footman", ally, CAMP_POS + Vector2(0, 134))
 	fighter.set_physics_process(false)
 	var guard = camp.guards[0]
@@ -166,7 +187,7 @@ func test_guard_acquires_in_ring_and_respects_signal_expiry() -> void:
 
 
 func test_leash_and_blocked_slot_return() -> void:
-	var camp = World.spawn_camp("v2_gnoll_scouts", CAMP_POS)
+	var camp = World.spawn_camp("camp_normal_light", CAMP_POS)
 	var guard = camp.guards[0]
 	var hero = World.spawn_unit("hu_archmage", ally, CAMP_POS + Vector2(-310, 0))
 	hero.set_physics_process(false)
@@ -195,7 +216,7 @@ func test_leash_and_blocked_slot_return() -> void:
 
 
 func _make_stomp_fight() -> Dictionary:
-	var camp = World.spawn_camp("v2_ogre_valley", CAMP_POS)
+	var camp = World.spawn_camp("camp_normal_heavy", CAMP_POS)
 	var elite = camp.guards[0]
 	for guard in camp.guards:
 		if guard != elite:

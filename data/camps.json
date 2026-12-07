@@ -45,78 +45,91 @@
    "sprite": "res://assets/sprites/units/or_peon.png", "sprite_scale": 0.12, "tint": "#a07a48"
   }
  },
- "units": {
-  "merc_troll": {
-   "key": "merc_troll", "name_cn": "巨魔援军", "kind": "unit", "faction": "neutral", "level": 3,
-   "hp": 400, "mana": 0, "mana_regen": 0, "armor": 0, "armor_type": "medium",
-   "damage_min": 18, "damage_max": 20, "attack_type": "pierce", "attack_cooldown": 1.6, "attack_range_px": 230,
-   "move_speed_px": 176, "radius": 12, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [],
-   "sprite": "res://assets/sprites/units/or_headhunter.png", "sprite_scale": 0.12, "tint": "",
-   "_note": "清掉巨魔部落后周期性加入清营一方的援军。不占人口，算部队（军队大脑会指挥它）"
-  }
- },
  "camps": {
-  "_note": "kind 决定奖励类型：economy 经济 / reinforce 周期援军 / tech 解锁科技 / boss 大奖。xp 是清营时给清营一方英雄的额外经验。prop 是营地中间的装饰图（PR9），纯装饰",
-  "gnoll_camp": {
-   "key": "gnoll_camp", "name_cn": "豺狼人营地", "kind": "economy", "xp": 120,
-   "prop": "res://assets/sprites/units/nt_mercenary_camp.png",
-   "guards": [{"key": "nt_gnoll", "count": 3}, {"key": "nt_gnoll_warden", "count": 1}],
-   "reward": {"gold": 300, "lumber": 100, "income_mult": 0.2},
-   "_desc": "清掉后清营一方立刻拿到 300 金 100 木，之后采集收入 +20%"
-  },
-  "troll_tribe": {
-   "key": "troll_tribe", "name_cn": "巨魔部落", "kind": "reinforce", "xp": 150,
-   "prop": "res://assets/sprites/units/nt_tavern.png",
-   "guards": [{"key": "nt_troll", "count": 3}, {"key": "nt_gnoll_warden", "count": 1}],
-   "reward": {"interval": 45, "count": 2, "unit": "merc_troll", "max_alive": 6},
-   "_desc": "清掉后每 45 秒有 2 个巨魔猎头者加入清营一方，最多同时存在 6 个"
-  },
-  "ruin": {
-   "key": "ruin", "name_cn": "古老废墟", "kind": "tech", "xp": 200,
-   "prop": "res://assets/sprites/units/nt_goblin_laboratory.png",
-   "guards": [{"key": "nt_gnoll_warden", "count": 2}, {"key": "nt_troll", "count": 2}],
-   "reward": {"tier": 2},
-   "_desc": "清掉后清营一方的主基地立刻免费升到二本；已经是二本就免费研究一级攻击和护甲"
-  },
-  "boss_camp": {
-   "key": "boss_camp", "name_cn": "首领营地", "kind": "boss", "xp": 400,
-   "prop": "res://assets/sprites/units/nt_fountain_of_health.png",
-   "guards": [{"key": "nt_ogre_lord", "count": 1}, {"key": "nt_ogre", "count": 2}],
-   "reward": {"gold": 500, "hero_stats": 3},
-   "_desc": "清掉后清营一方拿到 500 金，清营一方的英雄三围各 +3"
-  },
-  "v2_gnoll_scouts": {
-   "key": "v2_gnoll_scouts", "name_cn": "豺狼人斥候营", "kind": "economy", "xp": 140,
-   "tier": "light", "radius": 112, "leash_radius": 272, "recommendation": "1 级可单刷",
+  "_note": "据点（V3-03）。type 是类型，决定清掉守卫以后能干什么：normal 普通营地 / hero_shop 英雄商店 / mercenary 雇佣兵营地 / lab 地精实验室 / mine 分矿（可以开矿）。tier 是档位：light 轻 / medium 中 / heavy 重，决定守卫多强、掉的东西多好。xp 是清营时给清营一方英雄的额外经验。threats 是主要威胁，写进查看卡：summon 召唤 / aoe 范围伤害 / self 自身能打 / ranged 远程。intro 是查看卡上的一句介绍，只讲这里是什么，不讲该怎么打。prop 是营地中间的装饰图，纯装饰",
+  "camp_normal_light": {
+   "key": "camp_normal_light", "name_cn": "豺狼人斥候营", "type": "normal", "tier": "light",
+   "xp": 140, "radius": 112, "leash_radius": 272,
+   "intro": "一小队豺狼人斥候，守着路边的一顶破帐篷。",
+   "threats": [],
    "prop": "res://assets/sprites/units/nt_mercenary_camp.png",
    "guards": [{"key": "nt_v2_gnoll_scout", "count": 2}],
-   "guard_offsets": [[-32, 0], [32, 0]],
-   "reward": {"gold": 100, "lumber": 40, "income_mult": 0.05},
-   "_desc": "教学首营：2 名 200 血一级斥候，清掉给金木 +100/+40、采集 +5%，另触发一次蓝图候选"
+   "guard_offsets": [[-32, 0], [32, 0]]
   },
-  "v2_troll_watch": {
-   "key": "v2_troll_watch", "name_cn": "巨魔哨营", "kind": "economy", "xp": 140,
-   "tier": "medium", "radius": 176, "leash_radius": 320,
-   "recommendation": "建议 3 级或带 2–4 名友军，优先击杀巨魔",
-   "prop": "res://assets/sprites/units/nt_tavern.png",
-   "guards": [{"key": "nt_gnoll", "count": 2}, {"key": "nt_troll", "count": 2}],
-   "guard_offsets": [[-64, 0], [64, 0], [-32, -64], [32, -64]],
-   "reward": {"gold": 200, "lumber": 75, "income_mult": 0.10, "field_supply": 1},
-   "_desc": "中型营地：清掉给金木 +200/+75、采集 +10%，并留一瓶野战补给"
+  "camp_normal_medium": {
+   "key": "camp_normal_medium", "name_cn": "豺狼人营地", "type": "normal", "tier": "medium",
+   "xp": 140, "radius": 176, "leash_radius": 320,
+   "intro": "豺狼人的聚居地，卫兵守在中间。",
+   "threats": ["self"],
+   "prop": "res://assets/sprites/units/nt_mercenary_camp.png",
+   "guards": [{"key": "nt_gnoll", "count": 3}, {"key": "nt_gnoll_warden", "count": 1}],
+   "guard_offsets": [[-64, 0], [64, 0], [-32, -64], [32, -64]]
   },
-  "v2_ogre_valley": {
-   "key": "v2_ogre_valley", "name_cn": "食人魔山谷", "kind": "boss", "xp": 320,
-   "tier": "heavy", "radius": 248, "leash_radius": 384,
-   "recommendation": "建议 5 级并带 5 名以上友军。看见践踏圈就出圈",
+  "camp_normal_heavy": {
+   "key": "camp_normal_heavy", "name_cn": "食人魔山谷", "type": "normal", "tier": "heavy",
+   "xp": 320, "radius": 248, "leash_radius": 384,
+   "intro": "食人魔占着的山谷，中间有一眼泉水。领主落脚处会震地。",
+   "threats": ["aoe", "self", "ranged"],
    "prop": "res://assets/sprites/units/nt_fountain_of_health.png",
    "guards": [{"key": "nt_ogre_lord", "count": 1}, {"key": "nt_ogre", "count": 2}, {"key": "nt_troll", "count": 2}],
    "guard_offsets": [[0, 0], [-96, -32], [96, -32], [-64, 64], [64, 64]],
    "elite_action": {
     "unit_key": "nt_ogre_lord", "first_after": 4.0, "cooldown": 10.0, "windup": 1.1,
     "radius": 96, "damage": 45, "move_speed_mult": 0.70, "slow_seconds": 2.0
-   },
-   "reward": {"gold": 500, "hero_stats": 3},
-   "_desc": "大型营地：深渊领主带食人魔，有可躲开的践踏圈，清掉给 500 金、英雄三围 +3"
+   }
+  },
+  "camp_shop_medium": {
+   "key": "camp_shop_medium", "name_cn": "英雄商店", "type": "hero_shop", "tier": "medium",
+   "xp": 140, "radius": 176, "leash_radius": 320,
+   "intro": "一家开在野外的英雄商店，被豺狼人和巨魔占着。",
+   "threats": ["ranged"],
+   "prop": "res://assets/sprites/units/nt_tavern.png",
+   "guards": [{"key": "nt_gnoll", "count": 2}, {"key": "nt_troll", "count": 2}],
+   "guard_offsets": [[-64, 0], [64, 0], [-32, -64], [32, -64]],
+   "reward": {"field_supply": 1}
+  },
+  "camp_shop_heavy": {
+   "key": "camp_shop_heavy", "name_cn": "英雄商店", "type": "hero_shop", "tier": "heavy",
+   "xp": 320, "radius": 248, "leash_radius": 384,
+   "intro": "一家货更全的英雄商店，门口守着食人魔。",
+   "threats": ["aoe", "self"],
+   "prop": "res://assets/sprites/units/nt_tavern.png",
+   "guards": [{"key": "nt_ogre_lord", "count": 1}, {"key": "nt_ogre", "count": 2}],
+   "guard_offsets": [[0, 0], [-96, -32], [96, -32]],
+   "elite_action": {
+    "unit_key": "nt_ogre_lord", "first_after": 4.0, "cooldown": 10.0, "windup": 1.1,
+    "radius": 96, "damage": 45, "move_speed_mult": 0.70, "slow_seconds": 2.0
+   }
+  },
+  "camp_mercenary_medium": {
+   "key": "camp_mercenary_medium", "name_cn": "雇佣兵营地", "type": "mercenary", "tier": "medium",
+   "xp": 150, "radius": 176, "leash_radius": 320,
+   "intro": "雇佣兵的营地，巨魔猎头者在这里歇脚。",
+   "threats": ["ranged", "self"],
+   "prop": "res://assets/sprites/units/nt_mercenary_camp.png",
+   "guards": [{"key": "nt_troll", "count": 3}, {"key": "nt_gnoll_warden", "count": 1}],
+   "guard_offsets": [[-64, 0], [64, 0], [-32, -64], [32, -64]]
+  },
+  "camp_lab_heavy": {
+   "key": "camp_lab_heavy", "name_cn": "地精实验室", "type": "lab", "tier": "heavy",
+   "xp": 320, "radius": 248, "leash_radius": 384,
+   "intro": "地精留下的实验室，现在归食人魔。",
+   "threats": ["aoe", "self", "ranged"],
+   "prop": "res://assets/sprites/units/nt_goblin_laboratory.png",
+   "guards": [{"key": "nt_ogre_lord", "count": 1}, {"key": "nt_ogre", "count": 2}, {"key": "nt_troll", "count": 2}],
+   "guard_offsets": [[0, 0], [-96, -32], [96, -32], [-64, 64], [64, 64]],
+   "elite_action": {
+    "unit_key": "nt_ogre_lord", "first_after": 4.0, "cooldown": 10.0, "windup": 1.1,
+    "radius": 96, "damage": 45, "move_speed_mult": 0.70, "slow_seconds": 2.0
+   }
+  },
+  "camp_mine_medium": {
+   "key": "camp_mine_medium", "name_cn": "废弃金矿", "type": "mine", "tier": "medium",
+   "xp": 150, "radius": 176, "leash_radius": 320,
+   "intro": "一座废弃的金矿，巨魔把它当成了据点。",
+   "threats": ["ranged"],
+   "guards": [{"key": "nt_troll", "count": 3}, {"key": "nt_gnoll", "count": 1}],
+   "guard_offsets": [[-80, 0], [80, 0], [0, -80], [0, 80]]
   }
  }
 }
