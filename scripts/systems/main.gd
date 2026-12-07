@@ -10,6 +10,7 @@ const LevelSustain := preload("res://scripts/systems/level_sustain.gd")
 const SupplyOverlay := preload("res://scripts/systems/supply_overlay.gd")
 const CommandOverlay := preload("res://scripts/systems/command_overlay.gd")
 const AllyBlueprints := preload("res://scripts/systems/ally_blueprints.gd")
+const AllyTechsScript := preload("res://scripts/systems/ally_techs.gd")
 const WalletScript := preload("res://scripts/systems/player_wallet.gd")
 const ItemLootScript := preload("res://scripts/systems/item_loot.gd")
 const ShopsScript := preload("res://scripts/systems/shops.gd")
@@ -32,7 +33,8 @@ var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
 var hero: HeroScript
 var sustain: Node = null           # 补给系统（V2-02）
-var blueprints: Node = null        # 友军建筑蓝图（V2-03）
+var blueprints: Node = null        # 队友建筑的预留工地与建筑收益（V2-03；V3-08 起只管建筑）
+var ally_techs: Node = null        # 队友科技（V3-08）：每个据点清掉时给一次三选一
 var wallet: Node = null            # 玩家的钱包（V3-02）
 var item_loot: Node = null         # 掉落系统（V3-04）
 var shops: Node = null             # 商店（V3-05）
@@ -85,13 +87,17 @@ func _ready() -> void:
 	cmd_overlay.name = "CommandOverlay"
 	add_child(cmd_overlay)
 	cmd_overlay.setup(hero_command)
-	# 友军建筑蓝图（V2-03）：只用关卡里合法的预留地，不合法的在搭建关卡时已经丢掉。
-	# 抽签也用本局种子（总览 3.1）
+	# 队友建筑的预留地（V2-03）：只用关卡里合法的预留地，不合法的在搭建关卡时已经丢掉
 	var slot_rects: Array = _bases.get("ally_blueprint_slots", [])
 	blueprints = AllyBlueprints.new()
 	blueprints.name = "AllyBlueprints"
 	add_child(blueprints)
-	blueprints.configure(self, _bases["ally"]["ai"], slot_rects, round_seed)
+	blueprints.configure(self, _bases["ally"]["ai"], slot_rects)
+	# 队友科技（V3-08）：每个据点清掉时给一次三选一，抽签用本局种子（总览 3.1）
+	ally_techs = AllyTechsScript.new()
+	ally_techs.name = "AllyTechs"
+	add_child(ally_techs)
+	ally_techs.configure(self, _bases["ally"]["ai"], round_seed)
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)
@@ -237,6 +243,9 @@ func get_ally_bonus_rows() -> Array:
 		for job: Dictionary in blueprints.active_effects():
 			for line: Dictionary in job["lines"]:
 				rows.append({"audience": "ally", "label": job["title"], "text": line["text"]})
+	# 队友科技（V3-08）：拿到的每张卡一行
+	if ally_techs != null and is_instance_valid(ally_techs):
+		rows.append_array(ally_techs.effect_rows())
 	return rows
 
 
@@ -313,7 +322,9 @@ func _end(result: String) -> void:
 		shops.finish_match()
 	if skill_upgrades != null and is_instance_valid(skill_upgrades):
 		skill_upgrades.finish_match()
-	hud.set_build_picker_open(false)
+	if ally_techs != null and is_instance_valid(ally_techs):
+		ally_techs.finish_match()
+	hud.close_rail()
 	EventBus.level_ended.emit(result)
 
 

@@ -1,4 +1,7 @@
 extends "res://tests/support/test_case.gd"
+## V2-03 的建筑测试。V3-08 起入口换成 blueprints.request_build()（队友科技付过钱以后调）：
+## 抽签、待选、确认搬去了队友科技（tests/cases/v3_08），这里只管建筑本身——
+## 等工人、暂停续建、狗头人营房、军械工坊、英雄工坊、募兵所、战地医馆、攻城器械所、预留地校验。
 
 const AllyBlueprints := preload("res://scripts/systems/ally_blueprints.gd")
 const FactionAIScript := preload("res://scripts/ai/faction_ai.gd")
@@ -6,7 +9,6 @@ const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const MAIN := preload("res://scenes/main.tscn")
 const MAP := Rect2(0, 0, 1600, 1600)
 const SITE := Rect2i(14, 44, 2, 2)
-const IDS: Array[String] = ["kobold_barracks", "armory", "hero_workshop", "recruiting_post", "field_infirmary", "siege_workshop"]
 
 var ally: PlayerState
 var enemy: PlayerState
@@ -26,14 +28,6 @@ class GameMock extends Node:
 
 	func ally_player() -> PlayerState:
 		return ally
-
-
-class MockCamp extends RefCounted:
-	var camp_instance_id: String
-	var blueprint_pool: Array[String] = []
-	var captured_by: PlayerState
-	var name_cn := "测试营地"
-	var global_position := Vector2(800, 800)
 
 
 func setup() -> void:
@@ -60,7 +54,7 @@ func setup() -> void:
 	game.hero = hero
 	reports.clear()
 	listen(EventBus.battle_feedback, func(payload: Dictionary) -> void: reports.append(payload))
-	_new_blueprint(42)
+	_new_blueprint()
 
 
 func teardown() -> void:
@@ -75,33 +69,16 @@ func teardown() -> void:
 	World.reset()
 
 
-func _new_blueprint(seed: int) -> void:
+func _new_blueprint() -> void:
 	if is_instance_valid(blueprint):
 		blueprint.free()
 	blueprint = AllyBlueprints.new()
 	game.add_child(blueprint)
-	blueprint.configure(game, ally_ai, [SITE], seed)
+	blueprint.configure(game, ally_ai, [SITE])
 
 
-func _grant(camp_id: String = "camp_a", team: int = 0, pool: Array[String] = IDS) -> void:
-	var camp := MockCamp.new()
-	camp.camp_instance_id = camp_id
-	camp.blueprint_pool = pool
-	if team == World.TEAM_ALLY:
-		camp.captured_by = ally
-	elif team == World.TEAM_ENEMY:
-		camp.captured_by = enemy
-	EventBus.camp_captured.emit(camp)
-
-
-func _choose(id: String) -> void:
-	for seed in 32:
-		_new_blueprint(seed)
-		_grant()
-		if blueprint.current_offer().get("options", []).has(id):
-			ok(blueprint.choose("camp_a", id), "合法方案确认成功")
-			return
-	fail("%s 从未出现在抽签" % id)
+func _request_build(id: String) -> bool:
+	return blueprint.request_build(id)
 
 
 func _building(id: String):
@@ -114,7 +91,7 @@ func _building(id: String):
 
 func _start(id: String):
 	World.spawn_worker("hu_peasant", ally, Vector2(410, 1440))
-	_choose(id)
+	ok(_request_build(id), "请求友军建 %s" % id)
 	ok(await wait_until(func() -> bool: return _building(id) != null, 40), "工人分配后建立真实工地")
 	return _building(id)
 
@@ -127,44 +104,11 @@ func _complete(id: String):
 	return building
 
 
-func test_qualification_draw_is_unique_stable_and_private() -> void:
-	var state_before := World.rng.state
-	_grant("empty", World.TEAM_ALLY, [])
-	_grant("enemy", World.TEAM_ENEMY)
-	_grant("no_owner", World.TEAM_NEUTRAL)
-	eq(blueprint.pending_count(), 0, "无池与非友军不发资格")
-	_grant()
-	_grant()
-	eq(blueprint.pending_count(), 1, "同一营地只发一次")
-	var expected: Array = blueprint.current_offer()["options"]
-	var returned := blueprint.current_offer()
-	returned["options"].clear()
-	eq(blueprint.current_offer()["options"], expected, "查询返回副本")
-	_new_blueprint(42)
-	_grant()
-	eq(blueprint.current_offer()["options"], expected, "固定种子、关卡、营地得到同一顺序")
-	var seen := {}
-	var orders := {}
-	for seed in 32:
-		_new_blueprint(seed)
-		_grant()
-		var options: Array = blueprint.current_offer()["options"]
-		var unique := {}
-		for key in options:
-			unique[key] = true
-			seen[key] = true
-		eq(unique.size(), 3, "每次均有三个不同方案")
-		orders[str(options)] = true
-	eq(seen.size(), 6, "各固定种子覆盖了全部六种")
-	ok(orders.size() > 1, "不同种子有变化")
-	eq(World.rng.state, state_before, "不改变战斗随机数")
-
-
 func test_wait_build_pause_and_reassign_worker() -> void:
-	_choose("armory")
-	eq(blueprint.active_effects()[0]["phase"], "WAITING_WORKER", "选择后记录等待")
+	ok(_request_build("armory"), "请求友军建军械工坊")
+	eq(blueprint.active_effects()[0]["phase"], "WAITING_WORKER", "请求后记录等待")
 	eq(blueprint.active_effects()[0]["progress"], 0.0, "没工人时进度为零")
-	ok(not blueprint.choose("camp_a", "armory"), "双击不能重复确认")
+	ok(not _request_build("armory"), "同一座只要一次")
 	await seconds(3.0)
 	eq(_building("armory"), null, "没有可达工人就不建工地")
 	var worker := World.spawn_worker("hu_peasant", ally, Vector2(410, 1440))
@@ -191,21 +135,23 @@ func test_wait_build_pause_and_reassign_worker() -> void:
 	eq(blueprint.get_building_detail(building)["phase"], "ACTIVE", "效果只在完工后生效")
 
 
-func test_discarded_site_unblocks_queued_camp() -> void:
-	var building = await _start("armory")
-	if not is_instance_valid(building):
+## 预留地全被占着时 request_build 记下"等待空闲地块"，拆掉一座以后它开工
+func test_no_free_slot_waits_then_starts_when_freed() -> void:
+	var first = await _start("armory")
+	if not is_instance_valid(first):
 		return
-	_grant("camp_b")
-	eq(blueprint.pending_count(), 1, "第二个营地排队")
-	eq(blueprint.current_offer(), {}, "地块占用时先等待")
-	building.destroy(null)
-	eq(blueprint.current_offer().get("camp_instance_id"), "camp_b", "拆除工地立即释放地块")
-	ok(not blueprint.choose("camp_a", "armory"), "旧营地不能再次确认")
-	game.ended = true
-	var offered: Array = blueprint.current_offer()["options"]
-	ok(not blueprint.choose("camp_b", offered[0]), "结算后不接收旧按钮确认")
-	blueprint.finish_match()
-	eq(blueprint.current_offer(), {}, "结算清除待选")
+	ok(_request_build("kobold_barracks"), "第二座也记下了")
+	eq(blueprint.phase_of("kobold_barracks"), "WAITING_WORKER", "第二座在等阶段")
+	ok(blueprint.waiting_for_slot("kobold_barracks"), "预留地全被占着，在等空闲地块")
+	var status := ""
+	for entry: Dictionary in blueprint.active_effects():
+		if String(entry["blueprint_id"]) == "kobold_barracks":
+			status = String((entry["lines"][0] as Dictionary)["text"])
+	eq(status, "等待空闲地块", "详情里写等待空闲地块")
+	first.destroy(null)
+	World.spawn_worker("hu_peasant", ally, Vector2(410, 1440))
+	ok(await wait_until(func() -> bool: return _building("kobold_barracks") != null, 60), "拆掉一座以后它开工了")
+	eq(_building("armory"), null, "被拆的军械工坊不在了")
 
 
 func test_kobold_batches_cap_and_demolition() -> void:
@@ -334,50 +280,6 @@ func test_siege_enters_real_damage_path() -> void:
 	near(before - foe.hp, ranged_baseline * 1.25, 0.001, "弹道保留出手时倍率")
 
 
-func test_actual_tutorial_picker_escape_reopens_same_options() -> void:
-	game.free()
-	game = null
-	blueprint = null
-	actual_game = MAIN.instantiate()
-	actual_game.level_key = "tutorial"
-	actual_game.round_seed_override = 42
-	tree.root.add_child(actual_game)
-	await frames(2)
-	var camp
-	for entry in World.camps:
-		if entry.camp_instance_id == "tutorial_scouts":
-			camp = entry
-	if not is_instance_valid(camp):
-		fail("找不到教学首营")
-		return
-	actual_game.hero.teleport_to(camp.global_position)
-	for guard in camp.guards.duplicate():
-		guard.take_damage(10000.0, actual_game.hero, "spell", true)
-	var active = actual_game.blueprints
-	var original: Dictionary = active.current_offer()
-	eq(original.get("options", []).size(), 3, "真实清营触发三选")
-	var hud = actual_game.hud
-	ok(hud.blueprint_open_button.visible, "显示待选入口")
-	ok(not hud.blueprint_picker.visible, "没有强制弹窗")
-	hud.blueprint_open_button.pressed.emit()
-	ok(hud.blueprint_picker.visible and hud.is_world_input_blocked(), "打开时阻断世界输入")
-	var esc := InputEventAction.new()
-	esc.action = "pause"
-	esc.pressed = true
-	tree.root.push_input(esc)
-	await frames(1)
-	ok(not hud.blueprint_picker.visible and not tree.paused, "Esc 仅收起面板")
-	hud.blueprint_open_button.pressed.emit()
-	eq(active.current_offer(), original, "重开与首次结果一致")
-	var picker_button = hud.blueprint_picker.find_child("Select_" + original["options"][0], true, false)
-	if not is_instance_valid(picker_button):
-		fail("找不到方案按钮")
-		return
-	picker_button.pressed.emit()
-	eq(active.pending_count(), 0, "真实按钮消耗一次资格")
-	ok(not hud.blueprint_picker.visible and not hud.is_world_input_blocked(), "确认后恢复地图输入")
-
-
 ## 预留地的纯校验入口：错误里带关卡名和序号；教学关的正式地块能通过
 func test_blueprint_slot_validation_names_level_and_index() -> void:
 	var level := {"key": "probe", "ally_blueprint_slots": [[14, 44, 2, 2]]}
@@ -398,22 +300,6 @@ func test_blueprint_slot_validation_names_level_and_index() -> void:
 	# V3-03 起预留地三关相同，都是 6 块（总览第 7 节）
 	eq(tutorial["ally_blueprint_slots"].size(), 6, "教学关的 6 块正式预留地都通过校验")
 	eq(tutorial["ally_blueprint_slots"][0], Rect2i(14, 44, 2, 2), "第一块还是原来那块")
-
-
-func test_choose_rejects_unknown_option_and_commits_once() -> void:
-	_grant()
-	var offered: Array = blueprint.current_offer()["options"]
-	var unknown := ""
-	for id in IDS:
-		if not offered.has(id):
-			unknown = id
-	ok(not blueprint.choose("camp_a", unknown), "三个选项之外的方案被拒绝")
-	ok(not blueprint.choose("other_camp", offered[0]), "别的营地不能替它确认")
-	eq(blueprint.pending_count(), 1, "被拒绝的确认不消耗资格")
-	eq(blueprint.active_effects().size(), 0, "被拒绝的确认不留施工承诺")
-	ok(blueprint.choose("camp_a", offered[0]), "合法确认")
-	eq(blueprint.active_effects().size(), 1, "只产生一个施工承诺")
-	eq(blueprint.pending_count(), 0, "资格已消耗")
 
 
 func test_kobolds_do_not_use_army_cap_and_site_stays_reserved() -> void:
@@ -544,7 +430,7 @@ func test_pause_freezes_build_progress_and_next_batch() -> void:
 	near(blueprint._kobold_next_spawn_at - GameClock.now, remaining, 0.001, "暂停期间下一批倒计时不推进")
 
 
-## 退出旧关卡、同帧开新关卡：营地事件只有新关卡响应；结算后点旧面板的按钮不会施工
+## 退出旧关卡、同帧开新关卡：营地事件只有新关卡响应；结算后点抽屉里的旧卡片不会开工
 func test_same_frame_reopen_and_ended_game_ignore_stale_input() -> void:
 	game.free()
 	game = null
@@ -561,24 +447,24 @@ func test_same_frame_reopen_and_ended_game_ignore_stale_input() -> void:
 	await frames(2)
 	var reports_before := reports.size()
 	_clear_tutorial_camp()
-	eq(actual_game.blueprints.pending_count(), 1, "新开的关卡登记一次资格")
-	var earned := 0
+	eq(actual_game.ally_techs.pending_count(), 1, "新开的关卡登记一次待选")
+	var with_tech_line := 0
 	for row in reports.slice(reports_before):
-		if row["kind"] == "blueprint_earned":
-			earned += 1
-	eq(earned, 1, "营地事件只有新关卡响应")
+		if String(row.get("kind", "")) != "camp_capture":
+			continue
+		for line in row.get("lines", []):
+			if String(line.get("label", "")) == "队友三选一":
+				with_tech_line += 1
+	eq(with_tech_line, 1, "营地事件只有新关卡响应（清营卡里只有一行队友三选一）")
 	var hud = actual_game.hud
-	hud.set_build_picker_open(true)
-	ok(hud.blueprint_picker.visible, "打开选择面板")
-	var option: String = actual_game.blueprints.current_offer()["options"][0]
-	var picker_button = hud.blueprint_picker.find_child("Select_" + option, true, false)
-	ok(is_instance_valid(picker_button), "找到方案按钮")
+	hud.open_rail("ally_techs")
+	ok(hud.rail.is_open(), "打开抽屉")
+	var option: String = actual_game.ally_techs.first_pending()["options"][0]
 	actual_game._end("victory")
-	ok(not hud.blueprint_picker.visible, "结算收起弹窗")
-	if is_instance_valid(picker_button):
-		picker_button.pressed.emit()
+	ok(not hud.rail.is_open(), "结算收抽屉")
+	hud.rail.choice_made.emit(option)
 	await frames(2)
-	eq(actual_game.blueprints.active_effects().size(), 0, "结算后旧按钮不产生施工承诺")
+	eq(actual_game.blueprints.active_effects().size(), 0, "结算后旧卡片不产生施工承诺")
 	ok(PathGrid.is_rect_free(Rect2i(14, 44, 2, 2)), "预留地上没有落下工地")
 
 
@@ -589,4 +475,3 @@ func _clear_tutorial_camp() -> void:
 			for guard in camp.guards.duplicate():
 				guard.take_damage(10000.0, actual_game.hero, "spell", true)
 			return
-

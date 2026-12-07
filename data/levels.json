@@ -63,8 +63,7 @@
    "objective": "守住友军主基地，摧毁东北的兽族主堡",
    "camp_layout": "explicit",
    "camps": [
-    {"id": "tutorial_scouts", "key": "camp_normal_light", "pos": [816, 1552],
-     "blueprint_pool": ["kobold_barracks", "armory", "hero_workshop", "recruiting_post", "field_infirmary", "siege_workshop"]},
+    {"id": "tutorial_scouts", "key": "camp_normal_light", "pos": [816, 1552]},
     {"id": "tutorial_shop", "key": "camp_shop_medium", "pos": [560, 1008]},
     {"id": "tutorial_ogres", "key": "camp_normal_heavy", "pos": [400, 592]}
    ],

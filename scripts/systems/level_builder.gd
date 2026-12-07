@@ -473,16 +473,6 @@ static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
 		elif PathGrid.is_solid_at(_vec2(c["pos"])):
 			errors.append(prefix + "pos 必须为地图内可通行的坐标")
 			continue
-		var pool = c.get("blueprint_pool", [])
-		if not pool is Array or (not pool.is_empty() and pool.size() != 6):
-			errors.append(prefix + "blueprint_pool 必须为空或包含 6 项")
-		else:
-			var unique := {}
-			for option in pool:
-				if not option is String or option.is_empty() or unique.has(option):
-					errors.append(prefix + "blueprint_pool 项重复、为空或不是字符串")
-				else:
-					unique[option] = true
 		var reward = camp_def.get("reward", {})
 		if not reward is Dictionary or not _nonnegative_integer(reward.get("field_supply", 0)) \
 				or int(reward.get("field_supply", 0)) > 1:

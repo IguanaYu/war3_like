@@ -53,7 +53,7 @@ func test_state_lists_everything() -> void:
 	eq(response[0], 200, "可调目录接口返回 200")
 	var catalog: Dictionary = _body(response)
 	eq((catalog["entries"] as Array).size(), _tuning.entries().size(), "每一项可调数值都在")
-	eq((catalog["groups"] as Array).size(), 12, "十二个分组")
+	eq((catalog["groups"] as Array).size(), 13, "十三个分组")
 	ok(String(response[2]).find("Content-Type: application/json") >= 0, "按 JSON 返回")
 	response = await _request("GET", "/api/state")
 	eq(response[0], 200, "状态接口返回 200")

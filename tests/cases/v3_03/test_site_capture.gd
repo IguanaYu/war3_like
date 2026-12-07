@@ -304,12 +304,14 @@ func test_inspect_card_format_and_no_recommendation() -> void:
 	var d: Dictionary = heavy.get_inspect_details()
 	ok(not d.has("recommendation"), "没有推荐打法这个键")
 	eq(d.get("threats", []), ["范围伤害", "自身能打", "远程"], "威胁是中文名、顺序固定")
-	eq(d.get("reward_lines", []), ["英雄：+320 占领经验，击杀经验另计", "你的金币 +200"], "重档的奖励行按 3.3")
+	# V3-08 起"队友：清掉后三选一一次"每个据点都有（原"友军：解锁一次三选一建设"只在教学首营）
+	eq(d.get("reward_lines", []), ["英雄：+320 占领经验，击杀经验另计", "你的金币 +200", "队友：清掉后三选一一次"],
+		"重档的奖励行按 3.3")
 	eq(light.get_inspect_details().get("reward_lines", []),
-		["英雄：+140 占领经验，击杀经验另计", "你的金币 +50", "友军：解锁一次三选一建设"],
+		["英雄：+140 占领经验，击杀经验另计", "你的金币 +50", "队友：清掉后三选一一次"],
 		"轻营的奖励行带三选一")
 	eq(shop.get_inspect_details().get("reward_lines", []),
-		["英雄：+140 占领经验，击杀经验另计", "你的金币 +110", "英雄：野外补给 ×1"],
+		["英雄：+140 占领经验，击杀经验另计", "你的金币 +110", "队友：清掉后三选一一次", "英雄：野外补给 ×1"],
 		"商店营的奖励行带野外补给")
 	# 打开面板看文字（规格 3.5：第一行用据点名称，不是类型名）
 	game.hero_command.inspect_target(heavy)

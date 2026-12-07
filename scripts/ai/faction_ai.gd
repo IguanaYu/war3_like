@@ -6,9 +6,10 @@ extends Node
 ##
 ## 思考顺序（每项都会花钱，排在前面的优先）：
 ##   1. 补农民、给闲着的工人派活、给没人建的工地派人
-##   2. 建造规则表：人口不够先造房子，然后兵营 -> 升二本 -> 铁匠铺 / 战争磨坊 -> 祭坛 -> 法师建筑 -> 塔
+##   2. 队友科技的攒钱预约（V3-08）：队首那笔攒够就付钱并回调；队列非空时生产和研究暂停
+##   3. 建造规则表：人口不够先造房子，然后兵营 -> 升二本 -> 铁匠铺 / 战争磨坊 -> 祭坛 -> 法师建筑 -> 塔
 ##      钱不够就"攒钱"（_saving_for），攒钱期间生产和研究暂停，房子照造
-##   3. 研究、生产
+##   4. 研究、生产
 
 const WorkerScript := preload("res://scripts/units/worker.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
@@ -68,6 +69,8 @@ var _rules: Array = []                 # 建造规则表
 var _timer: float = 1.0
 var _saving_for: String = ""           # 正在攒钱要买的东西（建筑 key 或 "tier2"）
 var _forest_rects: Array[Rect2i] = []
+var _funding: Array[Dictionary] = []   # 队友科技的攒钱预约（V3-08），按登记先后排队
+var _funding_next_id: int = 1          # 预约号，从 1 起递增
 
 
 ## 加入场景树之前调用
@@ -143,9 +146,61 @@ func think() -> void:
 		if hall == null:
 			return
 	_tick_workers()
+	var funding := _tick_funding()
 	_tick_construction()
-	_tick_research()
-	_tick_production()
+	if funding:
+		# 队友科技的预约排在最前：队首那笔没付清以前不出兵、不研究（房子和农民照常）。
+		# 付掉最后一笔的这一次思考里队列已经空了，就不用再写状态行
+		if not _funding.is_empty():
+			_saving_for = "队友科技：" + String(_funding[0]["label"])
+	else:
+		_tick_research()
+		_tick_production()
+
+
+## 登记一笔要攒的钱（V3-08，队友科技）。登记以后 AI 先攒它：攒够以前不出兵、不研究，房子和农民照常。
+## 攒够了 AI 自己扣钱，然后调 on_funded()。同时攒几笔时按登记的先后排队。返回预约号
+func request_funding(cost: Dictionary, label: String, on_funded: Callable) -> int:
+	var id := _funding_next_id
+	_funding_next_id += 1
+	_funding.append({"id": id, "label": label,
+		"cost": {"gold": int(cost.get("gold", 0)), "lumber": int(cost.get("lumber", 0))},
+		"on_funded": on_funded})
+	return id
+
+
+## 撤掉一笔还没付的预约（关卡结束时用）。已经付过钱的删不掉：付钱时它已经出队了
+func cancel_funding(id: int) -> void:
+	for i in _funding.size():
+		if int(_funding[i]["id"]) == id:
+			_funding.remove_at(i)
+			return
+
+
+## 还没付的预约，按付钱的先后（纯值，调用方改了不影响队列）
+func funding_queue() -> Array:
+	var result: Array = []
+	for entry in _funding:
+		result.append({"id": int(entry["id"]), "label": String(entry["label"]),
+			"cost": (entry["cost"] as Dictionary).duplicate()})
+	return result
+
+
+## 队友科技的攒钱（V3-08）。队列空返回 false；队首那笔攒够（手上还要留 SAVING_BUFFER 周转）
+## 就扣钱、出队、报一条日志、调它的 on_funded。只要队列非空就返回 true，生产和研究都让路
+func _tick_funding() -> bool:
+	if _funding.is_empty():
+		return false
+	var head: Dictionary = _funding[0]
+	var cost: Dictionary = head["cost"]
+	var gold_cost := int(cost.get("gold", 0))
+	var lumber_cost := int(cost.get("lumber", 0))
+	if player.can_afford(gold_cost + SAVING_BUFFER, lumber_cost):
+		_funding.pop_front()
+		player.spend(gold_cost, lumber_cost)
+		report.emit("%s 为%s花了 %d 金 %d 木" % [faction, String(head["label"]), gold_cost, lumber_cost])
+		head["on_funded"].call()
+	return true
 
 
 ## 补农民、分配采集、给没人建的工地派人

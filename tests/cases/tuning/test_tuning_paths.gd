@@ -37,7 +37,7 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 	print("    可调目录展开成 %d 项，分 %d 组" % [entries.size(), groups.size()])
 	ok(entries.size() > 400, "展开出来的数值够多（实际 %d）" % entries.size())
 	eq(groups.map(func(g: Dictionary) -> String: return String(g["key"])),
-		["hero", "skills", "cards", "units", "camps", "blueprints", "equipment", "levels", "rules", "wallet", "meta", "damage"], "十二个分组，顺序和目录一致")
+		["hero", "skills", "cards", "units", "camps", "blueprints", "techs", "equipment", "levels", "rules", "wallet", "meta", "damage"], "十三个分组，顺序和目录一致")
 	var seen := {}
 	var numbers := 0
 	for entry in entries:

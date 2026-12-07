@@ -47,7 +47,7 @@ func test_build_level_camp_counts() -> void:
 	var first = World.camps[0]
 	near(first.global_position.x, 816.0, 0.01, "首营 x 坐标")
 	near(first.global_position.y, 1552.0, 0.01, "首营 y 坐标")
-	eq(first.blueprint_pool.size(), 6, "首营 6 个蓝图候选")
+	eq(first.get("blueprint_pool"), null, "V3-08 起营地不再带蓝图池（三选一归队友科技）")
 	World.reset()
 	var std: Dictionary = LevelBuilder.build_level("standard")
 	eq(std["camps"].size(), 8, "标准 8 个营地")
@@ -57,7 +57,7 @@ func test_build_level_camp_counts() -> void:
 	World.reset()
 
 
-## explicit 布局的配置校验：legacy_mirror 非法、重复 ID、蓝图池数量错误
+## explicit 布局的配置校验：legacy_mirror 非法、重复 ID（蓝图池的检查 V3-08 起没有了）
 func test_validate_camp_placements() -> void:
 	var mirror_errors: Array = LevelBuilder.validate_camp_placements(
 		{"key": "t", "camp_layout": "legacy_mirror", "camps": []})
@@ -71,12 +71,12 @@ func test_validate_camp_placements() -> void:
 	}
 	var errors := LevelBuilder.validate_camp_placements(level)
 	ok(not errors.is_empty(), "重复 ID 报错：%s" % str(errors))
+	# V3-08 起三选一每个据点都有，布置里不再写蓝图池；写了也是多余字段，不再校验也不报错
 	var level2 := {
 		"key": "t", "camp_layout": "explicit",
-		"camps": [{"id": "a", "key": "camp_normal_light", "pos": [800, 800], "blueprint_pool": ["x", "y"]}],
+		"camps": [{"id": "a", "key": "camp_normal_light", "pos": [800, 800]}],
 	}
-	var errors2 := LevelBuilder.validate_camp_placements(level2)
-	ok(not errors2.is_empty(), "蓝图池数量错误报错：%s" % str(errors2))
+	eq(LevelBuilder.validate_camp_placements(level2).size(), 0, "一个营地一项也能布置")
 
 
 func test_validate_camp_geometry_and_guard_offsets() -> void:
@@ -126,7 +126,7 @@ func test_medium_camp_field_supply() -> void:
 
 ## 查看字典（V3-03 格式）：实例 ID、类型、档位、介绍、威胁（中文、顺序固定）、奖励行、解锁文本
 func test_camp_inspect_details() -> void:
-	var made = await _make_camp("camp_normal_light", ally, {"id": "tutorial_scouts", "blueprint_pool": ["kobold_barracks", "armory", "hero_workshop", "recruiting_post", "field_infirmary", "siege_workshop"]})
+	var made = await _make_camp("camp_normal_light", ally, {"id": "tutorial_scouts"})
 	var d: Dictionary = made["camp"].get_inspect_details()
 	eq(String(d.get("id", "")), "tutorial_scouts", "实例 ID")
 	eq(String(d.get("type", "")), "normal", "类型")
@@ -137,18 +137,20 @@ func test_camp_inspect_details() -> void:
 	ok(String(d.get("intro", "")).contains("豺狼人"), "有介绍：%s" % d.get("intro", ""))
 	eq(d.get("threats", []).size(), 0, "轻营没有威胁标签")
 	var lines: Array = d.get("reward_lines", [])
-	eq(lines, ["英雄：+140 占领经验，击杀经验另计", "你的金币 +50", "友军：解锁一次三选一建设"],
+	# V3-08 起"队友：清掉后三选一一次"每个据点都有（原"友军：解锁一次三选一建设"只在首营）
+	eq(lines, ["英雄：+140 占领经验，击杀经验另计", "你的金币 +50", "队友：清掉后三选一一次"],
 		"奖励行按 3.3 的顺序：%s" % str(lines))
 	ok(String(d.get("unlock_text", "")).contains("装备"), "有解锁文本：%s" % d.get("unlock_text", ""))
 	eq(int(d.get("guard_count", 0)), 2, "两个守卫")
 	ok(int(d.get("guard_total", 0)) == 2, "守卫总数 2")
-	# 重档营地：威胁按 summon、aoe、self、ranged 的固定顺序写中文名，奖励行没有三选一
+	# 重档营地：威胁按 summon、aoe、self、ranged 的固定顺序写中文名，奖励行里也有队友三选一
 	var heavy = World.spawn_camp("camp_normal_heavy", CAMP_POS + Vector2(600, 0))
 	await frames(2)
 	var hd: Dictionary = heavy.get_inspect_details()
 	eq(hd.get("threats", []), ["范围伤害", "自身能打", "远程"], "威胁中文名、顺序固定：%s" % str(hd.get("threats", [])))
 	var heavy_lines: Array = hd.get("reward_lines", [])
-	eq(heavy_lines, ["英雄：+320 占领经验，击杀经验另计", "你的金币 +200"], "重档奖励行：%s" % str(heavy_lines))
+	eq(heavy_lines, ["英雄：+320 占领经验，击杀经验另计", "你的金币 +200", "队友：清掉后三选一一次"],
+		"重档奖励行：%s" % str(heavy_lines))
 	eq(int(hd.get("guard_total", 0)), 5, "守卫总数 5")
 	heavy.queue_free()
 	await frames(1)

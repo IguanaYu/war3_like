@@ -25,6 +25,8 @@ var equipment_rules: Dictionary = {}  # equipment.json 里 items 以外的规则
 var shops: Dictionary = {}        # key -> shops.json 里的一家商店（原始字典，V3-05）
 var skill_upgrades: Dictionary = {}   # key -> skill_upgrades.json 里的一张卡（原始字典，V3-06）
 var skill_upgrade_rules: Dictionary = {}  # skill_upgrades.json 里 cards 以外的规则（稀有度、概率，V3-06）
+var ally_techs: Dictionary = {}       # key -> ally_techs.json 里的一项队友科技（原始字典，V3-08）
+var ally_tech_rules: Dictionary = {}  # ally_techs.json 里 techs、units 以外的部分（类别名单等，V3-08）
 var constants: Dictionary = {}
 ## 技能卡 mods 里的项目分三类（V3-07 起用写死的名单判断，不再看 _mult 后缀——
 ## ally_mana_mult、bounce_mult、recast_mult、avatar_speed_mult 这几个名字以 _mult 结尾却是取值）：
@@ -68,6 +70,8 @@ func reload_all() -> void:
 	shops.clear()
 	skill_upgrades.clear()
 	skill_upgrade_rules.clear()
+	ally_techs.clear()
+	ally_tech_rules.clear()
 	meta_heroes.clear()
 	raw_defaults.clear()
 	load_errors = PackedStringArray()
@@ -107,6 +111,9 @@ func reload_all() -> void:
 		shops[key] = shop_doc[key]
 	load_errors.append_array(validate_shop_table(shop_doc))
 	_load_blueprint_data()
+	# 队友科技表（V3-08）：援军兵种要对着兵种表登记、蓝图的 key 要对着蓝图目录查，
+	# 所以放在两张表都读进来之后
+	_load_ally_tech_data()
 	# 关卡和地图（PR7）
 	var level_doc := _read_json("levels.json")
 	maps = level_doc.get("maps", {})
@@ -687,6 +694,161 @@ func is_blueprint_building(key: String) -> bool:
 	return false
 
 
+## 队友科技表（V3-08）：整份原样存卡（跳过 _ 开头的说明项），techs、units 以外的部分另存一份
+## 深拷贝，别和整份文档共用引用。援军兵种照 wc3 兵种原始字典的拷贝登记（key、name_cn 换成自己的，
+## food 改成 0 不占人口），和 ally_blueprints.json 的狗头人援军是同一个做法
+func _load_ally_tech_data() -> void:
+	var doc := _read_json("ally_techs.json")
+	for key in _data_keys(doc.get("techs", {})):
+		ally_techs[key] = doc["techs"][key]
+	ally_tech_rules = doc.duplicate(true)
+	ally_tech_rules.erase("techs")
+	ally_tech_rules.erase("units")
+	var roster: Dictionary = raw_defaults.get("wc3_units_buildings", {}).get("units", {})
+	for key in _data_keys(doc.get("units", {})):
+		var entry = doc["units"][key]
+		if not entry is Dictionary or not roster.has(String(entry.get("base", ""))):
+			load_errors.append("ally_techs.json 无效援军兵种：%s" % key)
+			continue
+		var stats: Dictionary = roster[String(entry["base"])].duplicate(true)
+		stats["key"] = String(entry.get("key", key))
+		stats["name_cn"] = String(entry.get("name_cn", key))
+		stats["food"] = 0
+		units[String(stats["key"])] = UnitStats.from_dict(stats)
+	load_errors.append_array(validate_ally_tech_table(doc))
+
+
+## 队友科技表的检查（V3-08）。doc 是 ally_techs.json 整份。检查这些：
+##   1. categories 正好是六类，category_names 六类都有；
+##   2. units 里每一项的 base 是已登记的友军战斗单位；
+##   3. 每张科技：name_cn 非空且不超过 10 个字、desc 非空且不超过 40 个字、category 在六类里、
+##      tier 在三档里、ally_cost 的两个数是非负整数、lab_price 是非负整数；
+##      援军和补给的 ally_cost 必须是 0；
+##   4. effect.type 在名单里，字段对得上：建筑的 key 在蓝图目录里且和卡的 key 相同、
+##      援军的兵在 units 里且数量是正整数、补给的金木、升级的级数、农民数、采集加成都是非负数
+##      （worker / upgrade_levels 的数量要至少 1，加成 0 没有意义）。
+## 查 base、蓝图的 key 要用注册表的 units、blueprints（reload_all 里已先读进来），所以是实例函数，
+## 不做规格里写的 static（V3-01、03、04、05、06 的检查函数也是这么处理的）
+func validate_ally_tech_table(doc: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var categories: Array = ["blueprint", "research", "buff", "economy", "reinforce", "supply"]
+	var tiers := ["light", "medium", "heavy"]
+	var effect_types := ["building", "upgrade_levels", "workers", "income", "reinforce", "supply"]
+	var listed = doc.get("categories")
+	if listed is Array and listed.size() == categories.size():
+		for name in categories:
+			if not listed.has(name):
+				problems.append("ally_techs.json 的 categories 里少了 %s，现在正好要是这六类" % String(name))
+	else:
+		problems.append("ally_techs.json 的 categories 必须是正好六类的数组，现在是 %s" % str(listed))
+	var names = doc.get("category_names")
+	if not names is Dictionary:
+		problems.append("ally_techs.json 的 category_names 必须是字典，现在是 %s" % str(names))
+	else:
+		for name in categories:
+			if String(names.get(name, "")).is_empty():
+				problems.append("ally_techs.json 的 category_names 里没有 %s 的中文名" % String(name))
+	var roster: Dictionary = raw_defaults.get("wc3_units_buildings", {}).get("units", {})
+	var reinf_units: Dictionary = {}
+	for key in _data_keys(doc.get("units", {})):
+		var entry = doc["units"][key]
+		if not entry is Dictionary:
+			problems.append("ally_techs.json 的援军兵种 %s 必须是字典，现在是 %s" % [key, str(entry)])
+			continue
+		var base := String(entry.get("base", ""))
+		var stats: UnitStats = units.get(base)
+		if stats == null or stats.faction != "human" or stats.kind != "unit":
+			problems.append("ally_techs.json 的援军兵种 %s 的 base 写的是 %s，不是已登记的友军战斗单位" % [key, base])
+		reinf_units[String(entry.get("key", key))] = true
+	var techs = doc.get("techs", {})
+	for key in _data_keys(techs):
+		var tech = techs[key]
+		if not tech is Dictionary:
+			problems.append("ally_techs.json 的科技 %s 必须是字典，现在是 %s" % [key, str(tech)])
+			continue
+		var name_cn := String(tech.get("name_cn", ""))
+		if name_cn.is_empty():
+			problems.append("ally_techs.json 的科技 %s 的 name_cn 必须是非空字符串，现在是 %s" % [key, str(tech.get("name_cn", ""))])
+		elif name_cn.length() > 10:
+			problems.append("ally_techs.json 的科技 %s 的 name_cn 最多 10 个字，现在是 %d 个字（%s）" % [key, name_cn.length(), name_cn])
+		var desc := String(tech.get("desc", ""))
+		if desc.is_empty():
+			problems.append("ally_techs.json 的科技 %s 的 desc 必须是非空字符串，现在是 %s" % [key, str(tech.get("desc", ""))])
+		elif desc.length() > 40:
+			problems.append("ally_techs.json 的科技 %s 的 desc 最多 40 个字，现在是 %d 个字（%s…）" % [key, desc.length(), desc.substr(0, 10)])
+		var category := String(tech.get("category", ""))
+		if not categories.has(category):
+			problems.append("ally_techs.json 的科技 %s 的 category 必须是 blueprint/research/buff/economy/reinforce/supply 之一，现在是 %s" % [key, category])
+		var tier := String(tech.get("tier", ""))
+		if not tiers.has(tier):
+			problems.append("ally_techs.json 的科技 %s 的 tier 必须是 light/medium/heavy 之一，现在是 %s" % [key, tier])
+		var cost = tech.get("ally_cost")
+		if not cost is Dictionary:
+			problems.append("ally_techs.json 的科技 %s 的 ally_cost 必须是字典，现在是 %s" % [key, str(cost)])
+		else:
+			for field in ["gold", "lumber"]:
+				var value = cost.get(field)
+				if not _is_number(value) or float(value) < 0.0 or float(value) != floorf(float(value)):
+					problems.append("ally_techs.json 的科技 %s 的 ally_cost.%s 必须是非负整数，现在是 %s" % [key, field, str(value)])
+			if category == "reinforce" or category == "supply":
+				for field in ["gold", "lumber"]:
+					if cost.get(field, 0) != 0:
+						problems.append("ally_techs.json 的科技 %s 是%s卡，ally_cost.%s 必须是 0，现在是 %s" % [key, category, field, str(cost.get(field, 0))])
+		var price = tech.get("lab_price")
+		if not _is_number(price) or float(price) < 0.0 or float(price) != floorf(float(price)):
+			problems.append("ally_techs.json 的科技 %s 的 lab_price 必须是非负整数，现在是 %s" % [key, str(price)])
+		var effect = tech.get("effect")
+		if not effect is Dictionary:
+			problems.append("ally_techs.json 的科技 %s 没有 effect，拿到它就没有效果" % key)
+			continue
+		var effect_type := String(effect.get("type", ""))
+		if not effect_types.has(effect_type):
+			problems.append("ally_techs.json 的科技 %s 的 effect.type 必须是 building/upgrade_levels/workers/income/reinforce/supply 之一，现在是 %s" % [key, effect_type])
+			continue
+		match effect_type:
+			"building":
+				var building := String(effect.get("building", ""))
+				if building == "":
+					problems.append("ally_techs.json 的科技 %s 的 effect.building 是空的" % key)
+				elif not blueprints.has(building):
+					problems.append("ally_techs.json 的科技 %s 的 effect.building 写的是 %s，不在蓝图目录里" % [key, building])
+				elif building != String(key):
+					problems.append("ally_techs.json 的科技 %s 的 effect.building 写的是 %s，蓝图卡的 building 要和卡的 key 相同" % [key, building])
+			"reinforce":
+				var list = effect.get("units")
+				if not list is Array or list.is_empty():
+					problems.append("ally_techs.json 的科技 %s 的 effect.units 必须是非空数组，现在是 %s" % [key, str(list)])
+				else:
+					for item in list:
+						if not item is Dictionary:
+							problems.append("ally_techs.json 的科技 %s 的 effect.units 里有一项不是字典，现在是 %s" % [key, str(item)])
+							continue
+						if not reinf_units.has(String(item.get("key", ""))):
+							problems.append("ally_techs.json 的科技 %s 的 effect.units 里的兵 %s 不在 units 里" % [key, String(item.get("key", ""))])
+						var count = item.get("count")
+						if not _is_number(count) or float(count) < 1.0 or float(count) != floorf(float(count)):
+							problems.append("ally_techs.json 的科技 %s 的 effect.units 里 %s 的数量必须是正整数，现在是 %s" % [key, String(item.get("key", "")), str(count)])
+			"supply":
+				for field in ["gold", "lumber"]:
+					var value = effect.get(field)
+					if not _is_number(value) or float(value) < 0.0:
+						problems.append("ally_techs.json 的科技 %s 的 effect.%s 必须是非负数，现在是 %s" % [key, field, str(value)])
+			"upgrade_levels":
+				for field in ["attack", "armor"]:
+					var value = effect.get(field)
+					if not _is_number(value) or float(value) < 0.0:
+						problems.append("ally_techs.json 的科技 %s 的 effect.%s 必须是非负数，现在是 %s" % [key, field, str(value)])
+			"workers":
+				var count = effect.get("count")
+				if not _is_number(count) or float(count) < 1.0:
+					problems.append("ally_techs.json 的科技 %s 的 effect.count 必须至少是 1，现在是 %s" % [key, str(count)])
+			"income":
+				var addition = effect.get("addition")
+				if not _is_number(addition) or float(addition) <= 0.0:
+					problems.append("ally_techs.json 的科技 %s 的 effect.addition 必须是正数（0.1 = +10%），现在是 %s" % [key, str(addition)])
+	return problems
+
+
 ## 全部营地的 key，按 key 排序
 func camp_keys() -> Array:
 	var result: Array = _data_keys(camps)
@@ -755,6 +917,11 @@ func get_shop(shop_type: String) -> Dictionary:
 ## 一张技能卡的定义（skill_upgrades.json 里的一项，V3-06）。key 不存在返回 {}，不报错
 func get_skill_upgrade(key: String) -> Dictionary:
 	return skill_upgrades.get(key, {})
+
+
+## 一项队友科技的定义（ally_techs.json 里的一项，V3-08）。key 不存在返回 {}，不报错
+func get_ally_tech(key: String) -> Dictionary:
+	return ally_techs.get(key, {})
 
 
 ## 一个英雄在养成里的定义（价钱、介绍）。key 不存在返回 {}

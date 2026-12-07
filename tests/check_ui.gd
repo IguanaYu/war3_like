@@ -46,12 +46,13 @@ func _run() -> void:
 	shell.game.hero.teleport_to(first_camp.global_position)
 	for guard in first_camp.guards.duplicate():
 		guard.take_damage(10000.0, shell.game.hero, "spell", true)
-	problems += await _check(validator, "blueprint ready")
-	shell.game.hud.set_build_picker_open(true)
-	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(800, 450)]:
+	problems += await _check(validator, "ally pending button")
+	# 队友科技抽屉（V3-08）：清掉教学第一营以后开抽屉，1280 x 720 和 1024 x 768 各查一遍
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
 		root.size = viewport_size
-		problems += await _check(validator, "blueprint picker %s" % viewport_size)
-	shell.game.hud.set_build_picker_open(false)
+		shell.game.hud.open_rail("ally_techs")
+		problems += await _check(validator, "ally techs drawer %s" % viewport_size)
+		shell.game.hud.close_rail()
 	root.size = Vector2i(1280, 720)
 	# 抽屉（V3-05）：清掉英雄商店以后开买页，再切卖页；尺寸换 1024 x 768 再各查一遍
 	var shop_camp: Node = null

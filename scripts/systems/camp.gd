@@ -38,8 +38,7 @@ var camp_key := ""
 var camp_type := ""                  # 数据里的 type
 var tier := ""                       # 数据里的 tier
 var name_cn := ""
-var camp_instance_id := ""           # 每局唯一的实例 ID（V2-05 填，用于战报来源和蓝图资格）
-var blueprint_pool: Array[String] = []   # 蓝图候选池（V2-03 消费）
+var camp_instance_id := ""           # 每局唯一的实例 ID（V2-05 填，用于战报来源和抽签种子）
 var arena_radius: float = 0.0        # 营地可见圈 / 索敌圈（数据表里每个据点都写了）
 var leash_radius: float = 0.0        # 追击边界
 var guards: Array = []               # 还活着的守卫
@@ -51,7 +50,7 @@ var _guard_notice_at := -INF
 var _elite_guard: Node
 
 
-## 加入场景树之前调用。placement 是布局实例信息（id、blueprint_pool）
+## 加入场景树之前调用。placement 是布局实例信息（id）
 func setup(camp_data: Dictionary, world_pos: Vector2, placement: Dictionary = {}) -> void:
 	data = camp_data
 	camp_key = String(data.get("key", ""))
@@ -59,9 +58,6 @@ func setup(camp_data: Dictionary, world_pos: Vector2, placement: Dictionary = {}
 	tier = String(data.get("tier", ""))
 	name_cn = String(data.get("name_cn", camp_key))
 	camp_instance_id = String(placement.get("id", ""))
-	blueprint_pool = []
-	for pid in placement.get("blueprint_pool", []):
-		blueprint_pool.append(String(pid))
 	arena_radius = float(data.get("radius", 0.0))
 	leash_radius = float(data.get("leash_radius", 0.0))
 	global_position = world_pos
@@ -454,7 +450,7 @@ func guards_total() -> int:
 	return total
 
 
-## 查看卡上的奖励行（只读）：占领经验、玩家的金币、野外补给、三选一，按这个顺序
+## 查看卡上的奖励行（只读）：占领经验、玩家的金币、队友三选一、野外补给，按这个顺序
 func _inspect_reward_lines() -> Array:
 	var lines: Array = []
 	var xp := float(data.get("xp", 0.0))
@@ -464,9 +460,8 @@ func _inspect_reward_lines() -> Array:
 	var gold := int(gold_table.get(tier, 0))
 	if gold != 0:
 		lines.append("你的金币 +%d" % gold)
+	lines.append("队友：清掉后三选一一次")
 	var reward: Dictionary = data.get("reward", {})
 	if int(reward.get("field_supply", 0)) == 1:
 		lines.append("英雄：野外补给 ×1")
-	if not blueprint_pool.is_empty():
-		lines.append("友军：解锁一次三选一建设")
 	return lines

@@ -618,6 +618,12 @@ func live_slots(segs: PackedStringArray) -> Array:
 			# equipment 的 items. 不一样，没有中间那层容器。这一步还没有数字，分支先占好位置
 			# （13 加的雇佣兵和实验室也在这里）
 			_add_slot(result, DataRegistry.shops.get(_plain(first)), rest.slice(1))
+		"ally_techs":
+			# 队友科技表（V3-08）：ally_techs.techs.<卡 key>.… 落到那张卡上；其余（categories 等）落规则
+			if first == "techs":
+				_add_slot(result, DataRegistry.ally_techs.get(_plain(rest[1])), rest.slice(2))
+			else:
+				_add_slot(result, DataRegistry.ally_tech_rules, rest)
 	return result
 
 

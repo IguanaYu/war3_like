@@ -1,5 +1,6 @@
 extends Node
-## 局内营地蓝图、预留工地与建筑收益。
+## 队友建筑的预留工地与建筑收益（V3-08 起只管这一件事：把蓝图建筑建出来、管它们的效果）。
+## 抽签、待选、确认都归 ally_techs（队友科技）管；队友付清钱以后调 request_build() 请我们建。
 
 signal state_changed
 
@@ -17,23 +18,18 @@ var game: Node
 var ally_ai: Node
 var slot_rects: Array = []
 
-var _round_seed: int
-var _queue: Array[Dictionary] = []
-var _offered: Dictionary = {}
 var _buildings: Dictionary = {}
-var _registered_camps: Dictionary = {}
+var _destroyed: Dictionary = {}       # 建好又被拆的蓝图 key（status_of 的"已被摧毁"用）
 var _charm_granted := false
 var _next_worker_check := 0.0
 var _kobolds: Array[Node] = []
 var _kobold_next_spawn_at := INF
 
 
-func configure(game_node: Node, ally_ai_node: Node, sites: Array, round_seed: int) -> void:
+func configure(game_node: Node, ally_ai_node: Node, sites: Array) -> void:
 	game = game_node
 	ally_ai = ally_ai_node
 	slot_rects = sites.duplicate()
-	_round_seed = round_seed
-	EventBus.camp_captured.connect(_on_camp_captured)
 	World.unit_spawned.connect(_on_unit_spawned)
 	if is_instance_valid(ally_ai):
 		ally_ai.set_blueprint_reserved_sites(slot_rects)
@@ -41,8 +37,6 @@ func configure(game_node: Node, ally_ai_node: Node, sites: Array, round_seed: in
 
 func finish_match() -> void:
 	set_physics_process(false)
-	_queue.clear()
-	_offered.clear()
 	state_changed.emit()
 
 
@@ -50,53 +44,37 @@ func _is_running() -> bool:
 	return is_instance_valid(game) and not game.is_queued_for_deletion() and not game.ended
 
 
-func _on_camp_captured(camp) -> void:
-	if not _is_running() or not is_instance_valid(camp) or camp.captured_by != game.ally_player():
-		return
-	var camp_id: String = camp.camp_instance_id
-	if camp_id == "" or _registered_camps.has(camp_id) or camp.blueprint_pool.size() != 6:
-		return
-	var unique: Dictionary = {}
-	for key in camp.blueprint_pool:
-		if unique.has(key) or DataRegistry.get_blueprint(key).is_empty():
-			return
-		unique[key] = true
-	_registered_camps[camp_id] = true
-	_queue.append({"camp_instance_id": camp_id, "pool": camp.blueprint_pool.duplicate(),
-		"source_name": camp.name_cn, "pos": camp.global_position})
-	_try_process_head()
+## 请友军建一座蓝图建筑（V3-08，队友科技付过钱以后调）。同一座只要一次。
+## 返回 false = 已经有了（含在等工人 / 施工中）或 key 不认识
+func request_build(blueprint_id: String) -> bool:
+	if not _is_running() or _buildings.has(blueprint_id) or DataRegistry.get_blueprint(blueprint_id).is_empty():
+		return false
+	_buildings[blueprint_id] = {"phase": "WAITING_WORKER", "slot": _find_free_slot(), "building": null}
 	state_changed.emit()
-	var reference := "camp:" + camp_id
-	if camp.has_method("feedback_source_id"):
-		reference = camp.feedback_source_id()
-	_publish("blueprint_earned", "获得友军建筑蓝图", reference, camp.global_position,
-		[_line("营地", "%s · 点击查看 3 个选项" % camp.name_cn)])
-
-
-func _try_process_head() -> bool:
-	if not _is_running() or not _offered.is_empty() or _queue.is_empty():
-		return false
-	var slot := _find_free_slot()
-	if slot == INVALID_SLOT:
-		return false
-	var head: Dictionary = _queue.front()
-	var candidates: Array[String] = []
-	for id in head["pool"]:
-		if not _buildings.has(id) and (id != HERO_WORKSHOP or not _charm_granted):
-			candidates.append(id)
-	if candidates.size() < 3:
-		return false
-	candidates.sort()
-	var draw := RandomNumberGenerator.new()
-	draw.seed = _round_seed ^ ("%s/%s" % [game.level.get("key", ""), head["camp_instance_id"]]).hash() ^ 0x42504C54
-	for i in range(candidates.size() - 1, 0, -1):
-		var j := draw.randi_range(0, i)
-		var saved := candidates[i]
-		candidates[i] = candidates[j]
-		candidates[j] = saved
-	_offered = {"camp_instance_id": head["camp_instance_id"], "source_name": head["source_name"],
-		"options": candidates.slice(0, 3), "slot_index": slot_rects.find(slot)}
 	return true
+
+
+## 一张蓝图卡的阶段（V3-08 队友科技的状态行用）："WAITING_WORKER" / "BUILDING" / "ACTIVE" /
+## "DESTROYED"；没建过返回 ""
+func phase_of(blueprint_id: String) -> String:
+	if _destroyed.has(blueprint_id):
+		return "DESTROYED"
+	var entry: Dictionary = _buildings.get(blueprint_id, {})
+	return String(entry.get("phase", ""))
+
+
+## 这张蓝图卡是不是在等空闲地块（预留地全被占着，等哪块空出来）
+func waiting_for_slot(blueprint_id: String) -> bool:
+	var entry: Dictionary = _buildings.get(blueprint_id, {})
+	return String(entry.get("phase", "")) == "WAITING_WORKER" and entry.get("slot", INVALID_SLOT) == INVALID_SLOT
+
+
+## 这张蓝图卡的施工进度（0 到 1）。没在施工返回 0
+func build_progress(blueprint_id: String) -> float:
+	var entry: Dictionary = _buildings.get(blueprint_id, {})
+	if String(entry.get("phase", "")) == "BUILDING" and is_instance_valid(entry.get("building")):
+		return float(entry["building"].progress)
+	return 0.0
 
 
 func _find_free_slot() -> Rect2i:
@@ -114,38 +92,12 @@ func _find_free_slot() -> Rect2i:
 	return INVALID_SLOT
 
 
-func pending_count() -> int:
-	return _queue.size()
-
-
-func current_offer() -> Dictionary:
-	return _offered.duplicate(true)
-
-
-func choose(camp_instance_id: String, blueprint_id: String) -> bool:
-	if not _is_running() or _offered.is_empty() or _offered["camp_instance_id"] != camp_instance_id:
-		return false
-	if not _offered["options"].has(blueprint_id):
-		return false
-	var slot: Rect2i = slot_rects[_offered["slot_index"]]
-	var head: Dictionary = _queue.pop_front()
-	_offered.clear()
-	_buildings[blueprint_id] = {"phase": "WAITING_WORKER", "slot": slot, "building": null}
-	_try_process_head()
-	state_changed.emit()
-	_publish("blueprint_selected", "已选择友军建筑", "camp:" + camp_instance_id, head["pos"],
-		[_line("建筑", "%s · 等待工人到场" % _name_of(blueprint_id))])
-	return true
-
-
 func _physics_process(delta: float) -> void:
 	if not _is_running():
 		return
 	if GameClock.now >= _next_worker_check:
 		_next_worker_check = GameClock.now + 0.5
 		_tick_waiting_workers()
-		if _try_process_head():
-			state_changed.emit()
 	if GameClock.now >= _kobold_next_spawn_at and _has_active(KOBOLD):
 		var building: Node = _buildings[KOBOLD]["building"]
 		var lines := _spawn_kobold_batch(building)
@@ -162,6 +114,11 @@ func _tick_waiting_workers() -> void:
 		var entry: Dictionary = _buildings[id]
 		if entry["phase"] != "WAITING_WORKER":
 			continue
+		# 登记时找不到空闲地块的先再找一遍，找到了记下来（V3-08）
+		if entry["slot"] == INVALID_SLOT:
+			entry["slot"] = _find_free_slot()
+			if entry["slot"] == INVALID_SLOT:
+				continue
 		var definition := DataRegistry.get_blueprint(id)
 		var building: Node = ally_ai.try_start_blueprint_building(definition["building_key"], entry["slot"])
 		if not is_instance_valid(building):
@@ -238,6 +195,7 @@ func _on_building_destroyed(building: Node, id: String) -> void:
 	if entry.get("building") != building:
 		return
 	_buildings.erase(id)
+	_destroyed[id] = true
 	if not _is_running():
 		return
 	var text := "施工未完成，已释放地块"
@@ -256,7 +214,6 @@ func _on_building_destroyed(building: Node, id: String) -> void:
 				game.ally_player().ally_blueprint_training_rate = 1.0
 			SIEGE_WORKSHOP:
 				game.ally_player().ally_blueprint_vs_building_mult = 1.0
-	_try_process_head()
 	state_changed.emit()
 	_publish("blueprint_destroyed", "%s被毁" % _name_of(id), "blueprint:" + id, building.center(),
 		[_line("状态", text)])
@@ -342,7 +299,9 @@ func _building_detail(id: String, entry: Dictionary) -> Dictionary:
 	match phase:
 		"WAITING_WORKER":
 			var site: Rect2i = entry["slot"]
-			var text := "等待工人到场" if PathGrid.is_rect_free(site, 0) else "等待施工地块清空"
+			var text := "等待空闲地块"
+			if site != INVALID_SLOT:
+				text = "等待工人到场" if PathGrid.is_rect_free(site, 0) else "等待施工地块清空"
 			lines.append(_line("状态", text))
 		"BUILDING":
 			progress = building.progress

@@ -155,14 +155,14 @@ func test_shop_button_locks_until_cleared() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 蓝图入口还在
+# 队友升级待选入口还在（V3-08：原蓝图弹窗的入口，改成开抽屉）
 # ---------------------------------------------------------------------------
 
 ## 清掉教学第一营以后：入口可见、文字照旧、位置在待选行的左半边（x 920–1094）
 func test_blueprint_entry_stays_in_pending_row() -> void:
 	var game = await _open_game()
 	var hud = game.hud
-	var button: Button = hud.blueprint_open_button
+	var button: Button = hud.ally_pending_button
 	eq(button.visible, false, "开局没有待选，入口隐藏")
 	var camp = _camp_of("tutorial_scouts")
 	ok(camp != null, "教学关有第一营 tutorial_scouts")
