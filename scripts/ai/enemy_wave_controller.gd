@@ -147,6 +147,7 @@ func _launch(wave: Dictionary, route: Dictionary, now: float) -> String:
 	var members: Array = []
 	for index in keys.size():
 		var unit = World.spawn_unit(keys[index], _player, spots[index])
+		unit.scripted = true
 		members.append({"unit": unit, "entry": spots[index], "waypoint": 0, "probe_at": now, "probe_pos": unit.global_position,
 			"return_at": -1.0, "return_goal": Vector2.INF, "fallback": false})
 		if not unit.global_position.is_equal_approx(spots[index]):
@@ -262,6 +263,7 @@ func _disband(unit: Node) -> void:
 
 func _spawn_guard(key: String, pos: Vector2, source: Dictionary) -> Node:
 	var unit = World.spawn_unit(key, _player, pos)
+	unit.scripted = true
 	unit.acquire_range = float(source["acquire_px"])
 	unit.guard_leash = float(source["leash_px"])
 	unit.guard_pos = unit.global_position

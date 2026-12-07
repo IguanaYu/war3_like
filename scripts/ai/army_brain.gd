@@ -521,13 +521,13 @@ func _live_signal_squad(army: Array) -> Array:
 # 查询与指令
 # ---------------------------------------------------------------------------
 
-## 该势力全部战斗单位（不含工人、不含英雄）
+## 该势力全部战斗单位（不含工人、不含英雄；波次导演的驻军和波次的兵也不算，V3-11）
 func _army() -> Array:
 	var result: Array = []
 	if player == null:
 		return result
 	for u in World.alive_units_of(player):
-		if u.stats.kind == "unit":
+		if u.stats.kind == "unit" and not u.scripted:
 			result.append(u)
 	return result
 

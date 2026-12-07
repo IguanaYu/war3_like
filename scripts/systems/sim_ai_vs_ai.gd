@@ -171,7 +171,9 @@ func _finish() -> void:
 			_check(not _food_violation.has(side), "%s全程没有超出人口上限（%s）" % [who, _food_violation.get(side, "")])
 		if side == "enemy" and is_instance_valid(_enemy_waves):
 			_check_scripted_wave_simulation()
-			continue
+			# 混合敌军（V3-11）：敌方照常查运营类；教学敌军没有运营，跳过
+			if not _is_hybrid():
+				continue
 		# ---- 运营类：主基地还在才检查 ----
 		if fallen >= 0.0:
 			print("  战况: %s的主基地在 %s 被拆，运营类检查跳过" % [who, GameClock.format(fallen)])
@@ -206,7 +208,8 @@ func _finish() -> void:
 			t2_builders.append(SIDE_NAMES[side])
 	_check(not t2_builders.is_empty(), "至少一方建成了二本建筑（实际：%s）" % ("、".join(t2_builders) if not t2_builders.is_empty() else "没有"))
 	var biggest := _biggest_fight()
-	if not is_instance_valid(_enemy_waves):
+	# 波次导演的关卡打的是"守波次"，不是两边对推；混合敌军（V3-11）的波次照样和友军真打，查
+	if not is_instance_valid(_enemy_waves) or _is_hybrid():
 		_check(_death_times.size() >= FIGHT_MIN_DEATHS, "确实发生了战斗：死亡单位 %d 个（不少于 %d）" % [_death_times.size(), FIGHT_MIN_DEATHS])
 		var engaged := _largest_balanced_exchange()
 		_check(biggest >= FIGHT_MIN_DEATHS or engaged >= FIGHT_MIN_COMBATANTS_PER_SIDE,
@@ -226,7 +229,7 @@ func _finish() -> void:
 			if is_instance_valid(g) and not g.dead and g.global_position.distance_to(camp.global_position) > leash:
 				strayed += 1
 	_check(strayed == 0, "野怪都守在各自营地追击距离 + 12 像素以内（跑远 %d 个）" % strayed)
-	if is_instance_valid(_enemy_waves):
+	if is_instance_valid(_enemy_waves) and not _is_hybrid():
 		_check(captured == 0, "没有误清教学关营地")
 	print("  营地：%d 个，被清掉 %d 个" % [World.camps.size(), captured])
 	var real_seconds := (Time.get_ticks_msec() - _start_ms) / 1000.0
@@ -245,11 +248,19 @@ func _first_attack_label(side: String) -> String:
 	return GameClock.format(_first_attack[side]) if _first_attack.has(side) else "未出击"
 
 
+## 混合敌军（V3-11）：关卡数据里写了 mode = hybrid_pve 的（标准关、Boss 关）
+func _is_hybrid() -> bool:
+	return String(_bases["level"].get("enemy_layout", {}).get("mode", "")) == "hybrid_pve"
+
+
 func _check_scripted_wave_simulation() -> void:
 	var state: Dictionary = _enemy_waves.snapshot()
 	var layout: Dictionary = _bases["level"]["enemy_layout"]
 	var grace := float(layout["wave_rules"]["launch_grace_seconds"])
-	_check(_max_workers["enemy"] == 0, "教学敌军没有工人")
+	if not _is_hybrid():
+		_check(_max_workers["enemy"] == 0, "教学敌军没有工人")
+	else:
+		_check(_bases["enemy"]["army"].attack_count == 0, "敌方自己养的兵没有自行进攻")
 	_check(int(state["max_active_count"]) <= int(layout["wave_rules"]["active_limit"]), "活跃敌方波次没有超出上限")
 	for group: Dictionary in layout["garrisons"]:
 		var id: String = group["structure_id"]
@@ -432,7 +443,9 @@ func _print_status() -> void:
 			var status: Dictionary = _enemy_waves.snapshot()
 			print("[SIM %s] 敌军波次：已出击 %d，取消 %d" % [GameClock.format(GameClock.now),
 				status["launched_count"], status["canceled_count"]])
-			continue
+			# 混合敌军（V3-11）：波次那行和 AI 状态那行都打
+			if not _is_hybrid():
+				continue
 		var ai = _bases[side]["ai"]
 		var brain = _bases[side]["army"]
 		print("[SIM %s] %s   %s" % [GameClock.format(GameClock.now), ai.status_line(), brain.status_line()])

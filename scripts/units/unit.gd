@@ -62,6 +62,7 @@ var move_dest := Vector2.ZERO      # 当前移动命令的最终目的地（攻�
 var path_goal := Vector2.ZERO      # 当前这条路径的终点：赶路时 = move_dest，追击时 = 目标的位置
 var guard_pos := Vector2.ZERO      # 站岗点：自动索敌追出去超过 leash 就回到这里
 var attack_target: Node = null     # 正在攻击的单位或建筑
+var scripted: bool = false         # 归波次导演管的单位（驻军、波次的兵）：军队大脑不调度、势力 AI 不算进养兵名额（V3-11）
 var provoked: bool = false         # 野怪被玩家"点名"了（进攻信号点在营地上）：此后和谁都打（PR7）
 var last_combat_at: float = -INF   # 最近一次出手 / 受伤 / 施法的游戏时间（V2-02，脱战判定用）
 var distance_moved: float = 0.0     # 这一局一共走了多远（像素），个人记录用（V3-12）

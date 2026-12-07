@@ -270,11 +270,12 @@ func test_retreating_members_can_be_killed_but_leaving_grants_nothing() -> void:
 	eq(enemy["player"].food_used, 15, "阵亡和退场都释放波次人口")
 
 
-func test_legacy_levels_keep_their_ai() -> void:
+func test_hybrid_levels_keep_their_ai() -> void:
+	# V3-11 起标准关和 Boss 关是混合敌军：波次导演、势力 AI、军队大脑三者都在
 	for key in ["standard", "boss"]:
-		var legacy: Dictionary = LevelBuilder.build_level(key)
-		ok(legacy["enemy"].get("wave_controller") == null, "%s：旧关没有波次导演" % key)
-		ok(is_instance_valid(legacy["enemy"]["ai"]) and is_instance_valid(legacy["enemy"]["army"]), "%s：旧关照常用势力 AI 和军队大脑" % key)
+		var hybrid: Dictionary = LevelBuilder.build_level(key)
+		ok(is_instance_valid(hybrid["enemy"].get("wave_controller")), "%s：有波次导演" % key)
+		ok(is_instance_valid(hybrid["enemy"]["ai"]) and is_instance_valid(hybrid["enemy"]["army"]), "%s：照常用势力 AI 和军队大脑" % key)
 		World.reset()
 
 

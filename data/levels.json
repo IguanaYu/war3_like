@@ -56,7 +56,7 @@
   }
  },
  "levels": {
-  "_note": "sides.X.ai 是势力 AI 的参数覆盖（target_workers、gold_workers、tier2_minute、army_cap_t1、army_cap_t2、think_interval），sides.X.army 是军队大脑的参数覆盖（attack_size、attack_size_t2、retreat_ratio、defend_radius 等）。没写的用 data/constants.json 里的默认值",
+  "_note": "sides.X.ai 是势力 AI 的参数覆盖（target_workers、gold_workers、tier2_minute、army_cap_t1、army_cap_t2、think_interval），sides.X.army 是军队大脑的参数覆盖（attack_size、attack_size_t2、retreat_ratio、defend_radius 等）。没写的用 data/constants.json 里的默认值；reserve_food 是给敌军波次留的人口，只有写了 enemy_layout 且 mode 是 hybrid_pve 的关卡用",
   "tutorial": {
    "key": "tutorial", "order": 1, "name_cn": "初到边境", "tag": "教学", "map": "field",
    "briefing": "先清友军基地附近的豺狼人斥候营，右上角选一项队友升级。兽族按时出击：3:00、5:30 各来一波轻的，10:00 来一波大的。拆掉中路前哨，以后的敌人就得从远处的兽族主堡出发。",
@@ -140,8 +140,8 @@
   },
   "standard": {
    "key": "standard", "order": 2, "name_cn": "边境拉锯", "tag": "标准", "map": "field",
-   "briefing": "边境上的据点各有用处：普通营地掉装备，商店、雇佣兵营地和地精实验室要清掉守卫才能用，废弃的金矿可以开分矿。先打哪一处，由你决定。",
-   "objective": "推掉右上角的兽族主基地，别让友军主基地（左下）被拆",
+   "briefing": "兽族按时出击：3:00、5:30 各来一波，10:00 来一波大的，以后还有。前哨在，敌人从小路来；拆掉它，后面的敌人就得从远处的兽族主堡绕过来。守住 16:00 的大波，再和友军一起反攻。",
+   "objective": "守住友军主基地，摧毁东北的兽族主堡",
    "camp_layout": "explicit",
    "camps": [
     {"id": "std_near", "key": "camp_normal_light", "pos": [960, 1392]},
@@ -155,20 +155,92 @@
    ],
    "ally_blueprint_slots": [[14, 44, 2, 2], [14, 48, 2, 2], [14, 40, 2, 2], [4, 48, 2, 2], [8, 50, 2, 2], [17, 44, 2, 2]],
    "extra_gold_mines": [[25, 53, 3, 3]],
+   "enemy_layout": {
+    "mode": "hybrid_pve",
+    "main_id": "orc_main",
+    "structures": [
+     {"id": "main_burrow_w1", "key": "or_orc_burrow", "rect": [60, 12, 2, 2]},
+     {"id": "main_burrow_w2", "key": "or_orc_burrow", "rect": [60, 16, 2, 2]},
+     {"id": "main_burrow_w3", "key": "or_orc_burrow", "rect": [60, 20, 2, 2]},
+     {"id": "main_burrow_n", "key": "or_orc_burrow", "rect": [76, 8, 2, 2]},
+     {"id": "main_burrow_e", "key": "or_orc_burrow", "rect": [76, 12, 2, 2]},
+     {"id": "lumber_burrow", "key": "or_orc_burrow", "rect": [73, 15, 2, 2]},
+     {"id": "mid_post", "key": "or_v2_forward_post", "rect": [47, 38, 3, 3]}
+    ],
+    "garrisons": [
+     {
+      "structure_id": "orc_main", "acquire_px": 144, "leash_px": 176, "refill_seconds": 55, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [2160, 400]}, {"key": "or_grunt", "pos": [2160, 464]},
+       {"key": "or_headhunter", "pos": [2224, 560]}, {"key": "or_headhunter", "pos": [2288, 560]}
+      ]
+     },
+     {
+      "structure_id": "mid_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 2,
+      "slots": [{"key": "or_grunt", "pos": [1552, 1168]}, {"key": "or_headhunter", "pos": [1584, 1168]}]
+     },
+     {
+      "structure_id": "lumber_burrow", "acquire_px": 260, "leash_px": 320, "refill_seconds": 70, "refill_budget": 2,
+      "slots": [
+       {"key": "or_grunt", "pos": [2288, 592]}, {"key": "or_grunt", "pos": [2448, 560]},
+       {"key": "or_headhunter", "pos": [2384, 656]}
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "id": "mid_road", "source_id": "mid_post", "target": "ally_main",
+      "entry": [[1488,1232],[1488,1264],[1488,1296],[1456,1232],[1456,1296],[1488,1328],[1424,1232],[1424,1264],[1424,1296],[1424,1328],[1456,1200],[1488,1200],[1424,1200],[1456,1360],[1488,1360],[1424,1360]],
+      "waypoints": [[1232,1264],[1008,1232],[912,1168]]
+     },
+     {
+      "id": "main_road", "source_id": "orc_main", "target": "ally_main",
+      "entry": [[2048,336],[2048,368],[2048,400],[2048,432],[2048,464],[2048,496],[2080,336],[2080,368],[2080,400],[2080,432],[2080,464],[2080,496],[2112,336],[2112,368],[2112,400],[2112,432],[2112,464],[2112,496]],
+      "waypoints": [[1952,704],[1728,1056],[1424,1136],[1232,1264],[1008,1232],[912,1168]]
+     }
+    ],
+    "wave_rules": {
+     "active_limit": 1, "warn_seconds": 20, "launch_grace_seconds": 8,
+     "attack_limit_seconds": 85, "return_limit_seconds": 25,
+     "arrival_radius_px": 56, "stuck_retry_seconds": 8,
+     "clear_reward": {"floor_level": 6, "flat_xp": 800}
+    },
+    "waves": [
+     {"id": "w_0300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 180, "variants": [
+      {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 2}]},
+      {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 1}]}]},
+     {"id": "w_0530", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 330, "variants": [
+      {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 2}]},
+      {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 1}]}]},
+     {"id": "w_1000", "big": true, "route_id": "main_road", "launch_at": 600, "variants": [
+      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 2}]},
+      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 5}]},
+      {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 3}]}]},
+     {"id": "w_1300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
+      {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 3}]},
+      {"units": [{"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 2}]}]},
+     {"id": "w_1600", "big": true, "route_id": "main_road", "launch_at": 960, "variants": [
+      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 3}]},
+      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 6}]},
+      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 3}]}]}
+    ]
+   },
    "sides": {
-    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"first_attack_after": 248}},
-    "enemy": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0, "army": {"attack_size": 4, "first_attack_after": 235}}
+    "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0,
+     "army": {"first_attack_after": 1020, "attack_wave_seconds": 180, "attack_wave_limit_seconds": 360}},
+    "enemy": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0,
+     "ai": {"reserve_food": 36}, "army": {"attack_size": 999, "attack_size_t2": 999}}
    },
    "reward": {"merit_win": 150, "merit_per_camp": 10},
    "unlocks": ["boss"]
   },
   "boss": {
    "key": "boss", "order": 3, "name_cn": "破碎隘口", "tag": "Boss", "map": "pass",
-   "briefing": "兽族主力守在隘口后面。这里的据点更硬：多数是中档和重档，英雄商店只此一家、守得最紧。想清楚先打哪一处。",
-   "objective": "顶住兽族的攻势，推掉右上角的兽族主基地",
+   "briefing": "隘口后面的兽族主力按时出击，每一波都比标准关多一个兵。它钱多、塔多，地里还养着一队兵。靠清营地把友军喂强，守住 16:00 的大波，再从隘口打过去。",
+   "objective": "顶住兽族的攻势，摧毁东北的兽族主基地",
    "camp_layout": "explicit",
    "camps": [
-    {"id": "boss_near", "key": "camp_normal_light", "pos": [976, 1360]},
+    {"id": "boss_near", "key": "camp_normal_light", "pos": [1056, 1424]},
     {"id": "boss_west", "key": "camp_normal_medium", "pos": [544, 1024]},
     {"id": "boss_north", "key": "camp_normal_medium", "pos": [752, 248]},
     {"id": "boss_corner", "key": "camp_normal_heavy", "pos": [260, 230]},
@@ -179,13 +251,84 @@
    ],
    "ally_blueprint_slots": [[14, 44, 2, 2], [14, 48, 2, 2], [14, 40, 2, 2], [4, 48, 2, 2], [8, 50, 2, 2], [17, 44, 2, 2]],
    "extra_gold_mines": [[25, 53, 3, 3]],
+   "enemy_layout": {
+    "mode": "hybrid_pve",
+    "main_id": "orc_main",
+    "structures": [
+     {"id": "main_burrow_w1", "key": "or_orc_burrow", "rect": [60, 12, 2, 2]},
+     {"id": "main_burrow_w2", "key": "or_orc_burrow", "rect": [60, 16, 2, 2]},
+     {"id": "main_burrow_w3", "key": "or_orc_burrow", "rect": [60, 20, 2, 2]},
+     {"id": "main_burrow_n", "key": "or_orc_burrow", "rect": [76, 8, 2, 2]},
+     {"id": "main_burrow_e", "key": "or_orc_burrow", "rect": [76, 12, 2, 2]},
+     {"id": "lumber_burrow", "key": "or_orc_burrow", "rect": [73, 15, 2, 2]},
+     {"id": "mid_post", "key": "or_v2_forward_post", "rect": [47, 38, 3, 3]}
+    ],
+    "garrisons": [
+     {
+      "structure_id": "orc_main", "acquire_px": 144, "leash_px": 176, "refill_seconds": 55, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [2160, 400]}, {"key": "or_grunt", "pos": [2160, 464]},
+       {"key": "or_headhunter", "pos": [2224, 560]}, {"key": "or_headhunter", "pos": [2288, 560]}
+      ]
+     },
+     {
+      "structure_id": "mid_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 2,
+      "slots": [{"key": "or_grunt", "pos": [1552, 1168]}, {"key": "or_headhunter", "pos": [1584, 1168]}]
+     },
+     {
+      "structure_id": "lumber_burrow", "acquire_px": 260, "leash_px": 320, "refill_seconds": 70, "refill_budget": 2,
+      "slots": [
+       {"key": "or_grunt", "pos": [2288, 592]}, {"key": "or_grunt", "pos": [2448, 560]},
+       {"key": "or_headhunter", "pos": [2384, 656]}
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "id": "mid_road", "source_id": "mid_post", "target": "ally_main",
+      "entry": [[1488,1232],[1488,1264],[1488,1296],[1456,1232],[1456,1296],[1488,1328],[1424,1232],[1424,1264],[1424,1296],[1424,1328],[1456,1200],[1488,1200],[1424,1200],[1456,1360],[1488,1360],[1424,1360]],
+      "waypoints": [[1232,1264],[1008,1232],[912,1168]]
+     },
+     {
+      "id": "main_road", "source_id": "orc_main", "target": "ally_main",
+      "entry": [[2048,336],[2048,368],[2048,400],[2048,432],[2048,464],[2048,496],[2080,336],[2080,368],[2080,400],[2080,432],[2080,464],[2080,496],[2112,336],[2112,368],[2112,400],[2112,432],[2112,464],[2112,496]],
+      "waypoints": [[1952,704],[1728,1056],[1424,1136],[1232,1264],[1008,1232],[912,1168]]
+     }
+    ],
+    "wave_rules": {
+     "active_limit": 1, "warn_seconds": 20, "launch_grace_seconds": 8,
+     "attack_limit_seconds": 85, "return_limit_seconds": 25,
+     "arrival_radius_px": 56, "stuck_retry_seconds": 8,
+     "clear_reward": {"floor_level": 6, "flat_xp": 800}
+    },
+    "waves": [
+     {"id": "w_0300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 180, "variants": [
+      {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 2}]},
+      {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 4}]}]},
+     {"id": "w_0530", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 330, "variants": [
+      {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 2}]},
+      {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 1}]}]},
+     {"id": "w_1000", "big": true, "route_id": "main_road", "launch_at": 600, "variants": [
+      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 2}]},
+      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 6}]},
+      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 4}]}]},
+     {"id": "w_1300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
+      {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 3}]},
+      {"units": [{"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 2}]}]},
+     {"id": "w_1600", "big": true, "route_id": "main_road", "launch_at": 960, "variants": [
+      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 4}]},
+      {"units": [{"key": "or_grunt", "count": 9}, {"key": "or_headhunter", "count": 7}]},
+      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 4}]}]}
+    ]
+   },
    "sides": {
-    "ally": {"start_gold": 725, "start_lumber": 200, "income_mult": 1.1, "ai": {"tier2_minute": 2.7, "gold_workers": 6}, "army": {"first_attack_after": 420}},
-    "enemy": {
-     "start_gold": 800, "start_lumber": 200, "income_mult": 1.35,
-     "ai": {"target_workers": 14, "gold_workers": 6, "tier2_minute": 4.0, "food_margin": 10, "army_cap_t1": 16, "army_cap_t2": 30, "think_interval": 1.6},
-     "army": {"attack_size": 5, "attack_size_t2": 10, "retreat_ratio": 0.25, "defend_radius": 800, "attack_wave_seconds": 115, "attack_wave_limit_seconds": 145}
-    }
+    "ally": {"start_gold": 725, "start_lumber": 200, "income_mult": 1.1, "ai": {"tier2_minute": 2.7, "gold_workers": 6},
+     "army": {"first_attack_after": 1020}},
+    "enemy": {"start_gold": 800, "start_lumber": 200, "income_mult": 1.35,
+     "ai": {"target_workers": 14, "gold_workers": 6, "tier2_minute": 4.0, "food_margin": 10, "army_cap_t1": 16, "army_cap_t2": 30,
+      "think_interval": 1.6, "reserve_food": 42},
+     "army": {"attack_size": 999, "attack_size_t2": 999, "retreat_ratio": 0.25, "defend_radius": 800,
+      "attack_wave_seconds": 115, "attack_wave_limit_seconds": 145}}
    },
    "reward": {"merit_win": 250, "merit_per_camp": 15},
    "unlocks": []

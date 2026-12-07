@@ -52,15 +52,19 @@ static func build_level(level_key: String, round_seed: int = 20261128) -> Dictio
 	var ally_trees: Array[Vector2i] = _cells(map.get("ally_trees", []))
 	var sides := {}
 	var blueprint_slots: Array[Rect2i] = []   # 友军建筑的合法预留地（V2-03）
+	var hybrid_cfg: Dictionary = {}          # 混合敌军（V3-11）：镜像基地摆完以后再处理
 	for side in ["ally", "enemy"]:
 		if side == "enemy" and level.has("enemy_layout"):
 			var cfg = level["enemy_layout"]
-			var reason := validate_enemy_layout(cfg, sides["ally"]["hall"], blueprint_slots)
-			if not reason.is_empty():
-				World.reset()
-				return {"error": "关卡 %s，敌军布局：%s" % [level_key, reason]}
-			sides[side] = place_scripted_enemy(cfg, sides["ally"]["hall"], round_seed)
-			continue
+			if String(cfg.get("mode", "")) == "hybrid_pve":
+				hybrid_cfg = cfg
+			else:
+				var reason := validate_enemy_layout(cfg, sides["ally"]["hall"], blueprint_slots)
+				if not reason.is_empty():
+					World.reset()
+					return {"error": "关卡 %s，敌军布局：%s" % [level_key, reason]}
+				sides[side] = place_scripted_enemy(cfg, sides["ally"]["hall"], round_seed)
+				continue
 		var hall_cells := _rect(map["ally_hall"])
 		var mine_cells := _rect(map["ally_mine"])
 		var rally := _vec2(map["ally_rally"])
@@ -79,6 +83,15 @@ static func build_level(level_key: String, round_seed: int = 20261128) -> Dictio
 		if side == "ally":
 			# 预留地在友军基地摆好之后校验：不合法的丢掉并报错，关卡照常可玩（V2-03）
 			blueprint_slots = valid_blueprint_slots(level)
+		elif not hybrid_cfg.is_empty():
+			# 混合敌军（V3-11）：镜像基地已经摆好，校验通过再摆前哨、地堡和波次导演
+			var reserve := int(options.get("ai", {}).get("reserve_food", 0))
+			var reason := validate_enemy_layout(hybrid_cfg, sides["ally"]["hall"], blueprint_slots,
+				sides[side]["hall"], reserve)
+			if not reason.is_empty():
+				World.reset()
+				return {"error": "关卡 %s，敌军布局：%s" % [level_key, reason]}
+			sides[side] = place_hybrid_enemy(hybrid_cfg, sides[side], sides["ally"]["hall"], round_seed)
 	# 分矿的金矿：先校验再摆放（V3-03）。营地校验要在它之后：分矿营地的中心必须压在一座金矿上
 	var mine_errors := validate_extra_gold_mines(level)
 	if not mine_errors.is_empty():
@@ -96,6 +109,34 @@ static func build_level(level_key: String, round_seed: int = 20261128) -> Dictio
 		"round_seed": round_seed}
 
 
+## 路线的入口、路点附近这么宽以内，敌方 AI 不选工地（V3-11）
+const KEEP_CLEAR_PX := {"entry": 48.0, "waypoint": 64.0}
+
+
+## 混合敌军（V3-11）：镜像基地已经摆好（base 是 place_base 的返回），再摆前哨、地堡和波次导演。
+## 金矿、树、农民、势力 AI、军队大脑都照常留在 base 里
+static func place_hybrid_enemy(cfg: Dictionary, base: Dictionary, ally_hall: Node, round_seed: int = 20261128) -> Dictionary:
+	var player: PlayerState = base["player"]
+	var structures := {String(cfg["main_id"]): base["hall"]}
+	for data: Dictionary in cfg["structures"]:
+		structures[data["id"]] = World.spawn_building(data["key"], player, _rect(data["rect"]), 1.0)
+	# 路线的入口和路点附近不给敌方 AI 选工地
+	var keep: Array = []
+	for route: Dictionary in cfg["routes"]:
+		for point in route["entry"]:
+			keep.append({"pos": _vec2(point), "radius": KEEP_CLEAR_PX["entry"]})
+		for point in route["waypoints"]:
+			keep.append({"pos": _vec2(point), "radius": KEEP_CLEAR_PX["waypoint"]})
+	base["ai"].set_keep_clear(keep)
+	var controller := EnemyWaveController.new()
+	controller.name = "EnemyWaveController"
+	controller.configure(player, structures, ally_hall, cfg, round_seed)
+	World.add_level_node(controller)
+	base["wave_controller"] = controller
+	base["structures"] = structures
+	return base
+
+
 static func place_scripted_enemy(cfg: Dictionary, ally_hall: Node, round_seed: int = 20261128) -> Dictionary:
 	var player := World.add_player(World.TEAM_ENEMY, "orc")
 	var structures := {}
@@ -110,8 +151,12 @@ static func place_scripted_enemy(cfg: Dictionary, ally_hall: Node, round_seed: i
 
 
 ## 预检在友军和地形摆放之后、敌军出生之前运行。临时障碍在返回前还原。
-static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array = []) -> String:
-	if not cfg is Dictionary or cfg.get("mode") != "scripted_pve":
+## existing_hall 不为空 = 混合模式（V3-11）：主堡已由镜像基地摆好，structures 只列额外的建筑，
+## reserve_food 是给波次导演留的人口
+static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array = [], existing_hall: Node = null,
+		reserve_food: int = 0) -> String:
+	var hybrid := existing_hall != null
+	if not cfg is Dictionary or String(cfg.get("mode", "")) != ("hybrid_pve" if hybrid else "scripted_pve"):
 		return "未知 enemy_layout.mode"
 	for field in ["structures", "garrisons", "routes", "waves"]:
 		if not cfg.get(field) is Array or cfg[field].is_empty():
@@ -129,6 +174,14 @@ static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array =
 	var capacity := 0
 	var halls := 0
 	var main_id: String = String(cfg.get("main_id", ""))
+	if hybrid:
+		# 主堡那一本账：先核对，再把它的格子和人口记进来（V3-11）
+		if not existing_hall.stats.is_main_hall:
+			return "混合模式的主堡不是主基地"
+		footprints[main_id] = existing_hall.cells
+		capacity += existing_hall.stats.provides_food
+		halls = 1
+	var temp_tiles: Array[Rect2i] = []    # 校验期间要临时设成障碍的格子（混合模式的主堡本来就是障碍，不碰）
 	for entry in cfg["structures"]:
 		if not entry is Dictionary:
 			return "非法建筑记录"
@@ -136,6 +189,8 @@ static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array =
 		var stats: BuildingStats = DataRegistry.buildings.get(entry.get("key", ""))
 		if id.is_empty() or footprints.has(id) or stats == null or stats.faction != "orc" or not _numeric_array(entry.get("rect"), 4):
 			return "非法或重复的建筑 %s" % id
+		if hybrid and stats.is_main_hall:
+			return "混合模式的 structures 里不要再列主堡"
 		var tile := _rect(entry["rect"])
 		if tile.size != stats.size or not PathGrid.is_rect_free(tile):
 			return "建筑 %s 的占地规格不符或有重叠" % id
@@ -151,17 +206,22 @@ static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array =
 				return "主堡 ID 与 main_id 不一致：%s" % id
 		footprints[id] = tile
 		capacity += stats.provides_food
+		temp_tiles.append(tile)
 	if halls != 1:
 		return "必须恰有一座主堡"
-	for tile: Rect2i in footprints.values():
+	for tile in temp_tiles:
 		PathGrid.set_rect_solid(tile, true)
-	var result := _validate_enemy_roster(cfg, footprints, capacity, ally_hall)
-	for tile: Rect2i in footprints.values():
+	var result := _validate_enemy_roster(cfg, footprints, capacity, ally_hall, reserve_food)
+	for tile in temp_tiles:
 		PathGrid.set_rect_solid(tile, false)
 	return result
 
 
-static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capacity: int, ally_hall: Node) -> String:
+static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capacity: int, ally_hall: Node,
+		reserve_food: int = 0) -> String:
+	# 主堡撤退点两种模式都查：它在主堡路线的入口群里，必须是空的（V3-11）
+	if PathGrid.is_solid_at(EnemyWaveController.MAIN_RETREAT_POINT):
+		return "主堡撤退点被挡"
 	var guard_food := 0
 	var guard_cells := {}
 	var guard_sources := {}
@@ -281,7 +341,13 @@ static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capa
 		ids[id] = true
 		# 人口按所有波、所有方案里最大的一套算
 		max_wave_food = maxi(max_wave_food, wave_food)
-	if guard_food + max_wave_food > capacity:
+	if reserve_food > 0:
+		# 混合模式：敌方自己有经济、房子会跟着造，只要求给最大的一波留够人口（V3-11）
+		if max_wave_food > reserve_food:
+			return "reserve_food（%d）不够最大的一波（%d 人口）" % [reserve_food, max_wave_food]
+		if guard_food > capacity:
+			return "开局人口装不下驻军"
+	elif guard_food + max_wave_food > capacity:
 		return "驻军与最大波次超过开局人口"
 	return ""
 

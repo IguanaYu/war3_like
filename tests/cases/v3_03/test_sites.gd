@@ -9,7 +9,9 @@ const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
 const EnemyWaveController := preload("res://scripts/ai/enemy_wave_controller.gd")
 
 ## 三关布局：实例 ID、营地 key、坐标、档位、类型（搭建逐个核对用）。教学关和规格 2.2 一字不差；
-## 标准关挪了 3 处、Boss 关挪了 5 处（2026-12-07 用户要求营地圈不重叠，见 PROGRESS 回执 27），
+## 标准关挪了 3 处、Boss 关挪了 5 处（2026-12-07 用户要求营地圈不重叠，见 PROGRESS 回执 27）；
+## boss_near 又挪了 1 处（V3-11：它原来压着敌军波次 mid_road 的行军路线，净距只剩 20；挪到
+## (1056, 1424) 后路线净距 79、和分矿的圈距 94），
 ## 档位、类型和实例 ID 没变
 const TUTORIAL_CAMPS := [
 	{"id": "tutorial_scouts", "key": "camp_normal_light", "pos": Vector2(816, 1552), "tier": "light", "type": "normal"},
@@ -27,7 +29,7 @@ const STANDARD_CAMPS := [
 	{"id": "std_mine", "key": "camp_mine_medium", "pos": Vector2(848, 1744), "tier": "medium", "type": "mine"},
 ]
 const BOSS_CAMPS := [
-	{"id": "boss_near", "key": "camp_normal_light", "pos": Vector2(976, 1360), "tier": "light", "type": "normal"},
+	{"id": "boss_near", "key": "camp_normal_light", "pos": Vector2(1056, 1424), "tier": "light", "type": "normal"},
 	{"id": "boss_west", "key": "camp_normal_medium", "pos": Vector2(544, 1024), "tier": "medium", "type": "normal"},
 	{"id": "boss_north", "key": "camp_normal_medium", "pos": Vector2(752, 248), "tier": "medium", "type": "normal"},
 	{"id": "boss_corner", "key": "camp_normal_heavy", "pos": Vector2(260, 230), "tier": "heavy", "type": "normal"},

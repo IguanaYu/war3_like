@@ -59,6 +59,7 @@
   "food_margin": 6,
   "army_cap_t1": 12,
   "army_cap_t2": 24,
+  "reserve_food": 0,
   "army": {
    "think_interval": 1.0,
    "attack_size": 6,

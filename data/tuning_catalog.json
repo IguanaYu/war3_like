@@ -58,6 +58,7 @@
    {"path": "food_margin", "name_cn": "剩余人口少于几就造房子", "int": true},
    {"path": "army_cap_t1", "name_cn": "一本时的兵力上限", "int": true, "min": 0},
    {"path": "army_cap_t2", "name_cn": "二本时的兵力上限", "int": true, "min": 0},
+   {"path": "reserve_food", "name_cn": "给敌军波次留多少人口", "int": true, "min": 0},
    {"path": "think_interval", "name_cn": "思考间隔", "unit": "秒", "min": 0.1}
   ],
   "army_params": [
@@ -502,7 +503,7 @@
      "name_cn": "每一关的驻军",
      "each": [
       {"path": "levels.levels"},
-      {"path": "enemy_layout.garrisons", "name_field": "structure_id", "names": {"orc_main": "主堡驻军", "mid_post": "前哨驻军"}}
+      {"path": "enemy_layout.garrisons", "name_field": "structure_id", "names": {"orc_main": "主堡驻军", "mid_post": "前哨驻军", "lumber_burrow": "伐木区地堡驻军"}}
      ],
      "effect": "restart",
      "items": [

@@ -9,7 +9,9 @@ extends Node
 ##   2. 队友科技的攒钱预约（V3-08）：队首那笔攒够就付钱并回调；队列非空时生产和研究暂停
 ##   3. 建造规则表：人口不够先造房子，然后兵营 -> 升二本 -> 铁匠铺 / 战争磨坊 -> 祭坛 -> 法师建筑 -> 塔
 ##      钱不够就"攒钱"（_saving_for），攒钱期间生产和研究暂停，房子照造
-##   4. 研究、生产
+var _funding: Array[Dictionary] = []   # 队友科技的攒钱预约（V3-08），按登记先后排队
+var _funding_next_id: int = 1          # 预约号，从 1 起递增
+var _keep_clear: Array = []            # [{pos, radius}]：这些点附近不给工地（V3-11 波次路线的入口和路点）
 
 const WorkerScript := preload("res://scripts/units/worker.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
@@ -59,9 +61,10 @@ var food_margin: int = 6               # 剩余人口少于这个数就造房子
 var army_cap: int = 12                 # 没有进攻任务时最多养这么多兵；PR4 的军队大脑会放开
 var army_cap_t1: int = 12              # 一本时的兵力上限（关卡配置可以覆盖）
 var army_cap_t2: int = 24              # 二本时的
+var reserve_food: int = 0              # 给波次导演留的人口（V3-11 混合敌军）；0 = 不留，行为和原来一样
 
 ## 关卡配置（data/levels.json 的 sides.X.ai）可以覆盖的参数，按类型分开，覆盖时好转换
-const INT_FIELDS := ["target_workers", "gold_workers", "food_margin", "army_cap_t1", "army_cap_t2"]
+const INT_FIELDS := ["target_workers", "gold_workers", "food_margin", "army_cap_t1", "army_cap_t2", "reserve_food"]
 const FLOAT_FIELDS := ["think_interval", "tier2_minute"]
 
 var _cfg: Dictionary = {}
@@ -71,6 +74,7 @@ var _saving_for: String = ""           # 正在攒钱要买的东西（建筑 ke
 var _forest_rects: Array[Rect2i] = []
 var _funding: Array[Dictionary] = []   # 队友科技的攒钱预约（V3-08），按登记先后排队
 var _funding_next_id: int = 1          # 预约号，从 1 起递增
+var _keep_clear: Array = []            # [{pos, radius}]：这些点附近不给工地（V3-11 波次路线的入口和路点）
 
 
 ## 加入场景树之前调用
@@ -99,6 +103,7 @@ func _load_defaults() -> void:
 	food_margin = int(c.get("food_margin", 6))
 	army_cap_t1 = int(c.get("army_cap_t1", 12))
 	army_cap_t2 = int(c.get("army_cap_t2", 24))
+	reserve_food = int(c.get("reserve_food", 0))
 	army_cap = army_cap_t1
 
 
@@ -297,6 +302,9 @@ func _tick_production() -> void:
 		if not b.is_constructed or b.stats.trains.is_empty() or b.stats.is_depot or b.queue.size() >= 2:
 			continue
 		var key := _pick_unit(b)
+		# 给波次导演留人口（V3-11）：空闲人口扣掉排队中的和这一个，不够留的数就不训了
+		if key != "" and player.food_cap - player.food_used - World.queued_food(player) - DataRegistry.get_unit(key).food < reserve_food:
+			return
 		if key != "" and b.queue_unit(key):
 			army += 1
 		if army >= army_cap:
@@ -313,9 +321,9 @@ func _build_rules() -> void:
 	_rules = [
 		# 人口快满了：最急，攒钱期间也照造。但同一时间只造一个，
 		# 否则上一个还没建完、人口还是不够，AI 会一单接一单地下单
-		{"key": house, "max": 99, "urgent": true,
-			"when": func() -> bool:
-				return player.food_cap - player.food_used < food_margin and not _has_one_under_construction(house)},
+			{"key": house, "max": 99, "urgent": true,
+				"when": func() -> bool:
+					return player.food_cap - player.food_used < food_margin + reserve_food and not _has_one_under_construction(house)},
 		{"key": barracks, "max": 1, "when": func() -> bool: return true},
 		{"key": "tier2", "max": 1,
 			"when": func() -> bool: return GameClock.now >= tier2_minute * 60.0 and World.has_building(player, barracks)},
@@ -355,10 +363,10 @@ func _workers() -> Array:
 
 func _army_count() -> int:
 	var n := 0
-	# 蓝图营房的狗头人援军不占常规养兵名额（V2-03）
+	# 蓝图营房的狗头人援军不占常规养兵名额（V2-03）；波次导演的驻军和波次的兵也不占（V3-11）
 	var kobold_key: String = String(DataRegistry.get_blueprint("kobold_barracks").get("effect", {}).get("unit_key", ""))
 	for u in World.alive_units_of(player):
-		if u.stats.kind == "unit" and u.stats.key != kobold_key:
+		if u.stats.kind == "unit" and u.stats.key != kobold_key and not u.scripted:
 			n += 1
 	return n
 
@@ -473,6 +481,10 @@ func _site_ok(site: Rect2i, from: Vector2) -> bool:
 	# 保护未清的据点：工地最近点离据点中心小于 arena_radius + 32 就拒绝（V2-05；
 	# V3-03 起每个营地都有档位，所有未清的据点周围都不许普通选址）
 	var site_rect: Rect2 = PathGrid.cells_to_rect(site)
+	# 波次路线的入口和路点附近不给工地，别把自己的出击路口盖住（V3-11）
+	for keep: Dictionary in _keep_clear:
+		if site_rect.grow(float(keep["radius"])).has_point(keep["pos"]):
+			return false
 	for camp in World.camps:
 		if not is_instance_valid(camp) or camp.is_captured:
 			continue
@@ -510,6 +522,11 @@ func _upgrade_name(key: String) -> String:
 ## 把蓝图建筑的全部预留地一次性设好（V2-03）。地面继续可走，只是普通选址避开
 func set_blueprint_reserved_sites(sites: Array) -> void:
 	_blueprint_reserved_sites = sites.duplicate()
+
+
+## 波次路线的入口和路点附近不给工地（V3-11，level_builder 摆完混合敌军后调用）
+func set_keep_clear(points: Array) -> void:
+	_keep_clear = points.duplicate()
 
 
 ## 特殊工地入口（V2-03）：在预留地放下蓝图建筑并派工人。返回工地节点，没放下返回 null。

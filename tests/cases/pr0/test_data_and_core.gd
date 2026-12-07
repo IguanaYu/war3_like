@@ -141,8 +141,9 @@ func test_main_scene_loads() -> void:
 	await frames(5)
 	ok(inst.get_node_or_null("HeroCommand") != null, "场景里有英雄指令节点")
 	ok(inst.get_node_or_null("Camera2D") != null, "场景里有镜头")
-	# PR2 起主场景用开发地图：两个势力各 5 个农民 + 1 个英雄；PR6 起还有 8 个营地的 30 个野怪守卫
-	eq(World.units.size(), 41, "主场景生成了 41 个单位（双方各 5 个农民 + 英雄 + 30 个野怪）")
+	# PR2 起主场景用开发地图：两个势力各 5 个农民 + 1 个英雄；PR6 起还有 8 个营地的 30 个野怪守卫；
+	# V3-11 起标准关敌方另有 9 名波次驻军
+	eq(World.units.size(), 50, "主场景生成了 50 个单位（双方各 5 个农民 + 英雄 + 30 个野怪 + 9 名敌方驻军）")
 	var hero = null
 	for u in World.units:
 		if u.stats.key == "hu_archmage":
