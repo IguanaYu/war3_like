@@ -8,29 +8,31 @@ const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
 const EnemyWaveController := preload("res://scripts/ai/enemy_wave_controller.gd")
 
-## 规格 2.2 的三关布局：实例 ID、营地 key、坐标、档位、类型（搭建逐个核对用）
+## 三关布局：实例 ID、营地 key、坐标、档位、类型（搭建逐个核对用）。教学关和规格 2.2 一字不差；
+## 标准关挪了 3 处、Boss 关挪了 5 处（2026-12-07 用户要求营地圈不重叠，见 PROGRESS 回执 27），
+## 档位、类型和实例 ID 没变
 const TUTORIAL_CAMPS := [
 	{"id": "tutorial_scouts", "key": "camp_normal_light", "pos": Vector2(816, 1552), "tier": "light", "type": "normal"},
 	{"id": "tutorial_shop", "key": "camp_shop_medium", "pos": Vector2(560, 1008), "tier": "medium", "type": "hero_shop"},
 	{"id": "tutorial_ogres", "key": "camp_normal_heavy", "pos": Vector2(400, 592), "tier": "heavy", "type": "normal"},
 ]
 const STANDARD_CAMPS := [
-	{"id": "std_near", "key": "camp_normal_light", "pos": Vector2(816, 1552), "tier": "light", "type": "normal"},
+	{"id": "std_near", "key": "camp_normal_light", "pos": Vector2(960, 1392), "tier": "light", "type": "normal"},
 	{"id": "std_west", "key": "camp_normal_light", "pos": Vector2(352, 1104), "tier": "light", "type": "normal"},
-	{"id": "std_north", "key": "camp_normal_medium", "pos": Vector2(640, 520), "tier": "medium", "type": "normal"},
+	{"id": "std_north", "key": "camp_normal_medium", "pos": Vector2(768, 312), "tier": "medium", "type": "normal"},
 	{"id": "std_corner", "key": "camp_normal_heavy", "pos": Vector2(260, 230), "tier": "heavy", "type": "normal"},
 	{"id": "std_shop", "key": "camp_shop_medium", "pos": Vector2(656, 736), "tier": "medium", "type": "hero_shop"},
-	{"id": "std_merc", "key": "camp_mercenary_medium", "pos": Vector2(200, 700), "tier": "medium", "type": "mercenary"},
+	{"id": "std_merc", "key": "camp_mercenary_medium", "pos": Vector2(200, 764), "tier": "medium", "type": "mercenary"},
 	{"id": "std_lab", "key": "camp_lab_heavy", "pos": Vector2(1280, 250), "tier": "heavy", "type": "lab"},
 	{"id": "std_mine", "key": "camp_mine_medium", "pos": Vector2(848, 1744), "tier": "medium", "type": "mine"},
 ]
 const BOSS_CAMPS := [
-	{"id": "boss_near", "key": "camp_normal_light", "pos": Vector2(816, 1552), "tier": "light", "type": "normal"},
-	{"id": "boss_west", "key": "camp_normal_medium", "pos": Vector2(320, 960), "tier": "medium", "type": "normal"},
-	{"id": "boss_north", "key": "camp_normal_medium", "pos": Vector2(880, 760), "tier": "medium", "type": "normal"},
+	{"id": "boss_near", "key": "camp_normal_light", "pos": Vector2(976, 1360), "tier": "light", "type": "normal"},
+	{"id": "boss_west", "key": "camp_normal_medium", "pos": Vector2(544, 1024), "tier": "medium", "type": "normal"},
+	{"id": "boss_north", "key": "camp_normal_medium", "pos": Vector2(752, 248), "tier": "medium", "type": "normal"},
 	{"id": "boss_corner", "key": "camp_normal_heavy", "pos": Vector2(260, 230), "tier": "heavy", "type": "normal"},
-	{"id": "boss_shop", "key": "camp_shop_heavy", "pos": Vector2(640, 520), "tier": "heavy", "type": "hero_shop"},
-	{"id": "boss_merc", "key": "camp_mercenary_medium", "pos": Vector2(200, 700), "tier": "medium", "type": "mercenary"},
+	{"id": "boss_shop", "key": "camp_shop_heavy", "pos": Vector2(928, 712), "tier": "heavy", "type": "hero_shop"},
+	{"id": "boss_merc", "key": "camp_mercenary_medium", "pos": Vector2(200, 764), "tier": "medium", "type": "mercenary"},
 	{"id": "boss_lab", "key": "camp_lab_heavy", "pos": Vector2(1280, 250), "tier": "heavy", "type": "lab"},
 	{"id": "boss_mine", "key": "camp_mine_medium", "pos": Vector2(848, 1744), "tier": "medium", "type": "mine"},
 ]
@@ -167,6 +169,50 @@ func test_build_three_levels() -> void:
 	result = LevelBuilder.build_level("standard", 777)
 	eq(int(result.get("round_seed", -1)), 777, "传进去的种子原样带回")
 	World.reset()
+
+
+# ---------------------------------------------------------------------------
+# 营地圈不重叠
+# ---------------------------------------------------------------------------
+
+## 2026-12-07 用户要求：基地旁的营地要离分矿营地远一点。现在的规矩：任何两个营地圈不重叠，
+## 教学关两处之间至少留 16 像素，标准和 Boss 关营地多、圈大，至少留 64 像素；
+## 基地旁那一处（*_near）离分矿营地的圈至少 80 像素；英雄出生点、友军集结点都在所有营地圈外面
+func test_camp_circles_do_not_overlap() -> void:
+	for level_key in ["tutorial", "standard", "boss"]:
+		var result: Dictionary = LevelBuilder.build_level(level_key)
+		var camps: Array = World.camps
+		ok(camps.size() >= 3, "%s 有营地" % level_key)
+		var min_gap := 16.0 if level_key == "tutorial" else 64.0
+		for i in camps.size():
+			for j in range(i + 1, camps.size()):
+				var pair_gap: float = camps[i].global_position.distance_to(camps[j].global_position) \
+					- camps[i].arena_radius - camps[j].arena_radius
+				ok(pair_gap >= min_gap, "%s：%s 和 %s 的圈之间留 %.0f 像素（至少 %.0f）" % [
+					level_key, camps[i].name_cn, camps[j].name_cn, pair_gap, min_gap])
+		var by_id := {}
+		for camp in camps:
+			by_id[String(camp.camp_instance_id)] = camp
+		if level_key != "tutorial":
+			var prefix := "std" if level_key == "standard" else "boss"
+			var near_camp = by_id[prefix + "_near"]
+			var mine_camp = by_id[prefix + "_mine"]
+			ok(near_camp != null and mine_camp != null, "%s 有基地旁的营地和分矿营地" % level_key)
+			if near_camp != null and mine_camp != null:
+				var mine_gap: float = near_camp.global_position.distance_to(mine_camp.global_position) \
+					- near_camp.arena_radius - mine_camp.arena_radius
+				ok(mine_gap >= 80.0, "%s：基地旁的营地离分矿营地的圈 %.0f 像素（至少 80）" % [level_key, mine_gap])
+		# 英雄出生点、友军集结点都在所有营地圈外面
+		var marks: Array = [[result["hero_spawn"], 96.0, "英雄出生点"]]
+		var army = (result["ally"] as Dictionary).get("army")
+		if army != null:
+			marks.append([army.rally_point, 64.0, "友军集结点"])
+		for mark in marks:
+			for camp in camps:
+				var clearance: float = (mark[0] as Vector2).distance_to(camp.global_position) - camp.arena_radius
+				ok(clearance >= float(mark[1]), "%s：%s 离 %s 的圈 %.0f 像素（至少 %.0f）" % [
+					level_key, mark[2], camp.name_cn, clearance, mark[1]])
+		World.reset()
 
 
 # ---------------------------------------------------------------------------

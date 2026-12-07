@@ -132,12 +132,12 @@
    "objective": "推掉右上角的兽族主基地，别让友军主基地（左下）被拆",
    "camp_layout": "explicit",
    "camps": [
-    {"id": "std_near", "key": "camp_normal_light", "pos": [816, 1552]},
+    {"id": "std_near", "key": "camp_normal_light", "pos": [960, 1392]},
     {"id": "std_west", "key": "camp_normal_light", "pos": [352, 1104]},
-    {"id": "std_north", "key": "camp_normal_medium", "pos": [640, 520]},
+    {"id": "std_north", "key": "camp_normal_medium", "pos": [768, 312]},
     {"id": "std_corner", "key": "camp_normal_heavy", "pos": [260, 230]},
     {"id": "std_shop", "key": "camp_shop_medium", "pos": [656, 736]},
-    {"id": "std_merc", "key": "camp_mercenary_medium", "pos": [200, 700]},
+    {"id": "std_merc", "key": "camp_mercenary_medium", "pos": [200, 764]},
     {"id": "std_lab", "key": "camp_lab_heavy", "pos": [1280, 250]},
     {"id": "std_mine", "key": "camp_mine_medium", "pos": [848, 1744]}
    ],
@@ -156,12 +156,12 @@
    "objective": "顶住兽族的攻势，推掉右上角的兽族主基地",
    "camp_layout": "explicit",
    "camps": [
-    {"id": "boss_near", "key": "camp_normal_light", "pos": [816, 1552]},
-    {"id": "boss_west", "key": "camp_normal_medium", "pos": [320, 960]},
-    {"id": "boss_north", "key": "camp_normal_medium", "pos": [880, 760]},
+    {"id": "boss_near", "key": "camp_normal_light", "pos": [976, 1360]},
+    {"id": "boss_west", "key": "camp_normal_medium", "pos": [544, 1024]},
+    {"id": "boss_north", "key": "camp_normal_medium", "pos": [752, 248]},
     {"id": "boss_corner", "key": "camp_normal_heavy", "pos": [260, 230]},
-    {"id": "boss_shop", "key": "camp_shop_heavy", "pos": [640, 520]},
-    {"id": "boss_merc", "key": "camp_mercenary_medium", "pos": [200, 700]},
+    {"id": "boss_shop", "key": "camp_shop_heavy", "pos": [928, 712]},
+    {"id": "boss_merc", "key": "camp_mercenary_medium", "pos": [200, 764]},
     {"id": "boss_lab", "key": "camp_lab_heavy", "pos": [1280, 250]},
     {"id": "boss_mine", "key": "camp_mine_medium", "pos": [848, 1744]}
    ],

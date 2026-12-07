@@ -63,17 +63,17 @@ func test_standard_level_layout() -> void:
 	var b: Rect2 = enemy_side["hall"].rect()
 	near(a.position.x + b.end.x, 2560.0, 0.001, "两座主基地绕地图中心对称（横）")
 	near(a.position.y + b.end.y, 1920.0, 0.001, "两座主基地绕地图中心对称（纵）")
-	# 八个据点：实例 ID、营地 key、位置和规格 2.2 一字不差
+	# 八个据点：实例 ID、营地 key、位置和 data/levels.json 一致（规格 2.2 的原始位置，2026-12-07 挪过三处）
 	var by_id := {}
 	for camp in World.camps:
 		by_id[String(camp.camp_instance_id)] = camp
 	var expected := [
-		["std_near", "camp_normal_light", Vector2(816, 1552)],
+		["std_near", "camp_normal_light", Vector2(960, 1392)],
 		["std_west", "camp_normal_light", Vector2(352, 1104)],
-		["std_north", "camp_normal_medium", Vector2(640, 520)],
+		["std_north", "camp_normal_medium", Vector2(768, 312)],
 		["std_corner", "camp_normal_heavy", Vector2(260, 230)],
 		["std_shop", "camp_shop_medium", Vector2(656, 736)],
-		["std_merc", "camp_mercenary_medium", Vector2(200, 700)],
+		["std_merc", "camp_mercenary_medium", Vector2(200, 764)],
 		["std_lab", "camp_lab_heavy", Vector2(1280, 250)],
 		["std_mine", "camp_mine_medium", Vector2(848, 1744)],
 	]
