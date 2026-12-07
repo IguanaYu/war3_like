@@ -557,8 +557,8 @@ func _note_camp_fight(unit, source) -> void:
 		guard_unit = unit
 	if guard_unit == null or not is_instance_valid(guard_unit):
 		return
-	var camp = guard_unit.get("camp_guard")
-	if camp == null or not is_instance_valid(camp):
+	var camp = _camp_of_guard(guard_unit)
+	if camp == null:
 		return
 	var i: int = _camp_nodes.find(camp)
 	if i < 0:
@@ -566,6 +566,18 @@ func _note_camp_fight(unit, source) -> void:
 	var entry: Dictionary = _camps[i]
 	if float(entry.get("first_fight_at", -1.0)) < 0.0:
 		entry["first_fight_at"] = GameClock.now
+
+
+## 出手的一方是哪个营地的守卫。托管守卫（新营地，比如教学关）身上有 camp_guard；老式营地
+## （标准和 Boss 关）的守卫不是托管的，身上没有，就去营地的守卫名单里找
+func _camp_of_guard(guard_unit):
+	var camp = guard_unit.get("camp_guard")
+	if camp != null and is_instance_valid(camp):
+		return camp
+	for node in _camp_nodes:
+		if is_instance_valid(node) and node.guards.has(guard_unit):
+			return node
+	return null
 
 
 ## 英雄自己，或者英雄的召唤物（友军这一边的 summon；和 _on_unit_damaged 里算英雄输出的是同一个判断）

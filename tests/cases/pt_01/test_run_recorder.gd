@@ -453,3 +453,47 @@ func test_first_fight_without_entering() -> void:
 		"英雄没进“到过”的圈，first_enter_at 还是 -1")
 	ok(float(by_id["tutorial_ogres"].get("first_fight_at", -1.0)) >= 0.0,
 		"召唤物打的：食人魔山谷记了交手")
+
+
+## 第一次交手在老式营地上也认得出守卫（01e）：标准和 Boss 关的守卫不是托管守卫，身上没有
+## camp_guard，记录器靠营地的守卫名单也能找到营地；同名的两个营地各记各的
+func test_first_fight_on_legacy_camps() -> void:
+	# 换成标准关（setup() 开的是教学关）
+	if game != null and is_instance_valid(game):
+		game.free()
+	game = null
+	World.reset()
+	GameClock.reset()
+	World.rng.seed = 20261128
+	game = MAIN.instantiate()
+	game.level_key = "standard"
+	game.hero_key = "hu_archmage"
+	game.blueprint_seed_override = 20261128
+	tree.root.add_child(game)
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	var ruin = null
+	for camp in World.camps:
+		if is_instance_valid(camp) and String(camp.camp_key) == "ruin" \
+				and camp.global_position.distance_to(Vector2(200.0, 700.0)) < 1.0:
+			ruin = camp
+			break
+	ok(ruin != null, "找到了近处的古老废墟（ruin@200,700）")
+	if ruin == null:
+		return
+	var guard = _first_guard(ruin)
+	ok(guard != null, "废墟里有活着的守卫")
+	if guard == null:
+		return
+	ok(guard.get("camp_guard") == null, "老式营地的守卫身上没有 camp_guard，不用挪英雄，打了就生效")
+	guard.take_damage(10.0, game.hero)
+	await frames(2)
+	var record: Dictionary = rec.finish("timeout")
+	var by_id: Dictionary = {}
+	for entry: Dictionary in record["camps"]:
+		by_id[String(entry["id"])] = entry
+	ok(float(by_id.get("ruin@200,700", {}).get("first_fight_at", -1.0)) >= 0.0,
+		"老式营地也记了交手：ruin@200,700 的 first_fight_at 不小于 0（实际 %s）"
+		% str(by_id.get("ruin@200,700", {}).get("first_fight_at", "没有这一项")))
+	eq(float(by_id.get("ruin@2360,1220", {}).get("first_fight_at", 0.0)), -1.0,
+		"同名的另一个没被带上：ruin@2360,1220 还是 -1")
