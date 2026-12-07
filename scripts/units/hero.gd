@@ -37,6 +37,7 @@ var respawn_bonus_seconds: float = 0.0   # 局外天赋对复活时间的修正�
 
 var _respawn_left: float = -1.0
 var _channel: Dictionary = {}       # 正在引导的技能（暴风雪的几波）
+var _delegated: Dictionary = {}     # 水元素代放中的暴风雪（金卡）：英雄不用站着，波照常落
 var _summon_timer: float = 0.0
 var _spawn_pos := Vector2.ZERO
 # 三围里有多少是升级长出来的（_growth）、多少是额外加的（_bonus：天赋、装备、营地奖励）。
@@ -103,6 +104,7 @@ func _tick_common(delta: float) -> void:
 	for s in skills:
 		s.tick(delta)
 	_tick_channel()
+	_tick_delegated()
 	_tick_aura(delta)
 	_tick_summons(delta)
 
@@ -435,7 +437,17 @@ func _target_reason(data: SkillData, target_pos: Vector2, target) -> String:
 			return "目标无效"
 	if not target_pos.is_finite():
 		return "目标无效"
-	return "距离不够" if data.range_px > 0.0 and global_position.distance_to(target_pos) > data.range_px else ""
+	# 水元素代放（金卡）：落点改看活着的水元素，不再看英雄自己的施法距离
+	if skill_flags(data.key).has("delegate_cast"):
+		var summon = _nearest_living_summon(target_pos)
+		if summon == null:
+			return "没有水元素，放不出来"
+		var delegate_radius = skill_value(data.key, "delegate_radius")
+		var limit: float = float(delegate_radius) if delegate_radius != null else 0.0
+		return "落点要在水元素附近" if target_pos.distance_to(summon.global_position) > limit else ""
+	# 施法距离吃"远掷"这类倍率
+	return "距离不够" if data.range_px > 0.0 \
+		and global_position.distance_to(target_pos) > data.range_px * skill_mod(data.key, "range_mult") else ""
 
 
 func can_cast(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -> bool:
@@ -459,6 +471,9 @@ func cannot_cast_reason(index: int, target_pos: Variant = null, target = null) -
 		return "法力不够"
 	if s.data.target == "passive":
 		return "被动技能"
+	# 水元素代放（金卡）：没有活着的水元素就放不出来（落点限制在 _target_reason 里）
+	if skill_flags(s.data.key).has("delegate_cast") and _nearest_living_summon(global_position) == null:
+		return "没有水元素，放不出来"
 	if target_pos == null and target == null:
 		return ""
 	return _target_reason(s.data, target_pos if target_pos is Vector2 else Vector2.INF, target)
@@ -511,8 +526,67 @@ func _tick_channel() -> void:
 	if int(_channel["left"]) <= 0:
 		_channel.clear()
 	else:
-		var p := data.params(skill_level)
-		_channel["next"] = now + float(p.get("wave_interval", 0.25))
+		# 下一波按"上一波原定的时刻 + 间隔"排，节拍不会一帧一帧往后漂；
+		# 卡了一下已经过了点，就从现在起算（不连着补波）
+		_channel["next"] = maxf(float(_channel["next"]) + _wave_interval(data, skill_level), now)
+	SkillEffectsScript.blizzard_wave(self, data, skill_level, center)
+
+
+## 还活着的水元素里离 pos 最近的那个；一个都没有返回 null
+func _nearest_living_summon(pos: Vector2):
+	var nearest = null
+	var best := INF
+	for s in summons:
+		if not is_instance_valid(s) or s.dead:
+			continue
+		var d: float = s.global_position.distance_to(pos)
+		if d < best:
+			best = d
+			nearest = s
+	return nearest
+
+
+## 暴风雪波与波的间隔：拿了"快速引导"卡（channel_seconds 取值）就按它除以（波数 − 1），
+## 没有用数据里的 wave_interval
+func _wave_interval(data: SkillData, skill_level_value: int) -> float:
+	var p := data.params(skill_level_value)
+	var channel_seconds = skill_value(data.key, "channel_seconds")
+	if channel_seconds != null:
+		var waves := maxi(1, int(p.get("waves", 1)))
+		if waves > 1:
+			return float(channel_seconds) / float(waves - 1)
+	return float(p.get("wave_interval", 0.25))
+
+
+## 水元素代放（金卡"水元素代放"）：英雄不站着引导，四波冰雨按同样的节奏落在目标点，
+## 伤害来源仍是英雄。不被移动、攻击、眩晕清掉（那些清的是 _channel）
+func start_delegated_blizzard(data: SkillData, skill_level_value: int, center: Vector2) -> void:
+	_delegated = {
+		"data": data,
+		"level": skill_level_value,
+		"center": center,
+		"left": int(data.params(skill_level_value).get("waves", 1)),
+		"next": GameClock.now,
+	}
+
+
+func delegated_count() -> int:
+	return 0 if _delegated.is_empty() else 1
+
+
+func _tick_delegated() -> void:
+	var now := GameClock.now
+	if _delegated.is_empty() or now < float(_delegated["next"]):
+		return
+	var data: SkillData = _delegated["data"]
+	var skill_level: int = _delegated["level"]
+	var center: Vector2 = _delegated["center"]
+	_delegated["left"] = int(_delegated["left"]) - 1
+	if int(_delegated["left"]) <= 0:
+		_delegated.clear()
+	else:
+		_delegated["next"] = maxf(float(_delegated["next"]) + _wave_interval(data, skill_level), now)
+	# 水元素中途死了，剩下的波照样落
 	SkillEffectsScript.blizzard_wave(self, data, skill_level, center)
 
 
@@ -568,6 +642,24 @@ func _tick_summons(delta: float) -> void:
 			continue
 		if s.global_position.distance_to(global_position) > FOLLOW_DISTANCE:
 			s.issue_move(global_position + Vector2.from_angle(TAU * float(i % 3) / 3.0) * 60.0)
+	# 授能光环（金卡"授能"）：活着的水元素给身边的同阵营普通单位和工人加移速（不含英雄自己），
+	# 每 0.5 秒续一次，走出范围 0.8 秒后自动失效
+	if not skill_flags("water_elemental").has("summon_haste_aura"):
+		return
+	var aura = skill_value("water_elemental", "haste_aura")
+	if not (aura is Dictionary):
+		return
+	var radius := float(aura.get("radius", 250.0))
+	var mult := float(aura.get("move_speed_mult", 1.0))
+	for s in summons:
+		if not is_instance_valid(s) or s.dead:
+			continue
+		for u in UnitGrid.query(s.global_position, radius):
+			if u == self or u.dead or u.player == null or u.player.team != player.team:
+				continue
+			if u.global_position.distance_to(s.global_position) > radius:
+				continue
+			u.add_timed_modifier("haste:%d" % s.get_instance_id(), "move_speed", 0.0, mult, 0.8)
 
 
 # ---------------------------------------------------------------------------
@@ -579,6 +671,7 @@ func die(killer) -> void:
 	if dead:
 		return
 	_channel.clear()
+	_delegated.clear()
 	_mark_dead(killer)
 	visible = false
 	Fx.burst(global_position, Fx.BLOOD, 12, 0.6, 70.0)

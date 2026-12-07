@@ -455,7 +455,7 @@ func targeting_snapshot() -> Dictionary:
 			target = World.pick_ally_at(cursor, 20.0, hero.player)
 		var valid: bool = PathGrid.rect.has_point(cursor) and hero.can_cast(_aiming, cursor, target)
 		return {"mode": "skill", "index": _aiming, "message": aiming_text(),
-			"range": data.range_px, "radius": hero.skill_radius(data), "target_kind": data.target,
+			"range": data.range_px * hero.skill_mod(data.key, "range_mult"), "radius": hero.skill_radius(data), "target_kind": data.target,
 			"origin": hero.global_position, "cursor": cursor, "target": target, "valid": valid}
 	if _pending_attack_move:
 		return {"mode": "attack_move", "index": -1, "message": "攻击移动 · 左键确认，右键或 Esc 取消"}
