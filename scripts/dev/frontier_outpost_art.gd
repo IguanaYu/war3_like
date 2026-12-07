@@ -128,7 +128,10 @@ func _place_units() -> void:
 	sentry.scale.x *= -1.0
 	_place_unit("peasant", feet, Vector2(1149, 836), 35.0, Vector2(27, 12))
 	_place_unit("mountain_king", feet, Vector2(1250, 810), 50.0, Vector2(44, 19))
+	_place_unit("rifleman", feet, Vector2(1355, 784), 42.0, Vector2(33, 15))
 
+	var axe_guard := _place_unit("grunt", feet, Vector2(1467, 530), 48.0, Vector2(43, 19))
+	axe_guard.scale.x *= -1.0
 	var front_scout := _place_unit("headhunter", feet, Vector2(1542, 520), 40.0, Vector2(33, 14))
 	front_scout.scale.x *= -1.0
 	var rear_scout := _place_unit("headhunter", feet, Vector2(1575, 490), 38.0, Vector2(31, 14))

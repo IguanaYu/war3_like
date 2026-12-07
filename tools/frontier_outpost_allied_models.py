@@ -100,3 +100,42 @@ def peasant(art):
             (0.98, 1.64), (0.75, 1.74), (0.55, 1.68), (0.45, 1.55)]
     art.solid("Heavy curved steel pick head", pick, 0.608, 0.39, "unit steel light", 0.026)
     art.box("Dark pick socket", (0.754, 1.78, 0.49), (0.21, 0.24, 0.26), "unit steel dark", 0.032)
+
+
+def rifleman(art):
+    """A steady ranged unit with a wood-stocked frontier long gun."""
+    for x, depth in ((-0.23, -0.11), (0.28, 0.12)):
+        art.box("Rifleman boot", (x, 0.10, depth + 0.09), (0.32, 0.20, 0.47), "unit leather", 0.044)
+        art.beam("Rifleman lower leg", (x, 0.16, depth), (x * 0.83, 0.61, depth * 0.55),
+                 0.25, 0.27, "unit cloth dark")
+        art.beam("Rifleman thigh", (x * 0.83, 0.60, depth * 0.55), (x * 0.66, 0.97, 0.01),
+                 0.27, 0.28, "unit cloth dark")
+
+    art.box("Teal rifleman coat", (0.01, 1.22, 0.02), (0.64, 0.76, 0.44), "cloth", 0.086)
+    art.solid("Front coat tails", [(-0.28, 1.02), (0.27, 1.02), (0.34, 0.72),
+                                 (0.07, 0.72), (0.00, 0.83), (-0.09, 0.72), (-0.34, 0.73)],
+              0.23, -0.18, "roof", 0.025)
+    art.box("Rifleman leather belt", (0, 1.00, 0.015), (0.62, 0.11, 0.46), "unit leather", 0.023)
+    art.box("Wood-framed leather satchel", (-0.34, 1.03, -0.08), (0.25, 0.28, 0.30),
+            "unit leather", 0.045)
+    art.box("Warm collar", (0.035, 1.58, 0.13), (0.39, 0.12, 0.31), "linen", 0.028)
+    art.box("Rifleman face", (0.08, 1.77, 0.15), (0.35, 0.33, 0.36), "unit skin", 0.062)
+    art.box("Rifleman hair", (0.07, 1.77, -0.004), (0.36, 0.30, 0.17), "unit hair", 0.049)
+    art.cylinder("Low cap brim", (0.06, 1.90, 0.13), 0.272, 0.084, "unit steel dark", 8)
+    art.cylinder("Pale steel cap", (0.065, 1.98, 0.12), 0.222, 0.122, "unit steel", 8, radius_top=0.127)
+
+    # The arms cradle the stock across the coat, leaving its long profile clear.
+    art.beam("Back arm sleeve", (-0.27, 1.50, 0.02), (-0.39, 1.22, 0.29), 0.235, 0.235, "roof")
+    art.beam("Back arm cuff", (-0.39, 1.22, 0.29), (-0.25, 1.34, 0.52), 0.175, 0.17, "linen")
+    art.beam("Support arm sleeve", (0.28, 1.48, 0.015), (0.33, 1.22, 0.31), 0.23, 0.23, "roof")
+    art.beam("Support arm cuff", (0.33, 1.22, 0.31), (0.57, 1.39, 0.51), 0.175, 0.17, "linen")
+    stock = [(-0.55, 1.48), (-0.48, 1.26), (-0.19, 1.33), (0.13, 1.39),
+             (0.76, 1.43), (0.75, 1.58), (0.07, 1.52), (-0.31, 1.50)]
+    art.solid("Carved teak gun stock", stock, 0.629, 0.444, "oak light", 0.033)
+    art.beam("Pale steel barrel", (-0.25, 1.53, 0.537), (1.28, 1.655, 0.537),
+             0.12, 0.14, "unit steel light")
+    art.beam("Dark barrel underside", (0.68, 1.52, 0.536), (1.28, 1.585, 0.536),
+             0.074, 0.13, "unit steel")
+    art.box("Warm stock band", (0.72, 1.543, 0.54), (0.118, 0.221, 0.211), "brass", 0.021)
+    art.box("Rear hand on stock", (-0.24, 1.39, 0.598), (0.19, 0.18, 0.18), "unit skin", 0.044)
+    art.box("Support hand under fore-end", (0.57, 1.425, 0.593), (0.21, 0.18, 0.18), "unit skin", 0.045)

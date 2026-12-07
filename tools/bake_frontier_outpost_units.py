@@ -1,4 +1,4 @@
-"""Bake the four unit prototypes with the frontier buildings' render stage.
+"""Bake unit prototypes with the frontier buildings' render stage.
 
 Run in the project root with Blender:
     blender -b -t 8 --python-exit-code 1 -P tools/bake_frontier_outpost_units.py
@@ -15,8 +15,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bake_frontier_outpost as art
-from frontier_outpost_allied_models import footman, peasant
-from frontier_outpost_special_models import headhunter, mountain_king
+from frontier_outpost_allied_models import footman, peasant, rifleman
+from frontier_outpost_special_models import grunt, headhunter, mountain_king
 
 
 UNIT_MATERIALS = {
@@ -44,6 +44,8 @@ def main():
         ("peasant", peasant, 1.08),
         ("mountain_king", mountain_king, 1.14),
         ("headhunter", headhunter, 1.22),
+        ("rifleman", rifleman, 1.06),
+        ("grunt", grunt, 1.10),
     ]
     collections = []
     feet = {}
@@ -63,9 +65,10 @@ def main():
         for obj in collection.objects:
             obj.location.x += index * 3.0
 
-    camera.location = art.point(9.5, 10, 15)
-    camera.rotation_euler = (art.point(4.5, 1.1, 0) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.ortho_scale = 12.0
+    sheet_center = (len(collections) - 1) * 1.5
+    camera.location = art.point(sheet_center + 5.0, 10, 15)
+    camera.rotation_euler = (art.point(sheet_center, 1.1, 0) - camera.location).to_track_quat("-Z", "Y").to_euler()
+    camera.data.ortho_scale = len(collections) * 3.0
     scene.render.filepath = "//units_sheet.png"
     bpy.context.preferences.filepaths.save_version = 0
     for screen in bpy.data.screens:

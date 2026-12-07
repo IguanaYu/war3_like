@@ -164,3 +164,79 @@ def headhunter(art):
          0.082, 0.092, "oak")
     beam("Spare shaft bone head", (-0.71, 1.46, -0.24), (-0.80, 1.70, -0.24),
          0.128, 0.082, "unit bone")
+
+
+def grunt(art):
+    """A braced axe infantryman with a broad chest and bare forearms."""
+    box = art.box
+    beam = art.beam
+
+    for side, depth in ((-1, -0.12), (1, 0.12)):
+        x = side * 0.48
+        box("Wide leather boot", (x, 0.125, depth + 0.13),
+            (0.39, 0.25, 0.61), "unit leather", 0.063)
+        beam("Bent braced shin", (x, 0.22, depth), (x * 0.96, 0.57, depth + 0.15),
+             0.27, 0.31, "unit cloth dark")
+        beam("Bent braced thigh", (x * 0.96, 0.57, depth + 0.15), (x * 0.57, 0.94, 0),
+             0.38, 0.41, "unit leather")
+        box("Rough bound knee", (x * 0.96, 0.56, depth + 0.24),
+            (0.30, 0.26, 0.18), "unit steel dark", 0.053)
+
+    _volume(art, "Muscular bare torso", [
+        (0.84, 0, 0, 0.69, 0.45),
+        (1.10, 0, 0.05, 0.87, 0.56),
+        (1.47, 0.01, 0.02, 1.21, 0.65),
+        (1.71, 0.02, -0.04, 1.15, 0.55),
+        (1.85, 0.01, -0.04, 0.60, 0.43),
+    ], "unit olive")
+    box("Wide leather waist wrap", (0, 0.93, 0.08), (0.76, 0.17, 0.57), "unit leather", 0.043)
+    art.solid("Rust hide apron", [(-0.30, 0.91), (0.27, 0.91), (0.22, 0.61),
+              (0.03, 0.47), (-0.22, 0.57)], 0.36, 0.21, "unit rust", 0.027)
+    beam("Rough diagonal harness", (-0.38, 1.72, 0.30), (0.30, 0.96, 0.35),
+         0.21, 0.096, "unit leather")
+    box("Bone harness toggle", (-0.17, 1.49, 0.375), (0.19, 0.12, 0.094), "unit bone", 0.035)
+    box("Dark left shoulder plate", (-0.58, 1.72, -0.03),
+        (0.57, 0.32, 0.60), "unit steel dark", 0.094)
+    box("Worn iron plate rim", (-0.59, 1.69, 0.255),
+        (0.41, 0.19, 0.089), "unit steel", 0.038)
+    box("Light rawhide shoulder stop", (0.58, 1.70, -0.025),
+        (0.42, 0.25, 0.56), "unit leather", 0.086)
+    art.solid("Bone shoulder tab", [(-0.78, 1.75), (-0.70, 1.89), (-0.60, 1.93),
+              (-0.57, 1.73)], 0.16, -0.05, "unit bone", 0.022)
+
+    beam("Left upper arm", (-0.64, 1.61, -0.01), (-0.88, 1.16, 0.20),
+         0.40, 0.43, "unit olive")
+    beam("Brawny left forearm", (-0.88, 1.16, 0.20), (-0.50, 0.83, 0.53),
+         0.33, 0.36, "unit olive")
+    beam("Right upper arm", (0.59, 1.62, -0.01), (0.89, 1.19, 0.16),
+         0.40, 0.43, "unit olive")
+    beam("Brawny right forearm", (0.89, 1.19, 0.16), (0.44, 1.29, 0.57),
+         0.33, 0.37, "unit olive")
+    box("Low wrapped axe grip", (-0.50, 0.83, 0.55),
+        (0.25, 0.22, 0.28), "unit leather", 0.048)
+    box("High bare axe grip", (0.44, 1.29, 0.56),
+        (0.26, 0.23, 0.28), "unit olive", 0.055)
+
+    _volume(art, "Heavy jaw and head", [
+        (1.71, 0.01, 0.04, 0.44, 0.36),
+        (1.85, 0.03, 0.09, 0.59, 0.51),
+        (2.06, 0.05, 0.04, 0.53, 0.46),
+        (2.20, 0.03, 0, 0.32, 0.33),
+    ], "unit olive")
+    art.solid("Cropped coarse hair", [(-0.21, 2.03), (-0.10, 2.24), (0.07, 2.26),
+              (0.22, 2.15), (0.24, 2.00)], 0.08, -0.25, "unit hair", 0.026)
+    box("Muzzle", (0.06, 1.87, 0.33), (0.40, 0.19, 0.17), "unit olive", 0.054)
+    art.solid("Left tusk", [(-0.12, 1.83), (-0.16, 2.01), (-0.035, 1.89)],
+              0.44, 0.34, "unit bone", 0.014)
+    art.solid("Right tusk", [(0.20, 1.83), (0.26, 2.01), (0.30, 1.88)],
+              0.44, 0.34, "unit bone", 0.014)
+
+    beam("Cross-body axe haft", (-0.97, 0.62, 0.57), (1.08, 1.60, 0.56),
+         0.125, 0.14, "oak")
+    box("Dark axe socket", (1.03, 1.58, 0.56), (0.22, 0.25, 0.26), "unit steel dark", 0.039)
+    art.solid("Broad chipped axe blade", [(0.97, 1.66), (1.30, 1.79), (1.56, 2.02),
+              (1.70, 1.77), (1.63, 1.68), (1.73, 1.59), (1.65, 1.35),
+              (1.44, 1.21), (1.15, 1.42), (0.97, 1.48)], 0.66, 0.46, "unit steel dark", 0.035)
+    art.solid("Bright worn axe edge", [(1.56, 1.98), (1.68, 1.77), (1.61, 1.68),
+              (1.71, 1.59), (1.63, 1.36), (1.44, 1.24), (1.40, 1.39),
+              (1.55, 1.54), (1.49, 1.68)], 0.681, 0.649, "unit steel light", 0.013)
