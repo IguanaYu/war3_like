@@ -20,10 +20,18 @@ var _foot_shadow: GradientTexture2D
 var _patrol: Node2D
 var _patrol_sprite: Sprite2D
 var _bounds := {}
+var _model_feet: Dictionary
+var _wall_step: Vector2
+var _road_dx_per_dy: float
 
 
 func _ready() -> void:
 	World.map_rect = Rect2(Vector2.ZERO, MAP_SIZE)
+	var projection: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ModelRoot + "layout.json"))
+	_model_feet = projection["foot"]
+	var step_pixels: Array = projection["wall_step"]
+	_wall_step = Vector2(step_pixels[0], step_pixels[1]) * MODEL_SCALE
+	_road_dx_per_dy = projection["road_dx_per_dy"]
 	_build_ground()
 	_foot_shadow = _make_shadow()
 	_place_landscape()
@@ -36,6 +44,9 @@ func _build_ground() -> void:
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = TerrainShader
 	ground_material.set_shader_parameter("map_size", MAP_SIZE)
+	ground_material.set_shader_parameter("gate", GATE)
+	ground_material.set_shader_parameter("wall_slope", _wall_step.y / _wall_step.x)
+	ground_material.set_shader_parameter("road_dx_per_dy", _road_dx_per_dy)
 	for parameter in GROUND_TEXTURES:
 		var tex: Texture2D = load("res://assets/frontier_terrain/textures/%s.png" % GROUND_TEXTURES[parameter])
 		ground_material.set_shader_parameter(parameter, tex)
@@ -78,7 +89,8 @@ func _place_landscape() -> void:
 		for i in range(19):
 			var pos := grove.position + grove.size * Vector2(rng.randf(), rng.randf())
 			var bend := pos.y - GATE.y
-			var road := GATE.x - 0.69 * bend + 28.0 * sin(bend / 100.0)
+			var road := GATE.x + _road_dx_per_dy * bend
+			road += 28.0 * sin(bend / 125.0) * smoothstep(45.0, 180.0, absf(bend))
 			if absf(pos.x - road) < 112.0:
 				continue
 			var height := rng.randf_range(68, 137)
@@ -88,7 +100,8 @@ func _place_landscape() -> void:
 	for point: Vector2 in [
 		Vector2(906, 462), Vector2(1070, 556), Vector2(1168, 508), Vector2(1378, 489),
 		Vector2(1605, 461), Vector2(1712, 584), Vector2(1767, 714), Vector2(1639, 979),
-		Vector2(908, 543), Vector2(930, 570), Vector2(1650, 789), Vector2(1674, 804),
+		GATE - _wall_step * 4.62, GATE - _wall_step * 4.40 + Vector2(0, 17),
+		GATE + _wall_step * 4.62, GATE + _wall_step * 4.87 + Vector2(0, 15),
 		Vector2(941, 927), Vector2(1007, 1075), Vector2(1154, 1030), Vector2(781, 772),
 	]:
 		var height := rng.randf_range(23, 49)
@@ -96,22 +109,15 @@ func _place_landscape() -> void:
 
 
 func _place_outpost() -> void:
-	var gatehouse: Texture2D = load(ModelRoot + "gatehouse.png")
-	var watchtower: Texture2D = load(ModelRoot + "watchtower.png")
-	var supplies: Texture2D = load(ModelRoot + "supplies.png")
-	var palisade: Texture2D = load(ModelRoot + "palisade.png")
-	_place_model(gatehouse, GATE, Vector2(223, 356), Vector2(150, 68))
-	_place_model(watchtower, Vector2(1509, 788), Vector2(133, 350), Vector2(82, 53))
-	_place_model(supplies, Vector2(1095, 800), Vector2(90, 114), Vector2(72, 39))
-	_place_model(supplies, Vector2(1549, 850), Vector2(90, 114), Vector2(72, 39))
+	_place_model("gatehouse", GATE, Vector2(150, 68))
+	_place_model("watchtower", Vector2(1509, 776), Vector2(82, 53))
+	_place_model("barracks", Vector2(1020, 756), Vector2(169, 70))
+	_place_model("supplies", Vector2(1095, 819), Vector2(72, 39))
+	_place_model("supplies", Vector2(1549, 850), Vector2(72, 39))
 	for direction: float in [-1.0, 1.0]:
 		for i in range(4):
-			var step := direction * (99.0 + 83.0 * i)
-			_place_model(palisade, GATE + Vector2(step, step * 0.34),
-					Vector2(118, 122), Vector2(83, 35))
-
-	var barracks: Texture2D = load(SpriteRoot + "buildings/hu_barracks.png")
-	_place_sprite(barracks, Vector2(1020, 756), 126.0, Vector2(169, 70), Color("e4d9bc"))
+			var step := direction * (1.17 + float(i) * 0.985)
+			_place_model("palisade", GATE + _wall_step * step, Vector2(83, 35))
 
 
 func _place_units() -> void:
@@ -121,7 +127,7 @@ func _place_units() -> void:
 	var enemy: Texture2D = load(SpriteRoot + "units/or_headhunter.png")
 	_place_sprite(guard, Vector2(1209, 745), 42.0, Vector2(35, 16))
 	_place_sprite(guard, Vector2(1335, 704), 42.0, Vector2(35, 16)).flip_h = true
-	_place_sprite(engineer, Vector2(1117, 818), 35.0, Vector2(27, 12))
+	_place_sprite(engineer, Vector2(1149, 836), 35.0, Vector2(27, 12))
 	_place_sprite(hero, Vector2(1250, 810), 50.0, Vector2(44, 19))
 
 	_place_sprite(enemy, Vector2(1542, 520), 38.0, Vector2(33, 14), Color("c6bca5")).flip_h = true
@@ -139,13 +145,14 @@ func _process(_delta: float) -> void:
 	_patrol_sprite.flip_h = cos(phase) < 0.0
 
 
-func _place_model(tex: Texture2D, pos: Vector2, foot: Vector2, shadow_size: Vector2) -> void:
+func _place_model(key: String, pos: Vector2, shadow_size: Vector2) -> void:
 	var holder := _make_holder(pos, shadow_size)
 	var sprite := Sprite2D.new()
+	var foot: Array = _model_feet[key]
 	sprite.centered = false
-	sprite.texture = tex
+	sprite.texture = load(ModelRoot + key + ".png")
 	sprite.scale = Vector2.ONE * MODEL_SCALE
-	sprite.offset = -foot
+	sprite.offset = -Vector2(foot[0], foot[1])
 	holder.add_child(sprite)
 
 

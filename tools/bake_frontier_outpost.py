@@ -5,6 +5,7 @@ Run from the project root:
 """
 
 from pathlib import Path
+import json
 import math
 import random
 import struct
@@ -21,27 +22,28 @@ from mathutils import Vector
 OUTPUT = Path(__file__).resolve().parents[1] / "assets" / "frontier_outpost"
 RENDER_SIZE = 768
 ORTHO_SPAN = 12.0
-ELEVATION = math.radians(50)
-YAW = math.atan(0.44)
+ELEVATION = math.radians(35)
+YAW = math.atan(0.30)
+PALISADE_SPAN = 3.6
 MATERIALS = {
-    "sandstone": "#b6af98",
-    "light stone": "#d7c8a6",
-    "mortar": "#827d6d",
-    "stone gray": "#a8a28c",
-    "deep stone": "#918b7c",
-    "plaster": "#c7c5a6",
-    "pitch": "#433629",
-    "beam": "#654d37",
-    "oak": "#8e6847",
-    "oak light": "#ad855a",
-    "pale oak": "#bf9a67",
+    "sandstone": "#c7b396",
+    "light stone": "#decaab",
+    "mortar": "#77634f",
+    "stone gray": "#ad977a",
+    "deep stone": "#917d62",
+    "plaster": "#c6b59a",
+    "pitch": "#3c2e23",
+    "beam": "#64422b",
+    "oak": "#916238",
+    "oak light": "#ac7a46",
+    "pale oak": "#bd8f5a",
     "iron": "#516064",
     "brass": "#b98d50",
-    "roof": "#426d73",
-    "roof dark": "#31555e",
-    "roof middle": "#517c80",
-    "roof light": "#6a9290",
-    "cloth": "#287881",
+    "roof": "#285f54",
+    "roof dark": "#1b453f",
+    "roof middle": "#367567",
+    "roof light": "#5a9282",
+    "cloth": "#2c7365",
     "gold stitching": "#d1a961",
     "window dark": "#3a3830",
     "lantern": "#e7a35b",
@@ -68,7 +70,23 @@ def materials():
         mat.diffuse_color = base
         mat.use_nodes = True
         bsdf = mat.node_tree.nodes.get("Principled BSDF")
-        bsdf.inputs["Base Color"].default_value = base
+        if name == "lantern":
+            bsdf.inputs["Base Color"].default_value = base
+        else:
+            nodes = mat.node_tree.nodes
+            links = mat.node_tree.links
+            tex_coords = nodes.new("ShaderNodeTexCoord")
+            noise = nodes.new("ShaderNodeTexNoise")
+            noise.inputs["Scale"].default_value = 4.7
+            noise.inputs["Detail"].default_value = 2.0
+            ramp = nodes.new("ShaderNodeValToRGB")
+            ramp.color_ramp.elements[0].position = 0.12
+            ramp.color_ramp.elements[0].color = (*(value * 0.64 for value in base[:3]), 1)
+            ramp.color_ramp.elements[1].position = 0.89
+            ramp.color_ramp.elements[1].color = (*(value * 1.22 for value in base[:3]), 1)
+            links.new(tex_coords.outputs["Object"], noise.inputs["Vector"])
+            links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+            links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.78
         if name == "lantern":
             bsdf.inputs["Emission Color"].default_value = base
@@ -158,7 +176,9 @@ def roof_panel(name, points, material, thickness):
     if normal.z < 0:
         vertices.reverse()
     panel = make_mesh(name, vertices, [tuple(range(len(vertices)))], material)
-    panel.modifiers.new("Slate thickness", "SOLIDIFY").thickness = thickness
+    shell = panel.modifiers.new("Slate thickness", "SOLIDIFY")
+    shell.thickness = thickness
+    shell.offset = 0
 
 
 def roof(x, top_of_wall, z, width, depth, rise, ridge_length):
@@ -181,7 +201,7 @@ def roof(x, top_of_wall, z, width, depth, rise, ridge_length):
 
         corners = ((0, 0), (1, 0), (1, 1), (0, 1))
         face_edges = list(dict.fromkeys(tuple(roof_point(a, t)) for a, t in corners))
-        roof_panel("Roof underlay", face_edges, "roof dark", 0.09)
+        roof_panel("Roof underlay", face_edges, "roof dark", 0.038)
 
         tile_count = math.ceil((Vector(right) - Vector(left)).length / 0.68)
         for row in range(5):
@@ -193,13 +213,13 @@ def roof(x, top_of_wall, z, width, depth, rise, ridge_length):
                 b = min(1, (column + stagger + 0.97) / tile_count)
                 if b - a < 0.015:
                     continue
-                gap = 0.057 - row * 0.007
+                gap = 0.107 - row * 0.014
                 face = [roof_point(a, start, gap), roof_point(b, start, gap),
                         roof_point(b, end, gap), roof_point(a, end, gap)]
                 if (face[-1] - face[-2]).length_squared < 1e-7:
                     face.pop()
                 tone = RNG.choices(["roof", "roof middle", "roof dark", "roof light"], [51, 26, 17, 6])[0]
-                roof_panel("Slate course", face, tone, 0.048)
+                roof_panel("Slate course", face, tone, 0.069)
 
         beam(
             "Eave",
@@ -207,7 +227,7 @@ def roof(x, top_of_wall, z, width, depth, rise, ridge_length):
             (x + right[0], top_of_wall - 0.055, z + right[1]),
             0.14,
             0.16,
-            "light stone",
+            "beam",
         )
         beam(
             "Hip cap",
@@ -251,15 +271,15 @@ def gatehouse():
     outer = 1.88
     for direction in (-1, 1):
         x = direction * (inner + 0.49)
-        box("Pier", (x, 1.24, 0), (0.98, 2.48, 2.64), "mortar", 0.045)
+        box("Continuous gate pier", (x, 2.06, 0), (0.98, 4.12, 2.67), "mortar", 0.036)
         box("Pier foundation", (x, 0.15, 0), (1.08, 0.30, 2.8), "deep stone", 0.045)
-        for row in range(5):
-            y = 0.36 + row * 0.42
+        for row in range(9):
+            y = 0.37 + row * 0.433
             tone = RNG.choice(["sandstone", "light stone", "stone gray"])
-            box("Pier front block", (x, y, 1.30), (0.95, 0.383, 0.18), tone, 0.035)
+            box("Pier front block", (x, y, 1.33), (0.95, 0.401, 0.18), tone, 0.035)
             for i in range(3):
-                box("Pier return", (x + direction * 0.48, y, -0.86 + i * 0.86),
-                    (0.16, 0.38, 0.81), RNG.choice(["stone gray", "sandstone", "deep stone"]), 0.031)
+                box("Pier return", (x + direction * 0.469, y, -0.86 + i * 0.86),
+                    (0.16, 0.4, 0.82), RNG.choice(["stone gray", "sandstone", "deep stone"]), 0.031)
         box("Springing block", (direction * 1.73, spring - 0.04, 0), (0.56, 0.22, 2.89), "light stone")
         lantern(direction * 2.12, 1.65, 1.58)
 
@@ -332,8 +352,65 @@ def watchtower():
     cylinder("Ridgeline pin", (0, 7.70, 0), 0.072, 0.48, "brass", 6, 0.024)
 
 
+def barracks():
+    wall_top = 2.89
+    door_x = -0.99
+    door_width = 1.45
+    front = 1.44
+    box("Barracks slab", (0, 0.14, 0), (4.88, 0.28, 3.18), "deep stone", 0.07)
+    box("Barracks side and back core", (0, 1.46, -0.27), (4.63, 2.82, 2.67), "mortar")
+    box("Recessed doorway", (door_x, 1.26, 1.09), (door_width, 2.06, 0.14), "pitch")
+    for side in (-1, 1):
+        box("Door jamb", (door_x + side * door_width * 0.53, 1.32, front + 0.05),
+            (0.19, 2.28, 0.24), "beam")
+    box("Door lintel", (door_x, 2.45, front + 0.07), (1.88, 0.25, 0.35), "light stone")
+    box("Worn threshold", (door_x, 0.22, front + 0.22), (1.62, 0.19, 0.55), "stone gray")
+
+    stone = ("sandstone", "light stone", "stone gray", "deep stone")
+    for row in range(5):
+        y = 0.48 + row * 0.46
+        for left, right, count in ((-2.34, -1.79, 1), (-0.20, 2.34, 3)):
+            for column in range(count):
+                width = (right - left) / count
+                x = left + (column + 0.5) * width
+                box("Barracks front block", (x, y, front - 0.075),
+                    (width - 0.022, 0.424, 0.29), RNG.choice(stone), 0.047)
+        for column in range(3):
+            depth = -0.97 + column * 0.95
+            for side in (-1, 1):
+                box("Barracks stone return", (side * 2.31, y, depth), (0.24, 0.43, 0.925),
+                    RNG.choice(stone), 0.040)
+
+    for x in (-2.39, 2.39):
+        box("Barracks corner plinth", (x, 0.22, front - 0.05), (0.47, 0.41, 0.52), "light stone")
+        box("Barracks corner upright", (x, 1.53, front - 0.035), (0.28, 2.86, 0.37), "beam", 0.045)
+    box("Barracks top plate", (0, 2.83, 0), (4.92, 0.33, 3.09), "beam", 0.04)
+    roof(0, wall_top + 0.11, 0, 5.32, 3.68, 1.19, 3.48)
+    box("Barracks chimney", (1.60, 4.04, -0.76), (0.62, 1.22, 0.71), "sandstone")
+    box("Chimney stone cap", (1.60, 4.68, -0.76), (0.78, 0.19, 0.85), "light stone")
+    box("Chimney mouth", (1.60, 4.79, -0.76), (0.42, 0.04, 0.47), "mortar")
+    window(1.00, 1.86, front + 0.104, 0.57, 0.51)
+    lantern(-1.96, 1.87, front + 0.26)
+    banner(1.94, 2.46, front + 0.17, 0.60, 1.19)
+
+    # Front porch awning marks the staffed door visually.
+    near_left = (-1.94, 1.99, 2.43)
+    near_right = (-0.04, 1.99, 2.43)
+    back_left = (-1.94, 2.65, front + 0.08)
+    back_right = (-0.04, 2.65, front + 0.08)
+    roof_panel("Doorway canvas",
+               [point(*corner) for corner in (near_left, near_right, back_right, back_left)],
+               "linen", 0.042)
+    for x in (-1.82, -0.17):
+        beam("Awning support", (x, 0.16, 2.30), (x, 2.02, 2.30), 0.13, 0.14, "oak")
+        roof_panel("Canvas trim", [point(x - 0.065, 1.997, 2.43), point(x + 0.065, 1.997, 2.43),
+                  point(x + 0.065, 2.657, front + 0.08), point(x - 0.065, 2.657, front + 0.08)],
+                  "cloth", 0.055)
+    beam("Awning valance rail", near_left, near_right, 0.08, 0.10, "oak")
+
+
 def palisade():
-    width = 3.6
+    width = PALISADE_SPAN
     box("Palisade bedding", (0, 0.21, 0), (width, 0.42, 0.68), "mortar", 0.05)
     for index in range(7):
         x = -width / 2 + 0.26 + index * 0.514
@@ -398,9 +475,9 @@ def lighting(scene):
     background.inputs["Color"].default_value = (0.43, 0.55, 0.65, 1)
     background.inputs["Strength"].default_value = 0.29
     for name, position, power, size, color in (
-        ("Main softbox", (-7, 12, 8), 2850, 9, (1.0, 0.88, 0.72)),
-        ("Cool fill", (8, 7, 7), 1180, 11, (0.68, 0.84, 1.0)),
-        ("Rim fill", (-2, 9, -9), 1720, 10, (0.88, 0.95, 1.0)),
+        ("Main softbox", (-7, 12, 8), 2960, 7, (1.0, 0.88, 0.72)),
+        ("Cool fill", (8, 7, 7), 960, 11, (0.78, 0.87, 1.0)),
+        ("Rim fill", (-2, 9, -9), 1520, 10, (0.88, 0.95, 1.0)),
     ):
         light = bpy.data.lights.new(name, "AREA")
         light.energy = power
@@ -429,6 +506,29 @@ def rgb_png(path, rgba):
         stream.write(chunk(b"IEND", b""))
 
 
+def soften_sprite_edge(rgba):
+    """Underpaint a two-pixel contact edge without altering opaque regions."""
+    edge_radius = 2
+    alpha = rgba[:, :, 3:4].astype(np.float32) / 255
+    height, width, _ = alpha.shape
+    padded = np.pad(alpha, ((edge_radius, edge_radius), (edge_radius, edge_radius), (0, 0)))
+    expanded = alpha.copy()
+    for dy in range(-edge_radius, edge_radius + 1):
+        for dx in range(-edge_radius, edge_radius + 1):
+            distance = math.hypot(dx, dy)
+            if distance > edge_radius:
+                continue
+            y = edge_radius + dy
+            x = edge_radius + dx
+            weight = 0.83 if distance < 1.5 else 0.56
+            np.maximum(expanded, padded[y:y + height, x:x + width] * weight, out=expanded)
+    underpaint = expanded * (1 - alpha)
+    final_alpha = alpha + underpaint
+    ink = np.array([45, 36, 29], dtype=np.float32)
+    mixed = (rgba[:, :, :3] * alpha + ink * underpaint) / np.maximum(final_alpha, 0.001)
+    return np.rint(np.concatenate((mixed, final_alpha * 255), axis=2)).astype(np.uint8)
+
+
 def render(scene, camera, name, collection, focus, render_path):
     scene.collection.children.link(collection)
     camera.location = point(
@@ -448,6 +548,7 @@ def render(scene, camera, name, collection, focus, render_path):
     raw = np.empty(RENDER_SIZE * RENDER_SIZE * 4, dtype=np.float32)
     image.pixels.foreach_get(raw)
     rgba = np.rint(np.clip(raw, 0, 1) * 255).astype(np.uint8).reshape((RENDER_SIZE, RENDER_SIZE, 4))[::-1]
+    rgba = soften_sprite_edge(rgba)
     ys, xs = np.nonzero(rgba[:, :, 3] > 0)
     padding = 4
     left = max(0, xs.min() - padding)
@@ -457,8 +558,9 @@ def render(scene, camera, name, collection, focus, render_path):
     rgb_png(OUTPUT / (name + ".png"), rgba[top:bottom, left:right])
     bpy.data.images.remove(image)
     scene.collection.children.unlink(collection)
-    print(f"ASSET {name} {right - left}x{bottom - top} foot=({origin.x * RENDER_SIZE - left:.2f},"
-          f"{(1 - origin.y) * RENDER_SIZE - top:.2f})", flush=True)
+    foot = (origin.x * RENDER_SIZE - left, (1 - origin.y) * RENDER_SIZE - top)
+    print(f"ASSET {name} {right - left}x{bottom - top} foot=({foot[0]:.2f},{foot[1]:.2f})", flush=True)
+    return foot
 
 
 def main():
@@ -476,6 +578,7 @@ def main():
     scene.render.resolution_percentage = 100
     scene.render.image_settings.color_mode = "RGBA"
     scene.view_settings.view_transform = "AgX"
+    scene.view_settings.look = "AgX - Medium High Contrast"
     lighting(scene)
     camera = bpy.data.objects.new("RTS orthographic camera", bpy.data.cameras.new("RTS orthographic camera"))
     camera.data.type = "ORTHO"
@@ -487,27 +590,38 @@ def main():
     models = [
         ("gatehouse", gatehouse, 2.6),
         ("watchtower", watchtower, 3.57),
+        ("barracks", barracks, 2.1),
         ("supplies", supplies, 0.60),
         ("palisade", palisade, 0.68),
     ]
     collections = []
+    foot = {}
     with tempfile.TemporaryDirectory(prefix="frontier-outpost-") as scratch:
         render_path = Path(scratch) / "uncropped.png"
         for name, build, focus in models:
             MODEL_COLLECTION = bpy.data.collections.new(name.title())
             build()
             collections.append(MODEL_COLLECTION)
-            render(scene, camera, name, MODEL_COLLECTION, focus, render_path)
+            foot[name] = render(scene, camera, name, MODEL_COLLECTION, focus, render_path)
+
+    pixels_per_unit = RENDER_SIZE / ORTHO_SPAN
+    span = PALISADE_SPAN * pixels_per_unit
+    layout = {
+        "foot": foot,
+        "wall_step": (span * math.cos(YAW), span * math.sin(YAW) * math.sin(ELEVATION)),
+        "road_dx_per_dy": -math.tan(YAW) / math.sin(ELEVATION),
+    }
+    (OUTPUT / "layout.json").write_text(json.dumps(layout, indent=2) + "\n", encoding="utf-8")
 
     # Keep all editable geometry spread out on a single sheet.
-    for collection, x in zip(collections, (0, 7.1, 11.7, 16.1)):
+    for collection, x in zip(collections, (0, 6.9, 12.5, 18.2, 22.7)):
         scene.collection.children.link(collection)
         for obj in collection.objects:
             obj.location.x += x
 
-    camera.location = point(17, 21, 28)
-    camera.rotation_euler = (point(7.9, 2.4, 0) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.ortho_scale = 23
+    camera.location = point(20, 21, 28)
+    camera.rotation_euler = (point(10.9, 2.4, 0) - camera.location).to_track_quat("-Z", "Y").to_euler()
+    camera.data.ortho_scale = 28
     scene.render.filepath = "//models_sheet.png"
     bpy.context.preferences.filepaths.save_version = 0
     for _, screen in bpy.data.screens.items():

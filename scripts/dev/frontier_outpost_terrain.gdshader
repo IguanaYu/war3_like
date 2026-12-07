@@ -6,6 +6,9 @@ uniform sampler2D forest : source_color, repeat_enable, filter_linear;
 uniform sampler2D earth : source_color, repeat_enable, filter_linear;
 uniform sampler2D slate : source_color, repeat_enable, filter_linear;
 uniform vec2 map_size;
+uniform vec2 gate;
+uniform float wall_slope;
+uniform float road_dx_per_dy;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -25,17 +28,20 @@ void fragment() {
 	float patches = noise(p / 137.0);
 	float edge = 15.0 * noise(p / 26.0) + 60.0 * patches - 37.5;
 
-	float frontier = p.y - 663.0 - (p.x - 1280.0) * 0.34 + edge;
+	float bend = p.y - gate.y;
+	float frontier = bend - (p.x - gate.x) * wall_slope + edge;
 	float outer = 1.0 - smoothstep(-162.0, 92.0, frontier);
 	vec3 meadow = texture(grass, tile).rgb * vec3(0.88, 0.93, 0.82);
 	vec3 woods = texture(forest, tile).rgb * vec3(0.73, 0.90, 0.92);
 	vec3 ground = mix(meadow, woods, outer);
 	ground *= 0.87 + 0.24 * patches;
 
-	float bend = p.y - 663.0;
-	float route_x = 1280.0 - bend * 0.69 + 28.0 * sin(bend / 100.0);
-	float route_dist = abs(p.x - route_x) * 0.81 + edge * 0.27;
-	float road = 1.0 - smoothstep(40.0 - 9.0 * outer, 75.0 - 15.0 * outer, route_dist);
+	float route_x = gate.x + road_dx_per_dy * bend;
+	route_x += 28.0 * sin(bend / 125.0) * smoothstep(45.0, 180.0, abs(bend));
+	float route_dist = abs(p.x - route_x) / sqrt(1.0 + road_dx_per_dy * road_dx_per_dy) + edge * 0.27;
+	float open_road = smoothstep(26.0, 144.0, abs(bend));
+	float road_half_width = mix(38.0, 75.0 - 15.0 * outer, open_road);
+	float road = 1.0 - smoothstep(road_half_width * 0.56, road_half_width, route_dist);
 	vec2 yard_p = (p - vec2(1246.0, 810.0)) / vec2(362.0, 172.0);
 	float yard = 1.0 - smoothstep(0.65, 1.08, length(yard_p) + edge / 112.0);
 	vec3 soil = texture(earth, tile).rgb;
