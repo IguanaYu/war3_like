@@ -1,8 +1,9 @@
 extends "res://tests/support/test_case.gd"
 ## V3-03 第 4 小块（清营、查看卡、界面）：清据点只给经验和玩家的金币（击杀经验、守卫赏金、
 ## 升级带来的三围成长另算，都计入期望）、清营只结算一次、无归属清营不发奖、
-## 查看卡的新格式（没有推荐打法、威胁顺序固定、奖励行按 3.3）、解锁提示这一步不显示、
-## 改了清营经验的数据行为跟着变、HUD 的营地进度行。
+## 查看卡的新格式（没有推荐打法、威胁顺序固定、奖励行按 3.3）、解锁提示只有普通营地显示
+## （V3-04 起掉落功能做出来了，其它类型的功能还没做）、改了清营经验的数据行为跟着变、
+## HUD 的营地进度行。
 ## 数据和搭建的用例在 test_sites.gd，这里不重复。
 
 const TEST_SAVE := "user://test_v3_03_capture_save.json"
@@ -327,14 +328,16 @@ func test_inspect_card_format_and_no_recommendation() -> void:
 # 解锁提示
 # ---------------------------------------------------------------------------
 
-## 这一步任何据点的查看卡都没有解锁提示那一行（功能还没做）；清掉以后也不出现
-func test_unlock_line_is_hidden_until_features_exist() -> void:
+## 解锁提示按类型显示（V3-04 起）：普通营地的掉落功能做出来了，查看卡显示这一行；
+## 商店 / 雇佣兵 / 实验室 / 分矿的功能还没做，仍然不显示。普通营地清掉以后（友军占领）也显示
+func test_unlock_line_shown_for_normal_only() -> void:
 	var game = await _open_game()
 	var panel = game.hud.inspect_panel
 	var camps: Array = []   # [key, 据点] 成对放，8 种各一个
 	for key in SITE_TYPES:
 		camps.append([key, World.spawn_camp(key, SPAWN_SPOTS[key])])
 	await frames(2)
+	var shown := 0
 	for entry in camps:
 		var camp_key := String(entry[0])
 		var camp = entry[1]
@@ -346,19 +349,33 @@ func test_unlock_line_is_hidden_until_features_exist() -> void:
 		game.hero_command.inspect_target(camp)
 		ok(panel.is_visible_panel(), "%s 的查看卡打开了" % camp_key)
 		var text := String(panel._body.text)
-		for unlock in UNLOCK_BY_TYPE.values():
-			ok(not text.contains(unlock), "%s 的查看卡没有解锁行：%s" % [camp_key, unlock])
-	# 清掉以后（友军占领）也不出现
+		if camp_type == "normal":
+			ok(text.contains(String(UNLOCK_BY_TYPE["normal"])),
+				"%s 的查看卡显示掉落解锁行：%s" % [camp_key, UNLOCK_BY_TYPE["normal"]])
+			shown += 1
+		else:
+			for unlock in UNLOCK_BY_TYPE.values():
+				ok(not text.contains(unlock), "%s 的查看卡没有解锁行：%s" % [camp_key, unlock])
+	eq(shown, 3, "三个普通营地都显示了掉落解锁行，其它四种没有")
+	# 清掉以后（友军占领）：普通营地仍然显示，商店营也不出现
 	var light = camps[0][1]
+	var shop = camps[3][1]
 	var killer = World.spawn_unit("hu_footman", game.ally_player(), light.global_position + Vector2(60, 0))
 	await frames(2)
 	await _kill_guards(light, killer)
+	var killer2 = World.spawn_unit("hu_footman", game.ally_player(), shop.global_position + Vector2(60, 0))
+	await frames(2)
+	await _kill_guards(shop, killer2)
 	ok(light.is_captured and light.captured_by == game.ally_player(), "友军清掉了轻型据点")
+	ok(shop.is_captured, "友军清掉了商店营")
 	game.hero_command.inspect_target(light)
 	var text := String(panel._body.text)
 	ok(text.contains("状态：友军已占领"), "已占领状态照常显示")
+	ok(text.contains(String(UNLOCK_BY_TYPE["normal"])), "清掉以后普通营地还是显示掉落解锁行")
+	game.hero_command.inspect_target(shop)
+	text = String(panel._body.text)
 	for unlock in UNLOCK_BY_TYPE.values():
-		ok(not text.contains(unlock), "清掉以后也没有解锁行：%s" % unlock)
+		ok(not text.contains(unlock), "清掉以后的商店营也没有解锁行：%s" % unlock)
 
 
 # ---------------------------------------------------------------------------

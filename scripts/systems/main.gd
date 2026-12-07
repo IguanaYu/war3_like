@@ -11,6 +11,7 @@ const SupplyOverlay := preload("res://scripts/systems/supply_overlay.gd")
 const CommandOverlay := preload("res://scripts/systems/command_overlay.gd")
 const AllyBlueprints := preload("res://scripts/systems/ally_blueprints.gd")
 const WalletScript := preload("res://scripts/systems/player_wallet.gd")
+const ItemLootScript := preload("res://scripts/systems/item_loot.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
@@ -31,6 +32,7 @@ var hero: HeroScript
 var sustain: Node = null           # 补给系统（V2-02）
 var blueprints: Node = null        # 友军建筑蓝图（V2-03）
 var wallet: Node = null            # 玩家的钱包（V3-02）
+var item_loot: Node = null         # 掉落系统（V3-04）
 var load_error: String = ""        # 关卡数据加载失败原因（V2-05）
 var _bases: Dictionary = {}
 var _kills_by_hero := 0
@@ -92,6 +94,11 @@ func _ready() -> void:
 	wallet.name = "Wallet"
 	add_child(wallet)
 	wallet.configure(self)
+	# 掉落系统（V3-04）：清营掉装备在地上，英雄走过去捡
+	item_loot = ItemLootScript.new()
+	item_loot.name = "ItemLoot"
+	add_child(item_loot)
+	item_loot.configure(self, round_seed)
 	hud.setup(self)
 	# 注入世界输入门控和友军信号同步入口（V2-04）
 	hero_command.setup_context(
@@ -186,6 +193,11 @@ func get_hero_bonus_rows() -> Array:
 		rows.append({"audience": "hero", "label": String(src.get("title", "")), "text": String(src.get("text", "")), "source_id": String(src.get("source_id", ""))})
 	if is_instance_valid(blueprints):
 		rows.append_array(blueprints.get_unit_effects(hero))
+	# 局内装备（V3-04）：每格一行，label 是装备名、text 是说明
+	if hero != null and is_instance_valid(hero):
+		for row in hero.items.rows():
+			rows.append({"audience": "hero", "label": String(row.get("name_cn", "")),
+				"text": String(row.get("desc", "")), "source_id": String(row.get("source_id", ""))})
 	return rows
 
 
@@ -274,6 +286,8 @@ func _end(result: String) -> void:
 		blueprints.finish_match()
 	if wallet != null and is_instance_valid(wallet):
 		wallet.finish_match()
+	if item_loot != null and is_instance_valid(item_loot):
+		item_loot.finish_match()
 	hud.set_build_picker_open(false)
 	EventBus.level_ended.emit(result)
 
