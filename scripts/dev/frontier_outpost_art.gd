@@ -3,6 +3,8 @@ extends Node2D
 
 const TerrainShader := preload("res://scripts/dev/frontier_outpost_terrain.gdshader")
 const SpriteRoot := "res://assets/frontier_2d/"
+const UnitRoot := "res://assets/frontier_2d_v2/units/"
+const UnitPalette := preload("res://scripts/dev/frontier_outpost_unit_palette.gdshader")
 const ModelRoot := "res://assets/frontier_outpost/"
 const MAP_SIZE := Vector2(2560, 1440)
 const MODEL_SCALE := 0.4
@@ -109,7 +111,7 @@ func _place_landscape() -> void:
 
 
 func _place_outpost() -> void:
-	_place_model("gatehouse", GATE, Vector2(150, 68))
+	_place_model("watchtower", GATE + Vector2(-86, -15), Vector2(82, 53))
 	_place_model("watchtower", Vector2(1509, 776), Vector2(82, 53))
 	_place_model("barracks", Vector2(1020, 756), Vector2(169, 70))
 	_place_model("supplies", Vector2(1095, 819), Vector2(72, 39))
@@ -121,19 +123,24 @@ func _place_outpost() -> void:
 
 
 func _place_units() -> void:
-	var guard: Texture2D = load(SpriteRoot + "units/hu_footman.png")
-	var engineer: Texture2D = load(SpriteRoot + "units/hu_peasant.png")
-	var hero: Texture2D = load(SpriteRoot + "units/hu_mountain_king.png")
-	var enemy: Texture2D = load(SpriteRoot + "units/or_headhunter.png")
-	_place_sprite(guard, Vector2(1209, 745), 42.0, Vector2(35, 16))
-	_place_sprite(guard, Vector2(1335, 704), 42.0, Vector2(35, 16)).flip_h = true
-	_place_sprite(engineer, Vector2(1149, 836), 35.0, Vector2(27, 12))
-	_place_sprite(hero, Vector2(1250, 810), 50.0, Vector2(44, 19))
+	var guard: Texture2D = load(UnitRoot + "hu_footman.png")
+	var engineer: Texture2D = load(UnitRoot + "hu_peasant.png")
+	var hero: Texture2D = load(UnitRoot + "hu_mountain_king.png")
+	var enemy: Texture2D = load(UnitRoot + "or_headhunter.png")
+	var cloth := ShaderMaterial.new()
+	cloth.shader = UnitPalette
+	_place_sprite(guard, Vector2(1209, 745), 42.0, Vector2(35, 16)).material = cloth
+	var sentry := _place_sprite(guard, Vector2(1335, 704), 42.0, Vector2(35, 16))
+	sentry.material = cloth
+	sentry.flip_h = true
+	_place_sprite(engineer, Vector2(1149, 836), 35.0, Vector2(27, 12)).material = cloth
+	_place_sprite(hero, Vector2(1250, 810), 50.0, Vector2(44, 19)).material = cloth
 
 	_place_sprite(enemy, Vector2(1542, 520), 38.0, Vector2(33, 14), Color("c6bca5")).flip_h = true
 	_place_sprite(enemy, Vector2(1575, 490), 36.0, Vector2(31, 14), Color("b9b399")).flip_h = true
 
 	_patrol_sprite = _place_sprite(guard, Vector2(1385, 804), 42.0, Vector2(37, 16))
+	_patrol_sprite.material = cloth
 	_patrol = _patrol_sprite.get_parent()
 
 
