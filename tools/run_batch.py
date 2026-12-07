@@ -5,7 +5,8 @@
 整局的控制台输出收进 <out>/logs/<局名>.log，对局记录写到 <out>/<局名>.json，
 这一批的清单写进 <out>/manifest.json（开始跑时写一次，结束时重写一次）。
 实验数据只增不删：输出目录里已经有记录、又没带 --resume（接着跑）或 --overwrite
-（明确盖掉）时，一局都不跑，退出码 2。
+（明确盖掉）时，一局都不跑，退出码 2。--resume 和 --overwrite 意思相反，不能同时给，
+同时给也是退出码 2、什么都不写。
 
 只用 Python 自带库。在工程根目录用 -I 运行（不 import 旁边的文件）：
 
@@ -408,6 +409,10 @@ def dry_run(plan, args, levels, profiles, seeds, variants):
 
 def main():
     args = build_arg_parser().parse_args()
+    # --resume 和 --overwrite 意思相反（一个"别盖"、一个"可以盖"），不能同时给：
+    # 一开始就拦下，什么都不写、不建输出目录；带 --dry-run 也一样退出码 2
+    if args.resume and args.overwrite:
+        fail("--resume 和 --overwrite 不能同时给：接着跑只用 --resume，明确盖掉只用 --overwrite")
     plan, levels, profiles, seeds, variants = build_plan(args)
     if args.dry_run:
         return dry_run(plan, args, levels, profiles, seeds, variants)
@@ -469,7 +474,7 @@ def main():
     write_manifest(out_dir, manifest)
 
     batch_started = time.time()
-    ok_count = manifest["skipped"]
+    ok_count = 0  # ok 只数真正跑过且成功的局；跳过的是 skipped，四类加起来是 total
     failed = []
     entries_by_name = {g["name"]: entry for g, entry in zip(plan, manifest["games"])}
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -536,8 +541,10 @@ def build_arg_parser():
                     help="每局都覆盖的机器人参数，可写多次")
     ap.add_argument("--hero", default="", help="传给每一局的英雄")
     ap.add_argument("--tag", default="", help="传给每一局的标记")
-    ap.add_argument("--resume", action="store_true", help="记录已在的局跳过，接着跑")
-    ap.add_argument("--overwrite", action="store_true", help="明确允许盖掉同名旧记录")
+    ap.add_argument("--resume", action="store_true",
+                    help="记录已在的局跳过，接着跑（不能和 --overwrite 同给）")
+    ap.add_argument("--overwrite", action="store_true",
+                    help="明确允许盖掉同名旧记录（不能和 --resume 同给）")
     ap.add_argument("--dry-run", action="store_true", help="只打印计划，不跑、不建目录")
     ap.add_argument("--summary", action="store_true", help="跑完接着打汇总表")
     return ap
