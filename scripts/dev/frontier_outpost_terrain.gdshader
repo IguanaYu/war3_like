@@ -7,6 +7,8 @@ uniform sampler2D earth : source_color, repeat_enable, filter_linear;
 uniform sampler2D slate : source_color, repeat_enable, filter_linear;
 uniform vec2 map_size;
 uniform vec2 gate;
+uniform vec2 town_hall;
+uniform vec2 orc_barracks;
 uniform float wall_slope;
 uniform float road_dx_per_dy;
 
@@ -50,6 +52,12 @@ void fragment() {
 	vec3 track = mix(soil, gravel * vec3(0.78, 0.91, 0.92), outer * 0.52);
 	ground = mix(ground, track, road * 0.94);
 	ground = mix(ground, paving, yard * 0.87);
+	vec2 town_apron_p = (p - town_hall - vec2(55.0, 32.0)) / vec2(156.0, 89.0);
+	float town_apron = 1.0 - smoothstep(0.52, 1.12, length(town_apron_p) + edge / 120.0);
+	ground = mix(ground, paving, town_apron * 0.84);
+	vec2 muster_p = (p - orc_barracks - vec2(-38.0, 32.0)) / vec2(151.0, 78.0);
+	float muster = 1.0 - smoothstep(0.51, 1.15, length(muster_p) + edge / 132.0);
+	ground = mix(ground, track * vec3(0.89, 0.85, 0.79), muster * 0.82);
 
 	vec2 gate_light = (p - vec2(1278.0, 710.0)) / vec2(98.0, 78.0);
 	vec2 tower_light = (p - vec2(1509.0, 802.0)) / vec2(96.0, 74.0);

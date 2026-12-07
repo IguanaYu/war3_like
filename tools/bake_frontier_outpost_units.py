@@ -19,25 +19,9 @@ from frontier_outpost_allied_models import footman, peasant, rifleman
 from frontier_outpost_special_models import grunt, headhunter, mountain_king
 
 
-UNIT_MATERIALS = {
-    "unit steel": "#858883",
-    "unit steel light": "#c5ccbd",
-    "unit steel dark": "#4d585a",
-    "unit leather": "#6d4630",
-    "unit skin": "#c99567",
-    "unit skin shadow": "#936648",
-    "unit hair": "#633a29",
-    "unit rust": "#ad5330",
-    "unit olive": "#81945b",
-    "unit bone": "#e7d0a0",
-    "unit cloth dark": "#203d3c",
-}
-
-
 def main():
     output = art.OUTPUT / "units"
     output.mkdir(parents=True, exist_ok=True)
-    art.MATERIALS.update(UNIT_MATERIALS)
     scene, camera = art.create_render_stage()
     models = [
         ("footman", footman, 1.10),

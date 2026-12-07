@@ -9,6 +9,7 @@ import json
 import math
 import random
 import struct
+import sys
 import tempfile
 import zlib
 
@@ -48,6 +49,21 @@ MATERIALS = {
     "window dark": "#3a3830",
     "lantern": "#e7a35b",
     "linen": "#b9a482",
+    "orc hide": "#a45d40",
+    "orc hide dark": "#653c30",
+    "orc hide light": "#be774f",
+    "orc bone": "#dfc69b",
+    "unit steel": "#858883",
+    "unit steel light": "#c5ccbd",
+    "unit steel dark": "#4d585a",
+    "unit leather": "#6d4630",
+    "unit skin": "#c99567",
+    "unit skin shadow": "#936648",
+    "unit hair": "#633a29",
+    "unit rust": "#ad5330",
+    "unit olive": "#81945b",
+    "unit bone": "#e7d0a0",
+    "unit cloth dark": "#203d3c",
 }
 PALETTE = {}
 MODEL_COLLECTION = None
@@ -588,9 +604,15 @@ def create_render_stage():
 
 def main():
     global MODEL_COLLECTION
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from frontier_outpost_orc_barracks import orc_barracks
+    from frontier_outpost_town_hall import town_hall
+
     source = OUTPUT / "source"
     source.mkdir(parents=True, exist_ok=True)
     scene, camera = create_render_stage()
+    art = sys.modules[__name__]
 
     models = [
         ("gatehouse", gatehouse, 2.6),
@@ -598,6 +620,8 @@ def main():
         ("barracks", barracks, 2.1),
         ("supplies", supplies, 0.60),
         ("palisade", palisade, 0.68),
+        ("town_hall", lambda: town_hall(art), 2.74),
+        ("orc_barracks", lambda: orc_barracks(art), 2.05),
     ]
     collections = []
     foot = {}
@@ -619,14 +643,14 @@ def main():
     (OUTPUT / "layout.json").write_text(json.dumps(layout, indent=2) + "\n", encoding="utf-8")
 
     # Keep all editable geometry spread out on a single sheet.
-    for collection, x in zip(collections, (0, 6.9, 12.5, 18.2, 22.7)):
+    for collection, x in zip(collections, (0, 6.9, 12.5, 18.2, 22.7, 29.1, 38.1)):
         scene.collection.children.link(collection)
         for obj in collection.objects:
             obj.location.x += x
 
-    camera.location = point(20, 21, 28)
-    camera.rotation_euler = (point(10.9, 2.4, 0) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.ortho_scale = 28
+    camera.location = point(30, 21, 28)
+    camera.rotation_euler = (point(19.1, 2.4, 0) - camera.location).to_track_quat("-Z", "Y").to_euler()
+    camera.data.ortho_scale = 47
     scene.render.filepath = "//models_sheet.png"
     bpy.context.preferences.filepaths.save_version = 0
     for _, screen in bpy.data.screens.items():

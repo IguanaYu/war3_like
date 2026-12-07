@@ -8,6 +8,8 @@ const UnitRoot := ModelRoot + "units/"
 const MAP_SIZE := Vector2(2560, 1440)
 const MODEL_SCALE := 0.4
 const GATE := Vector2(1280, 663)
+const TOWN_HALL := Vector2(881, 894)
+const ORC_BARRACKS := Vector2(1639, 506)
 
 const GROUND_TEXTURES := {
 	"grass": "meadow_grass",
@@ -46,6 +48,8 @@ func _build_ground() -> void:
 	ground_material.shader = TerrainShader
 	ground_material.set_shader_parameter("map_size", MAP_SIZE)
 	ground_material.set_shader_parameter("gate", GATE)
+	ground_material.set_shader_parameter("town_hall", TOWN_HALL)
+	ground_material.set_shader_parameter("orc_barracks", ORC_BARRACKS)
 	ground_material.set_shader_parameter("wall_slope", _wall_step.y / _wall_step.x)
 	ground_material.set_shader_parameter("road_dx_per_dy", _road_dx_per_dy)
 	for parameter in GROUND_TEXTURES:
@@ -96,6 +100,8 @@ func _place_landscape() -> void:
 				continue
 			var height := rng.randf_range(68, 137)
 			var weight := rng.randf_range(0.67, 0.93)
+			if pos.distance_to(ORC_BARRACKS + Vector2(0, -35)) < 104.0:
+				continue
 			_place_sprite(pine, pos, height, Vector2(height * 0.62, height * 0.29),
 					Color(weight * 0.91, weight, weight * 0.95))
 	for point: Vector2 in [
@@ -103,13 +109,15 @@ func _place_landscape() -> void:
 		Vector2(1605, 461), Vector2(1712, 584), Vector2(1767, 714), Vector2(1639, 979),
 		GATE - _wall_step * 4.62, GATE - _wall_step * 4.40 + Vector2(0, 17),
 		GATE + _wall_step * 4.62, GATE + _wall_step * 4.87 + Vector2(0, 15),
-		Vector2(941, 927), Vector2(1007, 1075), Vector2(1154, 1030), Vector2(781, 772),
+		Vector2(773, 961), Vector2(1007, 1075), Vector2(1154, 1030), Vector2(781, 772),
 	]:
 		var height := rng.randf_range(23, 49)
 		_place_sprite(stone, point, height, Vector2(height * 1.75, height * 0.53), Color("a3a28b"))
 
 
 func _place_outpost() -> void:
+	_place_model("town_hall", TOWN_HALL, Vector2(193, 94))
+	_place_model("orc_barracks", ORC_BARRACKS, Vector2(191, 84))
 	_place_model("watchtower", GATE + Vector2(-86, -15), Vector2(82, 53))
 	_place_model("watchtower", Vector2(1509, 776), Vector2(82, 53))
 	_place_model("barracks", Vector2(1020, 756), Vector2(169, 70))
@@ -127,6 +135,7 @@ func _place_units() -> void:
 	var sentry := _place_unit("footman", feet, Vector2(1335, 704), 42.0, Vector2(35, 16))
 	sentry.scale.x *= -1.0
 	_place_unit("peasant", feet, Vector2(1149, 836), 35.0, Vector2(27, 12))
+	_place_unit("peasant", feet, TOWN_HALL + Vector2(30, 50), 35.0, Vector2(27, 12))
 	_place_unit("mountain_king", feet, Vector2(1250, 810), 50.0, Vector2(44, 19))
 	_place_unit("rifleman", feet, Vector2(1355, 784), 42.0, Vector2(33, 15))
 
@@ -134,7 +143,7 @@ func _place_units() -> void:
 	axe_guard.scale.x *= -1.0
 	var front_scout := _place_unit("headhunter", feet, Vector2(1542, 520), 40.0, Vector2(33, 14))
 	front_scout.scale.x *= -1.0
-	var rear_scout := _place_unit("headhunter", feet, Vector2(1575, 490), 38.0, Vector2(31, 14))
+	var rear_scout := _place_unit("headhunter", feet, Vector2(1610, 550), 38.0, Vector2(31, 14))
 	rear_scout.scale.x *= -1.0
 
 	_patrol_sprite = _place_unit("footman", feet, Vector2(1385, 804), 42.0, Vector2(37, 16))
