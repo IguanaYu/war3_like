@@ -469,6 +469,33 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 		var camp_type := String(shop.get("camp_type", ""))
 		if not camp_types.has(camp_type):
 			problems.append("shops.json 的商店 %s 的 camp_type 必须是营地数据里的类型之一，现在是 %s" % [file_key, camp_type])
+		# 升级书（V3-14）：英雄商店多查一个书架。非空数组，每项 key 以 book_ 开头且唯一、
+		# name_cn 不超过 10 个字、desc 不超过 40 个字、price 是正整数
+		if String(file_key) == "hero_shop":
+			var books = shop.get("books")
+			if not books is Array or books.is_empty():
+				problems.append("shops.json 的 hero_shop 的 books 必须是非空数组，现在是 %s" % str(books))
+			else:
+				var seen_books := {}
+				for book in books:
+					if not book is Dictionary:
+						problems.append("shops.json 的 hero_shop 的 books 里每一项必须是字典，现在是 %s" % str(book))
+						continue
+					var book_key := String(book.get("key", ""))
+					if not book_key.begins_with("book_"):
+						problems.append("shops.json 的 hero_shop 的 books 里的 key 必须以 book_ 开头，现在是 %s" % book_key)
+					if seen_books.has(book_key):
+						problems.append("shops.json 的 hero_shop 的 books 里的 key 重复了：%s" % book_key)
+					seen_books[book_key] = true
+					var book_name := String(book.get("name_cn", ""))
+					if book_name.length() > 10:
+						problems.append("shops.json 的 hero_shop 的 books 里 %s 的 name_cn 最多 10 个字，现在是 %d 个字" % [book_key, book_name.length()])
+					var book_desc := String(book.get("desc", ""))
+					if book_desc.length() > 40:
+						problems.append("shops.json 的 hero_shop 的 books 里 %s 的 desc 最多 40 个字，现在是 %d 个字" % [book_key, book_desc.length()])
+					var book_price = book.get("price")
+					if not _is_number(book_price) or float(book_price) <= 0.0 or float(book_price) != floorf(float(book_price)):
+						problems.append("shops.json 的 hero_shop 的 books 里 %s 的 price 必须是正整数，现在是 %s" % [book_key, str(book_price)])
 	return problems
 
 

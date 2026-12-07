@@ -1,8 +1,12 @@
 {
- "_note": "局内装备（V3-04）。tier：transitional 过渡 / functional 功能 / school 流派。price 是英雄商店的卖价（05 用）。stats 是 [力量, 敏捷, 智力]。hero 写了就只有这个英雄能用。skill_mods 是对某个技能的倍率：{技能 key: {项目: 倍率}}，项目见规格 3.3。short 是物品格里显示的一个字",
+ "_note": "局内装备（V3-04）。tier：transitional 过渡 / functional 功能 / school 流派。price 是英雄商店的卖价（05 用）。stats 是 [力量, 敏捷, 智力]。hero 写了就只有这个英雄能用。skill_mods 是对某个技能的倍率：{技能 key: {项目: 倍率}}，项目见规格 3.3。short 是物品格里显示的一个字。rules 里的两项是升级书（V3-14）：非普通据点的随机掉落中了以后有多大机会是书、掉的书里随机升级书占多少",
  "sell_ratio": 0.6,
  "overflow_gold": 40,
  "pickup_radius": 56.0,
+ "rules": {
+  "book_drop_share": 0.4,
+  "book_random_share": 0.6
+ },
  "drop_chance_by_type": {"hero_shop": 0.35, "mercenary": 0.35, "lab": 0.35, "mine": 0.35},
  "drop_weights": {
   "light": {"transitional": 1.0, "functional": 0.0, "school": 0.0},

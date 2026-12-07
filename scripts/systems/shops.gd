@@ -73,6 +73,17 @@ func price_of(item_key: String) -> int:
 	return roundi(float(item.get("price", 0)) * mult)
 
 
+## 一本升级书的现价：底表价钱 × 折扣，四舍五入成整数（和 price_of 同一个算法，V3-14）
+func book_price(book_key: String) -> int:
+	var book := _book_of(book_key)
+	if book.is_empty():
+		return 0
+	var mult := 1.0
+	if game != null and is_instance_valid(game):
+		mult = game.shop_price_mult()
+	return roundi(float(book.get("price", 0)) * mult)
+
+
 ## 卖出去能拿回多少：现价 × sell_ratio（用到的时候才读），向下取整到 10 的整数倍
 func sell_price(item_key: String) -> int:
 	var ratio := float(DataRegistry.equipment_rules.get("sell_ratio", 0.6))
@@ -125,6 +136,24 @@ func buy(item_key: String) -> bool:
 	})
 	state_changed.emit()
 	return true
+
+
+## 买一本升级书（V3-14）：买了当场用掉（use_book 自己发 book_used 战报），不进物品栏，
+## 不受已拥有、物品栏这些限制：商店开着、书架上有这本、钱够就行。
+## 发了 state_changed，返回 use_book 的结果
+func buy_book(book_key: String) -> bool:
+	if _finished or game == null or game.hero == null or not is_instance_valid(game.hero):
+		return false
+	if not is_open("hero_shop"):
+		return false
+	if _book_of(book_key).is_empty():
+		return false
+	var price := book_price(book_key)
+	if not game.wallet.spend(price, false, "shop:hero_shop"):
+		return false
+	var used: bool = game.use_book(book_key)
+	state_changed.emit()
+	return used
 
 
 ## 卖掉物品栏的一格。格子是空的（或越界）返回 false
@@ -208,6 +237,23 @@ func hero_shop_request() -> Dictionary:
 			"disabled": disabled,
 			"disabled_reason": reason,
 		})
+	# "买"页最后：两本升级书（V3-14）。不受已拥有、物品栏的限制，只有钱不够才灰
+	for book in DataRegistry.get_shop("hero_shop").get("books", []):
+		if not book is Dictionary:
+			continue
+		var book_key := String(book.get("key", ""))
+		var book_disabled: bool = game.wallet.gold < book_price(book_key)
+		request["rows"]["buy"].append({
+			"id": book_key,
+			"name": String(book.get("name_cn", book_key)),
+			"desc": String(book.get("desc", "")),
+			"tag": "升级书",
+			"tag_color": UITheme.COLOR_ALLY,
+			"price_text": "%d 金" % book_price(book_key),
+			"action_label": "买",
+			"disabled": book_disabled,
+			"disabled_reason": "金币不够" if book_disabled else "",
+		})
 	# "卖"：物品栏里每一格一件，从 0 号格开始
 	for i in game.hero.items.slots.size():
 		var key: String = game.hero.items.slots[i]
@@ -247,6 +293,14 @@ func _shop_of(camp_type: String) -> String:
 		if shop is Dictionary and String(shop.get("camp_type", "")) == camp_type:
 			return String(shop_type)
 	return ""
+
+
+## 书架上的一本（shops.json 的 hero_shop.books 按 key 找，V3-14）。没有返回 {}
+func _book_of(book_key: String) -> Dictionary:
+	for book in DataRegistry.get_shop("hero_shop").get("books", []):
+		if book is Dictionary and String(book.get("key", "")) == book_key:
+			return book
+	return {}
 
 
 ## 有据点被清掉（谁清的都算）。和商店同类型的据点变了，开门状态就可能变，

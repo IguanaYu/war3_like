@@ -46,6 +46,7 @@ var _kills_by_hero := 0
 var _end_timer: float = END_CHECK_SECONDS
 var _hero_bonus_sources: Array = []   # 开局天赋 / 装备的来源记录（V2-01，供英雄属性详情）
 var _wave_clear_owed := 0             # 守住大波时英雄倒着的欠账笔数（V3-10，复活时补发）
+var _books_used := 0                  # 本局用过几本升级书（战报来源用，V3-14）
 
 @onready var ground: Node2D = $Ground
 @onready var camera: Camera2D = $Camera2D
@@ -337,6 +338,46 @@ func shop_price_mult() -> float:
 ## 天赋买没买（V3-06 的卡池用它过滤带 talent 字段的卡）。这一步恒为 false，15 接上天赋树以后改
 func has_talent(_key: String) -> bool:
 	return false
+
+
+## 用一本升级书（V3-14）：买了和捡到都走这里。book_point 得一点技能点；
+## book_random 从已学技能的卡里随机得一张（grant_book 自己发那张 card_taken），
+## 池子空了退而给一点技能点。已经分出胜负、英雄没了或 skill_upgrades 无效返回 false
+func use_book(book_key: String) -> bool:
+	if ended or hero == null or not is_instance_valid(hero):
+		return false
+	if skill_upgrades == null or not is_instance_valid(skill_upgrades):
+		return false
+	var lines: Array = []
+	if book_key == "book_random":
+		var card_key: String = skill_upgrades.grant_book()
+		if card_key != "":
+			var card: Dictionary = DataRegistry.get_skill_upgrade(card_key)
+			lines.append({"audience": "hero", "label": "随机升级", "text": "得到：%s" % String(card.get("name_cn", card_key))})
+		else:
+			lines.append({"audience": "hero", "label": "随机升级", "text": "能拿的卡都有了，改成技能点 +1"})
+			lines.append_array(_book_point_lines())
+	elif book_key == "book_point":
+		lines.append_array(_book_point_lines())
+	else:
+		return false
+	_books_used += 1
+	EventBus.battle_feedback.emit({
+		"kind": "book_used",
+		"title": "用了升级书",
+		"source_id": "book:%s:%d" % [book_key, _books_used],
+		"world_pos": hero.global_position,
+		"lines": lines,
+	})
+	return true
+
+
+## 技能点书（和随机书的兜底）给一点技能点，前后值照 hero.gd 升级那张卡的写法取
+func _book_point_lines() -> Array:
+	var points_before: int = hero.skill_points
+	hero.skill_points += 1
+	return [{"audience": "hero", "label": "技能点", "before": float(points_before), "after": float(hero.skill_points),
+		"delta": float(hero.skill_points - points_before), "unit": "点"}]
 
 
 ## 结算画面要的数字

@@ -411,6 +411,16 @@
       {"path": "equipment.drop_weights.*.*", "name_cn": "掉各档装备的权重", "min": 0,
        "names": {"light": "轻档据点", "medium": "中档据点", "heavy": "重档据点", "transitional": "掉过渡装备", "functional": "掉功能装备", "school": "掉流派装备"}}
      ]
+    },
+    {
+     "name_cn": "升级书",
+     "effect": "live",
+     "items": [
+      {"path": "shops.hero_shop.books[book_random].price", "name_cn": "随机升级书的价钱", "int": true, "min": 0},
+      {"path": "shops.hero_shop.books[book_point].price", "name_cn": "技能点书的价钱", "int": true, "min": 0},
+      {"path": "equipment.rules.book_drop_share", "name_cn": "随机掉落里有多大机会是书（0.4 = 四成）", "min": 0, "max": 1},
+      {"path": "equipment.rules.book_random_share", "name_cn": "掉的书里随机升级书占多少（0.6 = 六成）", "min": 0, "max": 1}
+     ]
     }
    ]
   },

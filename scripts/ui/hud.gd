@@ -339,7 +339,12 @@ func _on_rail_action(tab: String, id: String) -> void:
 	if main.shops == null or not is_instance_valid(main.shops):
 		return
 	if tab == "buy":
-		if not main.shops.buy(id):
+		if id.begins_with("book_"):
+			# 升级书（V3-14）：买了当场用掉，不进物品栏
+			if not main.shops.buy_book(id):
+				var book_pos: Vector2 = main.hero.global_position if main.hero != null and is_instance_valid(main.hero) else Vector2.ZERO
+				EventBus.alert.emit("没买成：金币不够", book_pos)
+		elif not main.shops.buy(id):
 			var pos: Vector2 = main.hero.global_position if main.hero != null and is_instance_valid(main.hero) else Vector2.ZERO
 			EventBus.alert.emit("没买成：金币不够或物品栏满了", pos)
 	elif tab == "sell":

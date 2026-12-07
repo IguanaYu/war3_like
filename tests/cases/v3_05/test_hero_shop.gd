@@ -264,6 +264,8 @@ func test_stock_rows() -> void:
 		eq(String(amulet["action_label"]), "买", "按钮文字是买")
 	var prices: Array = []
 	for row in request["rows"]["buy"]:
+		if String(row["id"]).begins_with("book_"):
+			continue    # 升级书（V3-14）钉在货架最后，不按价钱参与排序
 		prices.append(shops.price_of(String(row["id"])))
 	var sorted := prices.duplicate()
 	sorted.sort()

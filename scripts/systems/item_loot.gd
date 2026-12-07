@@ -1,6 +1,8 @@
 extends Node
 ## 掉落系统（V3-04）：普通据点清掉必掉一件装备，其它据点按数据里的机会掉。规则都在
 ## DataRegistry.equipment_rules 里，抽的时候才读（调数值页面改了立刻生效）。
+## 非普通据点的随机掉落中了以后，有机会是一本升级书而不是装备（V3-14，equipment.json 的 rules）；
+## 书不进物品栏，物品栏满了照样掉、捡到就用。
 ## 装备掉在地上（GroundItem），英雄走近就捡；物品栏满了或抽不到装备时换成金币（overflow_gold）。
 ## 抽签用本局种子加 "loot:营地实例 ID" 的子种子（总览 3.1）：同一种子同一营地抽到的永远一样。
 ## 掉落的信息不单独发战报，是清营卡里加一行（EventBus.camp_capture_rewards，钱包的注释也是这么写的）。
@@ -46,26 +48,37 @@ func _on_camp_capture_rewards(camp, lines: Array) -> void:
 		lines.append({"audience": "hero", "label": "掉落", "text": "物品栏已满，换成 %d 金" % amount})
 		return
 	drop(result, camp.global_position)
+	if result.begins_with("book_"):
+		# 升级书（V3-14）：不进物品栏，名字在商店表的书架里
+		lines.append({"audience": "hero", "label": "掉落", "text": "地上有一本：%s" % _book_name(result)})
+		return
 	var item: Dictionary = DataRegistry.get_equipment(result)
 	lines.append({"audience": "hero", "label": "掉落", "text": "地上有一件：%s" % String(item.get("name_cn", result))})
 
 
 ## 抽一次这个营地掉什么。只读，不改世界，测试可以直接调：
-## "" = 不掉；"gold" = 换成钱；否则是装备 key
+## "" = 不掉；"gold" = 换成钱；否则是装备 key 或书 key（book_ 开头，V3-14）
 func roll_for_camp(camp: Node) -> String:
 	if game == null or game.hero == null or not is_instance_valid(game.hero):
 		return ""
-	# 物品栏已经满了：不掉东西，直接换钱
-	if not game.hero.items.has_empty():
-		return "gold"
 	var draw := RandomNumberGenerator.new()
 	draw.seed = round_seed ^ String("loot:%s" % String(camp.camp_instance_id)).hash()
-	# 普通营地一定掉，其它类型按数据里的机会
+	# 普通营地一定掉装备（那件一定是装备，04 的规矩不变），其它类型按数据里的机会
 	var camp_type := String(camp.camp_type)
 	if camp_type != "normal":
 		var chances: Dictionary = DataRegistry.equipment_rules.get("drop_chance_by_type", {})
 		if draw.randf() >= float(chances.get(camp_type, 0.0)):
 			return ""
+		# 升级书（V3-14）：随机掉落中了以后先看是不是书。书不进物品栏，所以这一步排在
+		# "物品栏满了换成钱"前面——物品栏满了照样能掉书、照样能捡
+		var rules: Dictionary = DataRegistry.equipment_rules.get("rules", {})
+		if draw.randf() < float(rules.get("book_drop_share", 0.0)):
+			if draw.randf() < float(rules.get("book_random_share", 0.0)):
+				return "book_random"
+			return "book_point"
+	# 物品栏已经满了：不掉东西，直接换钱
+	if not game.hero.items.has_empty():
+		return "gold"
 	# 按营地档位的权重抽一个装备档；这一档候选空了往下找（流派 → 功能 → 过渡）
 	var weights: Dictionary = DataRegistry.equipment_rules.get("drop_weights", {}).get(String(camp.tier), {})
 	var rolled := _weighted_tier(weights, draw)
@@ -182,6 +195,11 @@ func _try_pickup() -> void:
 func _pickup(node, hero) -> void:
 	var key := String(node.item_key)
 	_remove_ground(node)
+	if key.begins_with("book_"):
+		# 升级书（V3-14）：不进物品栏，捡到就用（用了的效果由 use_book 发 book_used 战报）
+		game.use_book(key)
+		changed.emit()
+		return
 	if hero.items.add(key):
 		_pickups += 1
 		var item: Dictionary = DataRegistry.get_equipment(key)
@@ -220,3 +238,11 @@ func overflow_gold() -> int:
 
 func pickup_radius() -> float:
 	return float(DataRegistry.equipment_rules.get("pickup_radius", 56.0))
+
+
+## 一本升级书的中文名（shops.json 的 hero_shop.books 按 key 找，V3-14）。找不到就用 key
+func _book_name(book_key: String) -> String:
+	for book in DataRegistry.get_shop("hero_shop").get("books", []):
+		if book is Dictionary and String(book.get("key", "")) == book_key:
+			return String(book.get("name_cn", book_key))
+	return book_key

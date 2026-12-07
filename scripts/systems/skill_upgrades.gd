@@ -18,6 +18,7 @@ var round_seed: int = 0
 var _pending: Array = []           # 待选列表，按先后排；每项 {"skill", "cards", "source"}
 var _owned: Array = []             # 本局拿到的卡的 key，按拿到先后
 var _draw_counts: Dictionary = {}  # 技能 key -> 这个技能第几次抽（从 0 起，算子种子用）
+var _book_count := 0               # 本局用过几本升级书（从 0 起，算子种子用）
 var _finished := false
 
 
@@ -90,7 +91,7 @@ func roll(skill_key: String, source: String = "learn") -> Dictionary:
 	var level := _hero_level()
 	var chosen: Array = []
 	for i in 3:
-		var card := _pick_card(pool, chosen, _roll_rarity(draw, level), draw)
+		var card := _pick_card(pool, chosen, _draw_rarity(draw), draw)
 		if card != "":
 			chosen.append(card)
 	_fill_cards(pool, chosen, level, draw)
@@ -123,6 +124,29 @@ func grant(card_key: String) -> bool:
 	if _finished:
 		return false
 	return _grant_locked(card_key)
+
+
+## 升级书（V3-14）：从英雄已学技能的卡里随机拿一张，直接算拿到。返回卡的 key；没有能拿的返回 ""
+## 抽法和 roll() 同一套（按此刻英雄等级掷稀有度，这个稀有度没卡就金 → 蓝 → 白往下找），
+## 只是池子是所有已学技能的卡、只抽一张，拿到就 grant 并发那张 card_taken。
+## 子种子 = round_seed ^ "book:<本局第几本>".hash()（和 roll 的 "cards:<技能>:<第几次>" 同一个意思）
+func grant_book() -> String:
+	if _finished or game == null or game.hero == null or not is_instance_valid(game.hero):
+		return ""
+	var pool: Array = []
+	for index in game.hero.skill_count():
+		if game.hero.skill_level(index) > 0:
+			pool.append_array(_available_cards(String(game.hero.skill_data(index).key)))
+	var draw := RandomNumberGenerator.new()
+	draw.seed = round_seed ^ ("book:%d" % _book_count).hash()
+	_book_count += 1
+	if pool.is_empty():
+		return ""
+	var card := _pick_card(pool, [], _draw_rarity(draw), draw)
+	if card == "" or not grant(card):
+		return ""
+	_emit_taken(DataRegistry.get_skill_upgrade(card))
+	return card
 
 
 ## 本局拿到的卡的 key
@@ -213,9 +237,10 @@ func _odds_row(level: int) -> Dictionary:
 	return row
 
 
-## 掷一次稀有度：白 → 蓝 → 金累积（加起来是 1，数据检查把关）
-func _roll_rarity(draw: RandomNumberGenerator, level: int) -> String:
-	var row := _odds_row(level)
+## 掷一次稀有度：按此刻英雄等级查概率表，白 → 蓝 → 金累积（加起来是 1，数据检查把关）。
+## roll()（三选一）和 grant_book()（升级书）共用
+func _draw_rarity(draw: RandomNumberGenerator) -> String:
+	var row := _odds_row(_hero_level())
 	var dice := draw.randf()
 	var acc := 0.0
 	for rarity in RARITY_KEYS:

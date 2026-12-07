@@ -9,6 +9,7 @@ const REDRAW_SECONDS := 0.2
 const SIZE := Vector2(200.0, 150.0)
 const TEAM_COLORS := {0: Color(0.3, 0.6, 1.0), 1: Color(1.0, 0.3, 0.25), 2: Color(0.85, 0.75, 0.3)}
 const LOOT_COLOR := Color(1.0, 0.82, 0.3)   # 地上的装备：金黄小点（流派档小包同色）
+const BOOK_COLOR := Color(0.3, 0.6, 1.0)    # 地上的升级书（V3-14）：友军蓝小点
 
 var camera: Camera2D = null
 var _signal_command: Node
@@ -166,12 +167,17 @@ func _draw_camp_marker(p: Vector2, radius: float, color: Color, tier: String, ca
 		draw_circle(p, radius, Color(color, 0.9))
 
 
-## 地上的装备（V3-04）：每件一个 2 像素金黄小点，压在营地标记上面；取不到掉落系统就不画
+## 地上小点的颜色（V3-14 抽出来给无头测试用）：装备金黄，升级书友军蓝
+func item_dot_color(item_key: String) -> Color:
+	return BOOK_COLOR if String(item_key).begins_with("book_") else LOOT_COLOR
+
+
+## 地上的装备和升级书（V3-04、14）：每件一个 2 像素小点，压在营地标记上面；取不到掉落系统就不画
 func _draw_ground_items() -> void:
 	if _loot == null or not is_instance_valid(_loot):
 		return
 	for item: Dictionary in _loot.ground_items():
-		draw_circle(_to_map(item["pos"]), 2.0, LOOT_COLOR)
+		draw_circle(_to_map(item["pos"]), 2.0, item_dot_color(String(item["key"])))
 
 
 func _draw_ally_signal_marker() -> void:
