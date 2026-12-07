@@ -74,6 +74,7 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 		"skill_upgrades.cards.blizzard_widen.mods.blizzard.radius_mult", "skill_upgrades.odds[4].gold",
 		"skill_upgrades.cards.blizzard_delegate.mods.blizzard.delegate_radius",
 		"skill_upgrades.cards.water_empower.mods.water_elemental.haste_aura.radius",
+		"skill_upgrades.cards.bolt_chain.mods.storm_bolt.bounce_radius",
 	]:
 		ok(_tuning.has_path(path), "目录里有：%s" % path)
 	# 英雄的血量、护甲在单位表里只是摆设（实际由三围算出来），不该拿给人调

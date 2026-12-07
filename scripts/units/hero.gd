@@ -594,23 +594,27 @@ func _tick_delegated() -> void:
 # 被动技能
 # ---------------------------------------------------------------------------
 
-## 辉煌光环：周围的友军（包括英雄自己）回魔。每帧结算
+## 辉煌光环：周围的友军（包括英雄自己）回魔。每帧结算。
+## 卡：光环增效乘回蓝倍率，秒表给英雄自己再乘一层，扩大范围 / 聚力乘范围
 func _tick_aura(delta: float) -> void:
 	var index := _skill_index("brilliance_aura")
 	if index < 0 or skills[index].level == 0:
 		return
 	var data: SkillData = skills[index].data
-	var rate := float(skills[index].params().get("mana_regen", 0.0))
-	for u in UnitGrid.query(global_position, data.radius_px):
+	var radius := skill_radius(data)
+	var rate := float(skills[index].params().get("mana_regen", 0.0)) * skill_mod(data.key, "mana_regen_mult")
+	var self_rate := rate * skill_mod(data.key, "self_regen_mult")
+	for u in UnitGrid.query(global_position, radius):
 		if u.dead or u.player == null or u.player.team != player.team:
 			continue
-		if u.global_position.distance_to(global_position) > data.radius_px:
+		if u.global_position.distance_to(global_position) > radius:
 			continue
 		if u.max_mana() > 0.0 and u.mana < u.max_mana():
-			u.mana = minf(u.max_mana(), u.mana + rate * delta)
+			u.mana = minf(u.max_mana(), u.mana + (self_rate if u == self else rate) * delta)
 
 
-## 重击：普通攻击命中时有一定几率额外伤害并眩晕。覆盖了单位的攻击流程
+## 重击：普通攻击命中时有一定几率额外伤害并眩晕。覆盖了单位的攻击流程。
+## 卡：加重 / 破甲乘伤害倍率（04 接的），延长乘眩晕倍率，重碾在几率上加一截
 func _perform_attack() -> void:
 	super._perform_attack()
 	var index := _skill_index("bash")
@@ -620,11 +624,17 @@ func _perform_attack() -> void:
 	if not _target_valid(target) or target is BuildingScript:
 		return
 	var p: Dictionary = skills[index].params()
-	if World.rng.randf() >= float(p.get("chance", 0.0)):
+	if World.rng.randf() >= _bash_chance(p):
 		return
 	target.take_damage(float(p.get("damage", 0.0)) * skill_mod("bash", "damage_mult"), self, "spell", true)
 	if is_instance_valid(target) and not target.dead:
-		target.apply_stun(float(p.get("stun", 1.0)))
+		target.apply_stun(float(p.get("stun", 1.0)) * skill_mod("bash", "stun_mult"))
+
+
+## 重击这一击的触发几率：数据里的 chance 加上卡（重碾）的 chance_add，最大 1.0
+func _bash_chance(p: Dictionary) -> float:
+	var add = skill_value("bash", "chance_add")
+	return minf(float(p.get("chance", 0.0)) + (float(add) if add != null else 0.0), 1.0)
 
 
 ## 召唤物离得太远就叫回来。每 0.5 秒看一次

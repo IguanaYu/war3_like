@@ -26,6 +26,20 @@ var shops: Dictionary = {}        # key -> shops.json 里的一家商店（原�
 var skill_upgrades: Dictionary = {}   # key -> skill_upgrades.json 里的一张卡（原始字典，V3-06）
 var skill_upgrade_rules: Dictionary = {}  # skill_upgrades.json 里 cards 以外的规则（稀有度、概率，V3-06）
 var constants: Dictionary = {}
+## 技能卡 mods 里的项目分三类（V3-07 起用写死的名单判断，不再看 _mult 后缀——
+## ally_mana_mult、bounce_mult、recast_mult、avatar_speed_mult 这几个名字以 _mult 结尾却是取值）：
+## 倍率：几个来源相乘，同一个技能可以有多张卡写它
+const SKILL_CARD_MULTIPLIERS := ["damage_mult", "radius_mult", "summon_hp_mult", "summon_damage_mult",
+	"mana_mult", "cooldown_mult", "range_mult", "duration_mult", "mana_regen_mult", "self_regen_mult",
+	"stun_mult", "bonus_mult"]
+## 取值：卡优先，后面的覆盖前面的；同一个技能只许一张卡写它（数据检查拦）
+const SKILL_CARD_VALUES := ["count_set", "summon_armor_type", "channel_seconds", "slow", "delegate_radius",
+	"haste_aura", "ally_mana_mult", "stun_add", "bounce_radius", "bounce_mult", "aoe_stun",
+	"slow_seconds_add", "recast_seconds", "recast_mult", "chance_add", "avatar_speed_mult",
+	"freeze", "split"]
+## 开关：flags 数组里允许出现的
+const SKILL_CARD_FLAGS := ["delegate_cast", "summon_haste_aura", "bounce", "recast", "avatar_haste",
+	"split_on_death"]
 ## 干净的底表副本：文件名 -> 解析后的 JSON（深拷贝）。调数值页面（Tuning）拿它当"默认值"，
 ## 运行时的调参不会改到这里。DataRegistry 里真正在用的那些字典和对象才是被改的对象
 var raw_defaults: Dictionary = {}
@@ -451,12 +465,13 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 	return problems
 
 
-## 技能卡表的检查（V3-06）。doc 是 skill_upgrades.json 整份。对 cards 里每一张卡和概率表检查，
+## 技能卡表的检查（V3-06，07 补全）。doc 是 skill_upgrades.json 整份。对 cards 里每一张卡和概率表检查，
 ## 不满足就返回一行点名的中文（哪张卡、哪个字段、现在是什么）。检查这些：
 ##   1. key、name_cn 非空，name_cn 不超过 10 个字；desc 非空且不超过 40 个字；
-##   2. skill 是已登记的技能；rarity 是 white/blue/gold 之一；
-##   3. mods 的技能 key 存在，项目在下面 stat_names 的名单里（07 只往里加，不改已有的），
-##      以 _mult 结尾的必须是大于 0 的数，flags 必须是数组且每一项是 delegate_cast/summon_haste_aura 之一；
+##   2. skill 是已登记的技能；rarity 是 white/blue/gold 之一；talent 写了就必须是非空字符串
+##      （要和天赋树那一格的英雄相符这条 15 再加）；
+##   3. mods 的技能 key 存在，项目在倍率 / 取值两张名单（上面的常量）或 flags 里，
+##      倍率必须是大于 0 的数，flags 必须是数组且每一项是 SKILL_CARD_FLAGS 之一；
 ##   4. 同一个技能下没有两张卡写同一个取值项目（倍率项目可以重复，拿到时相乘；flags 也可以，并起来）；
 ##   5. odds 非空、第一行 min_hero_level 是 1、逐行递增、每行三个数加起来是 1（差不超过 0.001）。
 ## 查 skill 要用注册表的 skills（reload_all 里已先读进来），取值项目还要对着整份 cards 互查，
@@ -464,10 +479,6 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 func validate_skill_upgrade_table(doc: Dictionary) -> PackedStringArray:
 	var problems := PackedStringArray()
 	var rarities := ["white", "blue", "gold"]
-	var flag_names := ["delegate_cast", "summon_haste_aura"]
-	var stat_names := ["damage_mult", "radius_mult", "summon_hp_mult", "summon_damage_mult", "mana_mult",
-		"cooldown_mult", "range_mult", "duration_mult", "count_set", "summon_armor_type", "channel_seconds",
-		"slow", "flags", "delegate_radius", "haste_aura"]
 	var cards = doc.get("cards", {})
 	if not cards is Dictionary:
 		problems.append("skill_upgrades.json 的 cards 必须是字典，现在是 %s" % str(cards))
@@ -494,6 +505,9 @@ func validate_skill_upgrade_table(doc: Dictionary) -> PackedStringArray:
 		var rarity := String(card.get("rarity", ""))
 		if not rarities.has(rarity):
 			problems.append("skill_upgrades.json 的卡 %s 的 rarity 必须是 white/blue/gold 之一，现在是 %s" % [card_key, rarity])
+		var talent = card.get("talent")
+		if talent != null and (not (talent is String) or String(talent).is_empty()):
+			problems.append("skill_upgrades.json 的卡 %s 的 talent 必须是非空字符串（天赋树那一格的 key），现在是 %s" % [card_key, str(talent)])
 		var mods = card.get("mods")
 		if mods == null:
 			problems.append("skill_upgrades.json 的卡 %s 没有 mods，拿到它就没有效果" % card_key)
@@ -511,19 +525,20 @@ func validate_skill_upgrade_table(doc: Dictionary) -> PackedStringArray:
 				continue
 			for stat in stat_mods:
 				var stat_name := String(stat)
-				if not stat_names.has(stat_name):
+				var is_multiplier: bool = SKILL_CARD_MULTIPLIERS.has(stat_name)
+				if not is_multiplier and not SKILL_CARD_VALUES.has(stat_name) and stat_name != "flags":
 					problems.append("skill_upgrades.json 的卡 %s 的 mods.%s 有不认识的项 %s" % [card_key, String(mod_skill), stat_name])
 				var value = stat_mods[stat]
-				if stat_name.ends_with("_mult") and (not _is_number(value) or float(value) <= 0.0):
+				if is_multiplier and (not _is_number(value) or float(value) <= 0.0):
 					problems.append("skill_upgrades.json 的卡 %s 的 mods.%s.%s 必须是大于 0 的数，现在是 %s" % [card_key, String(mod_skill), stat_name, str(value)])
 				if stat_name == "flags":
 					if not value is Array:
 						problems.append("skill_upgrades.json 的卡 %s 的 mods.%s.flags 必须是数组，现在是 %s" % [card_key, String(mod_skill), str(value)])
 					else:
 						for flag in value:
-							if not flag_names.has(String(flag)):
-								problems.append("skill_upgrades.json 的卡 %s 的 mods.%s.flags 里有 %s，只允许 delegate_cast/summon_haste_aura" % [card_key, String(mod_skill), str(flag)])
-				elif not stat_name.ends_with("_mult"):
+							if not SKILL_CARD_FLAGS.has(String(flag)):
+								problems.append("skill_upgrades.json 的卡 %s 的 mods.%s.flags 里有 %s，只允许 %s" % [card_key, String(mod_skill), str(flag), "/".join(SKILL_CARD_FLAGS)])
+				elif not is_multiplier:
 					# 取值项目：同一个技能下只许一张卡写它（别的卡再写会互相覆盖）
 					var owners: Dictionary = value_owners.get(String(mod_skill), {})
 					if owners.has(stat_name):

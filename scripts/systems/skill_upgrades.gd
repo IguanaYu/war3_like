@@ -153,7 +153,7 @@ func card_mods() -> Dictionary:
 						if not merged.has(flag):
 							merged.append(flag)
 					target["flags"] = merged
-				elif stat_name.ends_with("_mult") and target.has(stat):
+				elif DataRegistry.SKILL_CARD_MULTIPLIERS.has(stat_name) and target.has(stat):
 					target[stat] = float(target[stat]) * float(value)
 				else:
 					target[stat] = value

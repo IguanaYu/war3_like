@@ -91,18 +91,22 @@ static func _storm_bolt(hero, data: SkillData, p: Dictionary, target) -> void:
 	# 一道金光飞过去，到了再炸开。伤害是即时结算的，光只是给人看的
 	Fx.bolt(hero.global_position + Vector2(0.0, -24.0), target.global_position, Fx.HOLY, 0.15)
 	Fx.burst(target.global_position, Fx.HOLY, 8, 0.3, 40.0)
-	# 伤害吃装备等加的倍率（雷霆护符）
+	# 伤害吃装备等加的倍率（雷霆护符），眩晕时间加卡上加的几秒（余震）
 	target.take_damage(float(p.get("damage", 0.0)) * hero.skill_mod(data.key, "damage_mult"), hero, "spell", true)
 	# 目标可能被这一锤打死了
 	if is_instance_valid(target) and not target.dead:
-		target.apply_stun(float(p.get("stun", 0.0)))
+		var stun_add = hero.skill_value(data.key, "stun_add")
+		target.apply_stun(float(p.get("stun", 0.0)) + (float(stun_add) if stun_add != null else 0.0))
 
 
 static func _thunder_clap(hero, data: SkillData, p: Dictionary) -> void:
 	var center: Vector2 = hero.global_position
-	# 范围和伤害都吃装备等加的倍率（雷霆护符）
+	# 范围和伤害都吃装备等加的倍率（雷霆护符、扩震）
 	var radius: float = hero.skill_radius(data)
 	var damage: float = float(p.get("damage", 0.0)) * hero.skill_mod(data.key, "damage_mult")
+	# 减速时间加卡上加的几秒（长震）
+	var slow_add = hero.skill_value(data.key, "slow_seconds_add")
+	var slow_seconds := float(p.get("slow_seconds", 4.0)) + (float(slow_add) if slow_add != null else 0.0)
 	Fx.ring(center, radius, Fx.SLOW, 0.45)
 	Fx.burst(center, Fx.SLOW, 14, 0.4, radius * 0.8)
 	for u in UnitGrid.query(center, radius):
@@ -112,15 +116,21 @@ static func _thunder_clap(hero, data: SkillData, p: Dictionary) -> void:
 			continue
 		u.take_damage(damage, hero, "spell", true)
 		if is_instance_valid(u) and not u.dead:
-			u.apply_slow(float(p.get("slow", 0.5)), float(p.get("slow_seconds", 4.0)))
+			u.apply_slow(float(p.get("slow", 0.5)), slow_seconds)
 
 
 static func _avatar(hero, p: Dictionary) -> void:
-	var duration := float(p.get("duration", 60.0))
-	hero.add_timed_modifier("avatar", "max_hp", float(p.get("hp", 0.0)), 1.0, duration)
-	hero.add_timed_modifier("avatar", "armor", float(p.get("armor", 0.0)), 1.0, duration)
-	hero.add_timed_modifier("avatar", "attack_damage", float(p.get("damage", 0.0)), 1.0, duration)
-	hero.heal(float(p.get("hp", 0.0)))
+	# 持续时间、三项加成各吃卡的倍率（持久、强化）
+	var duration: float = float(p.get("duration", 60.0)) * hero.skill_mod("avatar", "duration_mult")
+	var bonus: float = hero.skill_mod("avatar", "bonus_mult")
+	hero.add_timed_modifier("avatar", "max_hp", float(p.get("hp", 0.0)) * bonus, 1.0, duration)
+	hero.add_timed_modifier("avatar", "armor", float(p.get("armor", 0.0)) * bonus, 1.0, duration)
+	hero.add_timed_modifier("avatar", "attack_damage", float(p.get("damage", 0.0)) * bonus, 1.0, duration)
+	# 疾行：期间移动速度再乘一截
+	var speed_mult = hero.skill_value("avatar", "avatar_speed_mult")
+	if hero.skill_flags("avatar").has("avatar_haste") and speed_mult != null:
+		hero.add_timed_modifier("avatar", "move_speed", 0.0, float(speed_mult), duration)
+	hero.heal(float(p.get("hp", 0.0)) * bonus)
 	Fx.ring(hero.global_position, 90.0, Fx.HOLY, 0.6)
 	Fx.text(hero.global_position + Vector2(0.0, -70.0), "天神下凡", Fx.HOLY)
 
@@ -130,12 +140,14 @@ static func _mass_teleport(hero, data: SkillData, target) -> void:
 		return
 	var dest: Vector2 = target.center() if target is BuildingScript else target.global_position
 	var source: Vector2 = hero.global_position
-	Fx.ring(source, data.radius_px, Fx.TELEPORT, 0.5)
+	# 能带走的范围吃卡的倍率（远行）
+	var radius: float = hero.skill_radius(data)
+	Fx.ring(source, radius, Fx.TELEPORT, 0.5)
 	var movers: Array = [hero]
-	for u in UnitGrid.query(hero.global_position, data.radius_px):
+	for u in UnitGrid.query(hero.global_position, radius):
 		if not _is_ally_of(hero, u):
 			continue
-		if u.global_position.distance_to(hero.global_position) <= data.radius_px:
+		if u.global_position.distance_to(hero.global_position) <= radius:
 			movers.append(u)
 	for i in movers.size():
 		var offset := Vector2.from_angle(TAU * float(i) / float(movers.size())) * 70.0

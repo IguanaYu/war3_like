@@ -214,14 +214,24 @@
         "radius_mult": "范围倍率（1.18 = +18%）", "damage_mult": "伤害倍率", "mana_mult": "耗蓝倍率（0.8 = 省 20%）", "cooldown_mult": "冷却倍率",
         "range_mult": "施法距离倍率", "duration_mult": "持续时间倍率", "summon_hp_mult": "召唤物血量倍率", "summon_damage_mult": "召唤物攻击倍率",
         "channel_seconds": "引导总时长（秒）", "delegate_radius": "代放时落点离水元素多远（像素）",
-        "mult": "减速后的移速（0.7 = 70%）", "seconds": "持续秒数", "radius": "范围（像素）", "move_speed_mult": "移动速度倍率"}},
+        "mult": "减速后的移速（0.7 = 70%）", "seconds": "持续秒数", "radius": "范围（像素）", "move_speed_mult": "移动速度倍率",
+        "mana_regen_mult": "回蓝倍率", "self_regen_mult": "英雄自己回蓝倍率", "ally_mana_mult": "友军耗蓝倍率",
+        "stun_add": "眩晕加几秒", "stun_mult": "眩晕时间倍率", "bounce_radius": "连锁弹多远（像素）", "bounce_mult": "连锁伤害倍率",
+        "slow_seconds_add": "减速时间加几秒", "recast_seconds": "几秒内能再放", "recast_mult": "第二下伤害倍率",
+        "chance_add": "触发几率加多少（0.1 = 加一成）", "bonus_mult": "加成倍率", "avatar_speed_mult": "期间移动速度倍率",
+        "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率"}},
       {"path": "mods.*.*.*", "name_cn": "效果", "min": 0.01,
        "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
         "brilliance_aura": "辉煌光环", "mass_teleport": "群体传送", "avatar": "天神下凡",
         "radius_mult": "范围倍率（1.18 = +18%）", "damage_mult": "伤害倍率", "mana_mult": "耗蓝倍率（0.8 = 省 20%）", "cooldown_mult": "冷却倍率",
         "range_mult": "施法距离倍率", "duration_mult": "持续时间倍率", "summon_hp_mult": "召唤物血量倍率", "summon_damage_mult": "召唤物攻击倍率",
         "channel_seconds": "引导总时长（秒）", "delegate_radius": "代放时落点离水元素多远（像素）",
-        "mult": "减速后的移速（0.7 = 70%）", "seconds": "持续秒数", "radius": "范围（像素）", "move_speed_mult": "移动速度倍率"}}
+        "mult": "减速后的移速（0.7 = 70%）", "seconds": "持续秒数", "radius": "范围（像素）", "move_speed_mult": "移动速度倍率",
+        "mana_regen_mult": "回蓝倍率", "self_regen_mult": "英雄自己回蓝倍率", "ally_mana_mult": "友军耗蓝倍率",
+        "stun_add": "眩晕加几秒", "stun_mult": "眩晕时间倍率", "bounce_radius": "连锁弹多远（像素）", "bounce_mult": "连锁伤害倍率",
+        "slow_seconds_add": "减速时间加几秒", "recast_seconds": "几秒内能再放", "recast_mult": "第二下伤害倍率",
+        "chance_add": "触发几率加多少（0.1 = 加一成）", "bonus_mult": "加成倍率", "avatar_speed_mult": "期间移动速度倍率",
+        "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率"}}
      ]
     }
    ]

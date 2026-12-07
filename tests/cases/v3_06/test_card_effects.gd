@@ -25,6 +25,11 @@ var _card_nodes: Array = []        # 本测试建的技能卡系统和假 game�
 class FakeGame extends Node:
 	var hero = null
 
+	## 07 起带 talent 的卡进池前要问 game.has_talent；假关卡一律答"没买"（07 的 test_skill_cards_two
+	## 里有一个会答"买了"的版本）
+	func has_talent(_key: String) -> bool:
+		return false
+
 
 func setup() -> void:
 	World.reset()

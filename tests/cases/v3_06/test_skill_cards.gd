@@ -3,7 +3,7 @@ extends "res://tests/support/test_case.gd"
 ##   数据：16 张卡、装载无错误、validate_skill_upgrade_table 对改坏的字典逐条点名；
 ##   抽卡：花一点抽一次、结果按种子定住、1 到 2 级不出金、概率随等级、往下找和补齐、
 ##   不重复、池子快空、选走和战报、grant 和合并、调数值改了卡的数值跟着变；
-##   目录：Tuning 的 skill_upgrades 分支能落到表上、技能卡分组正好 36 项。
+##   目录：Tuning 的 skill_upgrades 分支能落到表上、技能卡分组正好 74 项（07 加卡后）。
 
 const TEST_SAVE := "user://test_v3_06_cards_save.json"
 
@@ -92,10 +92,10 @@ func _gold_ratio(upgrades, level: int, rolls: int) -> float:
 # 数据
 # ---------------------------------------------------------------------------
 
-## 16 张卡、装载无错误、概率表 5 行；五种改坏各返回一行点名的错误；
+## 48 张卡（06 的 16 + 07 的 32）、装载无错误、概率表 5 行；五种改坏各返回一行点名的错误；
 ## 同一个技能两张卡写同一个取值项目也被拦
 func test_data() -> void:
-	eq(DataRegistry.skill_upgrades.size(), 16, "16 张卡")
+	eq(DataRegistry.skill_upgrades.size(), 48, "48 张卡")
 	eq((DataRegistry.skill_upgrade_rules["odds"] as Array).size(), 5, "概率表 5 行")
 	eq(DataRegistry.load_errors.size(), 0, "底表装载没有错误")
 	eq(DataRegistry.validate_skill_upgrade_table(_card_doc()).size(), 0, "正常的表查不出问题")
@@ -396,7 +396,7 @@ func test_grant_and_merge() -> void:
 # 目录
 # ---------------------------------------------------------------------------
 
-## 四条路径都能落到表上；技能卡分组正好 36 项；概率路径改的是正在用的规则表
+## 四条路径都能落到表上；技能卡分组正好 74 项（06 是 36，07 加了 38 项）；概率路径改的是正在用的规则表
 func test_catalog() -> void:
 	var tuning = tree.root.get_node("Tuning")
 	for path in [
@@ -410,7 +410,7 @@ func test_catalog() -> void:
 	for entry in tuning.entries():
 		if String(entry["group"]) == "cards":
 			cards_count += 1
-	eq(cards_count, 36, "技能卡分组正好 36 项（15 项概率 + 21 项卡片数值）")
+	eq(cards_count, 74, "技能卡分组正好 74 项（15 项概率 + 59 项卡片数值）")
 	# 改了要落在正在用的数据上
 	ok(bool(tuning.set_value("skill_upgrades.odds[4].gold", 0.5, false)["ok"]), "改 14 级起的金卡机会")
 	near(float(DataRegistry.skill_upgrade_rules["odds"][4]["gold"]), 0.5, 0.0001, "写进了正在用的概率表")
