@@ -146,7 +146,8 @@ func _on_level_ended(result: String) -> void:
 func _save_result() -> void:
 	var stats: Dictionary = _pending_result["stats"]
 	_pending_result["gain"] = SaveData.record_result(_pending_result["level"],
-		_pending_result["outcome"] == "victory", float(stats.get("time", 0.0)), int(stats.get("camps_cleared", 0)))
+		_pending_result["outcome"] == "victory", float(stats.get("time", 0.0)), int(stats.get("camps_cleared", 0)),
+		int(stats.get("kills", 0)), float(stats.get("cells_moved", 0.0)))
 
 
 func _show_result() -> void:

@@ -174,7 +174,7 @@ func test_result_retry_only_pays_once_and_navigation_remains_available() -> void
 	shell.result_screen.save_requested.emit()
 	shell.result_screen.save_requested.emit()
 	SaveData.load_data()
-	eq(SaveData.merits, 100, "重试成功只结算一次")
+	eq(SaveData.merits, 150, "重试成功只结算一次（首通 100 + 额外的 50，V3-12）")
 	ok(SaveData.is_level_unlocked("standard") and shell.result_screen._next_button.visible, "保存成功解锁下一关")
 
 
@@ -187,7 +187,7 @@ func test_old_result_timer_cannot_pause_the_new_game() -> void:
 	await frames(5)
 	shell.start_level("standard")
 	await frames(RESULT_FRAMES)
-	eq(SaveData.merits, 100, "旧关卡的重复通知只入账一次")
+	eq(SaveData.merits, 150, "旧关卡的重复通知只入账一次（首通 100 + 额外的 50，V3-12）")
 	ok(not shell.result_screen.visible and not tree.paused, "旧计时器没有打开结算或暂停新关卡")
 	eq(shell.game.level_key, "standard", "保留新关卡")
 

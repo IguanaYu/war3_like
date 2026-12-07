@@ -193,7 +193,7 @@ func test_victory_unlocks_and_offers_the_next_level() -> void:
 	eq(shell.result_screen.title_text(), "胜 利", "胜利")
 	ok(shell.result_screen.next_level_key == "standard", "下一关是第二关")
 	ok(shell.result_screen._next_button.visible, "有下一关按钮")
-	eq(SaveData.merits - merits_before, 100, "通关功勋记进存档")
+	eq(SaveData.merits - merits_before, 150, "通关功勋记进存档（首通多 50，V3-12）")
 	ok(SaveData.is_level_unlocked("standard"), "第二关解锁了")
 	shell._on_next_level()
 	await frames(3)

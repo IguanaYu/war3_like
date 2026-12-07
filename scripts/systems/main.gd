@@ -343,7 +343,42 @@ func get_result_stats() -> Dictionary:
 		"camps_cleared": camps_cleared_by(ally_player()),
 		"camps_total": World.camps.size(),
 		"wallet": wallet.snapshot() if wallet != null and is_instance_valid(wallet) else {},
+		"cells_moved": hero.distance_moved / float(DataRegistry.meta.get("rules", {}).get("move_cell_px", 32)) if hero != null and is_instance_valid(hero) else 0.0,
+		"next_key_level": _next_key_level(),
+		"xp_to_key_level": _xp_to_next_key_level(),
+		"lost_wave": _lost_wave_text(),
+		"spent_self": int(wallet.snapshot().get("spent_on_self", 0)),
+		"spent_ally": int(wallet.snapshot().get("spent_on_ally", 0)),
 	}
+
+
+## 下一个能学大招的等级；都到了返回 0
+func _next_key_level() -> int:
+	if hero == null or not is_instance_valid(hero):
+		return 0
+	for l in DataRegistry.hero_rules.get("ultimate_min_hero_level", []):
+		if int(l) > hero.level:
+			return int(l)
+	return 0
+
+
+func _xp_to_next_key_level() -> float:
+	var next := _next_key_level()
+	return maxf(0.0, hero.xp_for_level(next) - hero.xp) if next > 0 else -1.0
+
+
+## 没守住的是哪一波（结算时还在场的那一波）。没有在场的就是空串
+func _lost_wave_text() -> String:
+	var waves = enemy_wave_controller()
+	if waves == null:
+		return ""
+	var state: Dictionary = waves.snapshot()
+	for id: String in state["waves"]:
+		var wave: Dictionary = state["waves"][id]
+		if wave["state"] in ["active", "retreating"]:
+			return "%s 的大波" % GameClock.format(float(wave["launch_at"])) if bool(wave.get("big", false)) \
+				else "%s 那波" % GameClock.format(float(wave["launch_at"]))
+	return ""
 
 
 func _on_unit_died(_unit, killer) -> void:

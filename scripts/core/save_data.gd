@@ -5,7 +5,6 @@ const FILE_PATH := "user://war3_like_save.json"
 const VERSION := 2
 const FIRST_LEVEL := "tutorial"
 const DEFAULT_HERO := "hu_archmage"
-const REPLAY_MERIT_RATIO := 0.3
 ## JSON 的数字以双精度浮点读入，这是能无损保存的最大整数。
 const MAX_EXACT_INTEGER := 9007199254740991
 
@@ -60,6 +59,12 @@ func _load_fields(data: Dictionary) -> void:
 			var camps = saved.get("camps")
 			if _is_nonnegative_number(camps):
 				record["camps"] = _read_integer(camps, MAX_EXACT_INTEGER)
+			var kills = saved.get("kills")
+			if _is_nonnegative_number(kills):
+				record["kills"] = _read_integer(kills, MAX_EXACT_INTEGER)
+			var cells = saved.get("cells")
+			if _is_nonnegative_number(cells):
+				record["cells"] = float(cells)
 			if not record.is_empty():
 				best[key] = record
 	_unlocked = _read_known_keys(data.get("unlocked", []), DataRegistry.levels)
@@ -170,25 +175,31 @@ func is_level_cleared(level_key: String) -> bool:
 
 
 ## 返回写盘成功后获得的功勋。返回 -1 时，整次结算可以重试。
-func record_result(level: Dictionary, victory: bool, seconds: float, camps_cleared: int) -> int:
+## 第一次通关有额外奖励，重复通关只有基础的，输了不扣：清营的功勋照给，再补一点安慰（V3-12）
+func record_result(level: Dictionary, victory: bool, seconds: float, camps_cleared: int,
+		kills: int = 0, cells_moved: float = 0.0) -> int:
 	var key := String(level.get("key", ""))
-	if not DataRegistry.levels.has(key) or not _is_nonnegative_number(seconds) or camps_cleared < 0:
+	if not DataRegistry.levels.has(key) or not _is_nonnegative_number(seconds) or camps_cleared < 0 \
+			or kills < 0 or not _is_nonnegative_number(cells_moved):
 		return -1
 	var next := _snapshot()
 	var reward: Dictionary = level.get("reward", {})
+	var rules: Dictionary = DataRegistry.meta.get("rules", {})
 	var gain := camps_cleared * int(reward.get("merit_per_camp", 10))
 	if victory:
 		gain += int(reward.get("merit_win", 100))
 		var record: Dictionary = next["best"].get(key, {})
-		if not record.is_empty():
-			gain = int(float(gain) * REPLAY_MERIT_RATIO)
+		if record.is_empty():
+			gain += int(rules.get("first_clear_bonus", 50))
 		record["time"] = minf(float(record.get("time", seconds)), seconds)
 		record["camps"] = maxi(int(record.get("camps", 0)), camps_cleared)
+		record["kills"] = maxi(int(record.get("kills", 0)), kills)
+		record["cells"] = minf(float(record.get("cells", cells_moved)), cells_moved)
 		next["best"][key] = record
 		for next_key in level.get("unlocks", []):
 			next["unlocked"].append(next_key)
 	else:
-		gain = int(float(gain) * 0.5)
+		gain += int(rules.get("defeat_consolation", 20))
 	var applied_gain := mini(gain, MAX_EXACT_INTEGER - merits)
 	next["merits"] = merits + applied_gain
 	return applied_gain if _commit(next) else -1

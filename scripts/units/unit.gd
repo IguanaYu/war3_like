@@ -64,6 +64,7 @@ var guard_pos := Vector2.ZERO      # 站岗点：自动索敌追出去超过 lea
 var attack_target: Node = null     # 正在攻击的单位或建筑
 var provoked: bool = false         # 野怪被玩家"点名"了（进攻信号点在营地上）：此后和谁都打（PR7）
 var last_combat_at: float = -INF   # 最近一次出手 / 受伤 / 施法的游戏时间（V2-02，脱战判定用）
+var distance_moved: float = 0.0     # 这一局一共走了多远（像素），个人记录用（V3-12）
 # 托管营地守卫（V2-05）：新营地（tier light/medium/heavy）的守卫不走旧自动索敌
 var camp_guard: Node = null
 var camp_guard_slot_pos := Vector2.ZERO
@@ -242,6 +243,7 @@ func _tick_common(delta: float) -> void:
 	if velocity.length_squared() > 1.0:
 		_walk_phase += delta * 14.0
 		body_sprite.position.y = -absf(sin(_walk_phase)) * 3.0
+		distance_moved += velocity.length() * delta
 	else:
 		_walk_phase = 0.0
 		body_sprite.position.y = 0.0

@@ -37,5 +37,11 @@
   {"key": "blade", "name_cn": "淬毒之刃", "cost": 80, "damage": 6, "desc": "攻击 +6"}
  ],
  "equip_slots": 2,
- "_item_note": "装备用功勋买一次就永久拥有；每局最多带 equip_slots 件，开局就生效。stats 是 [力量, 敏捷, 智力]"
+ "_item_note": "装备用功勋买一次就永久拥有；每局最多带 equip_slots 件，开局就生效。stats 是 [力量, 敏捷, 智力]",
+ "rules": {
+  "first_clear_bonus": 50,
+  "defeat_consolation": 20,
+  "move_cell_px": 32,
+  "_note": "功勋规则（V3-12）：第一次通关额外给多少、输了补多少。个人记录里的英雄跑动量按格子记，一格 32 像素。都是起步数，试玩再调"
+ }
 }

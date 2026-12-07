@@ -618,6 +618,14 @@
     {
      "name_cn": "装备格",
      "items": [{"path": "meta.equip_slots", "name_cn": "最多带几件装备", "int": true, "min": 0, "max": 6}]
+    },
+    {
+     "name_cn": "功勋规则",
+     "effect": "live",
+     "items": [
+      {"path": "meta.rules.first_clear_bonus", "name_cn": "第一次通关额外给多少功勋", "int": true, "min": 0},
+      {"path": "meta.rules.defeat_consolation", "name_cn": "输了补多少功勋", "int": true, "min": 0}
+     ]
     }
    ]
   },

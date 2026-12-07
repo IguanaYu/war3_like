@@ -1,5 +1,6 @@
 extends "res://tests/support/test_case.gd"
-## PR7 验收（存档）：新存档、结算加功勋和解锁、重复通关只给三成、失败给一半、读档、坏文件不当机。
+## PR7 验收（存档）：新存档、结算加功勋和解锁、读档、坏文件不当机。
+## 功勋规则按 V3-12 改：第一次通关额外给 50，重复通关只有基础的，失败清营照给再补 20。
 
 const TEST_PATH := "user://test_save.json"
 
@@ -34,8 +35,8 @@ func test_new_save_unlocks_only_the_first_level() -> void:
 
 func test_victory_adds_merit_and_unlocks_the_next_level() -> void:
 	var gain: int = SaveData.record_result(tutorial, true, 500.0, 2)
-	eq(gain, 120, "通关 100 + 两个营地 20")
-	eq(SaveData.merits, 120, "功勋记在账上")
+	eq(gain, 170, "首通：100 + 两个营地 20 + 首通的 50")
+	eq(SaveData.merits, 170, "功勋记在账上")
 	ok(SaveData.is_level_unlocked("standard"), "第二关解锁了")
 	ok(not SaveData.is_level_unlocked("boss"), "第三关还锁着")
 	near(float(SaveData.best_result("tutorial")["time"]), 500.0, 0.001, "记下最快通关时间")
@@ -43,17 +44,17 @@ func test_victory_adds_merit_and_unlocks_the_next_level() -> void:
 	ok(FileAccess.file_exists(TEST_PATH), "存档写到了文件里")
 
 
-func test_replaying_a_cleared_level_gives_thirty_percent() -> void:
+func test_replaying_a_cleared_level_gives_the_base_merit() -> void:
 	SaveData.record_result(tutorial, true, 500.0, 0)
-	eq(SaveData.record_result(tutorial, true, 400.0, 0), 30, "再通关一次只给 30")
+	eq(SaveData.record_result(tutorial, true, 400.0, 0), 100, "再通关一次给基础的 100")
 	near(float(SaveData.best_result("tutorial")["time"]), 400.0, 0.001, "但更快的时间会记下来")
 	SaveData.record_result(tutorial, true, 600.0, 0)
 	near(float(SaveData.best_result("tutorial")["time"]), 400.0, 0.001, "更慢的不覆盖")
 
 
-func test_defeat_gives_half_camp_merit_and_unlocks_nothing() -> void:
-	eq(SaveData.record_result(standard, false, 300.0, 2), 10, "失败：两个营地的一半，10")
-	eq(SaveData.merits, 10, "只有这一点")
+func test_defeat_gives_full_camp_merit_plus_consolation_and_unlocks_nothing() -> void:
+	eq(SaveData.record_result(standard, false, 300.0, 2), 40, "失败：两个营地照给，再补 20")
+	eq(SaveData.merits, 40, "只有这一点")
 	ok(not SaveData.is_level_unlocked("boss"), "失败不解锁下一关")
 	ok(not SaveData.is_level_cleared("standard"), "失败不算通关")
 
