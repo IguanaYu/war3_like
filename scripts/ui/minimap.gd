@@ -195,6 +195,9 @@ func _draw_ally_signal_marker() -> void:
 func _draw_enemy_forecast() -> void:
 	if _enemy_forecast.is_empty():
 		return
+	# 平时只预告、不画路线（V3-10）：预警了才画
+	if String(_enemy_forecast.get("state", "")) == "scheduled":
+		return
 	var points: PackedVector2Array = _enemy_forecast["route_points"]
 	var color := Color(1.0, 0.4, 0.24, 0.9)
 	for i in range(1, points.size()):

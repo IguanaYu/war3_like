@@ -13,6 +13,10 @@ signal battle_feedback(payload: Dictionary)
 ## 玩家对 AI 队友发了信号。kind = "attack" / "defend"（PR4）
 signal ally_signal(kind: String, world_pos: Vector2)
 
+## 脚本敌军的一波被全歼（V3-10）。big 是这波是不是大波：守住了大波才发奖励。
+## 撤退离场（解散）不算守住，不发这个信号
+signal wave_cleared(wave_id: String, big: bool)
+
 ## 某势力升到新科技等级（PR2 起由建筑升级触发）
 signal tier_changed(player_id: int, tier: int)
 

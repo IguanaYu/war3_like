@@ -43,6 +43,7 @@ var _bases: Dictionary = {}
 var _kills_by_hero := 0
 var _end_timer: float = END_CHECK_SECONDS
 var _hero_bonus_sources: Array = []   # 开局天赋 / 装备的来源记录（V2-01，供英雄属性详情）
+var _wave_clear_owed := 0             # 守住大波时英雄倒着的欠账笔数（V3-10，复活时补发）
 
 @onready var ground: Node2D = $Ground
 @onready var camera: Camera2D = $Camera2D
@@ -114,6 +115,9 @@ func _ready() -> void:
 	skill_upgrades.name = "SkillUpgrades"
 	add_child(skill_upgrades)
 	skill_upgrades.configure(self, round_seed)
+	# 守住大波的奖励（V3-10）：全歼大波给英雄经验；英雄倒着就记一笔，复活那一帧再给
+	EventBus.wave_cleared.connect(_on_wave_cleared)
+	hero.respawned.connect(_on_hero_respawned)
 	hud.setup(self)
 	# 注入世界输入门控和友军信号同步入口（V2-04）
 	hero_command.setup_context(
@@ -135,6 +139,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if EventBus.tuning_changed.is_connected(_on_tuning_changed):
 		EventBus.tuning_changed.disconnect(_on_tuning_changed)
+	if EventBus.wave_cleared.is_connected(_on_wave_cleared):
+		EventBus.wave_cleared.disconnect(_on_wave_cleared)
 
 
 ## 把局外养成应用到这一局：天赋加到英雄或队友身上，带着的装备开局就生效。
@@ -360,6 +366,66 @@ func _on_unit_damaged(unit, amount: float, source) -> void:
 		Fx.text(unit.global_position + Vector2(0.0, -unit.sprite_height() - 26.0), "-%d" % int(amount), Fx.BLOOD)
 	elif hero_dealt:
 		Fx.text(unit.global_position + Vector2(0.0, -unit.sprite_height() - 22.0), "-%d" % int(amount), Fx.DAMAGE)
+
+
+## 守住大波的奖励（V3-10）：全歼一波大波，英雄不到保底等级直接补到那一级，
+## 已经到了的给固定的一笔。小波全灭没有奖励也不发卡；英雄这时倒下的记一笔欠着
+func _on_wave_cleared(wave_id: String, big: bool) -> void:
+	if ended or not big:
+		return
+	if hero == null or not is_instance_valid(hero):
+		return
+	if hero.dead:
+		_wave_clear_owed += 1
+		return
+	_grant_wave_clear(wave_id)
+
+
+## 欠账的奖励等英雄复活（hero.respawned）再发
+func _on_hero_respawned(_hero: Node) -> void:
+	while _wave_clear_owed > 0:
+		_wave_clear_owed -= 1
+		_grant_wave_clear("")
+
+
+## 发奖励：补经验、庆祝（金色圈 + 守住了！+ 音效）、发一张 wave_cleared 战报
+func _grant_wave_clear(wave_id: String) -> void:
+	var controller = enemy_wave_controller()
+	var rules: Dictionary = controller.snapshot().get("clear_reward", {}) if controller != null else {}
+	var floor_level := int(rules.get("floor_level", 6))
+	var flat_xp := float(rules.get("flat_xp", 0.0))
+	# 不到保底等级的：直接补到那一级；已经到了的：给固定的一笔
+	var amount: float = maxf(0.0, hero.xp_for_level(floor_level) - hero.xp) if hero.level < floor_level else flat_xp
+	var level_before: int = hero.level
+	var xp_before: float = hero.xp
+	var points_before: int = hero.skill_points
+	hero.gain_xp(amount)
+	var ally_hall = side("ally")["hall"]
+	if is_instance_valid(ally_hall):
+		Fx.ring(ally_hall.center(), 120.0, Fx.HOLY, 0.9)
+	Fx.text(hero.global_position + Vector2(0.0, -hero.sprite_height() - 40.0), "守住了！", Fx.HOLY)
+	Audio.play("camp")
+	# 战报的行照清营卡那套（camp.gd 的 _hero_delta_lines）：先给经验再比
+	var lines: Array = []
+	if absf(hero.xp - xp_before) > 0.0001:
+		lines.append({"audience": "hero", "label": "经验", "before": xp_before, "after": hero.xp,
+			"delta": hero.xp - xp_before, "unit": "点"})
+	if hero.level != level_before:
+		lines.append({"audience": "hero", "label": "等级", "before": float(level_before), "after": float(hero.level),
+			"delta": float(hero.level - level_before), "unit": "级"})
+		lines.append({"audience": "hero", "label": "技能点", "before": float(points_before), "after": float(hero.skill_points),
+			"delta": float(hero.skill_points - points_before), "unit": "点"})
+	# 到了保底等级（大招的门槛）的那一下，提一句
+	if level_before < floor_level and hero.level >= floor_level:
+		lines.append({"audience": "hero", "label": "大招", "text": "可以学大招了"})
+	EventBus.battle_feedback.emit({
+		"kind": "wave_cleared",
+		"title": "守住了 %s 的大波！" % GameClock.format(GameClock.now),
+		"source_id": "wave_cleared:" + wave_id if wave_id != "" else "wave_cleared:owed",
+		"world_pos": hero.global_position,
+		"priority": 2,
+		"lines": lines,
+	})
 
 
 ## 调数值页面改了一个数值（EventBus.tuning_changed）。场上的单位、工人、英雄和两个 AI 在开局时

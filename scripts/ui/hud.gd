@@ -170,8 +170,10 @@ func refresh() -> void:
 
 func _refresh_enemy_wave() -> void:
 	var controller = main.enemy_wave_controller()
-	var forecast: Dictionary = controller.snapshot()["forecast"] if is_instance_valid(controller) else {}
-	minimap.set_enemy_forecast(forecast)
+	var state: Dictionary = controller.snapshot() if is_instance_valid(controller) else {}
+	var forecast: Dictionary = state.get("forecast", {})
+	# 平时只预告、不画路线（V3-10）：小地图预警了才画
+	minimap.set_enemy_forecast({} if String(forecast.get("state", "")) == "scheduled" else forecast)
 	_wave_warning.visible = not forecast.is_empty()
 	if forecast.is_empty():
 		return
@@ -181,8 +183,15 @@ func _refresh_enemy_wave() -> void:
 			_wave_title.text = "%s · %d 秒后出击" % [source, ceili(forecast["seconds_left"])]
 		"waiting":
 			_wave_title.text = "%s · 出击延后" % source
+		"scheduled":
+			# 平时也在的预告（V3-10）：几点、从哪出发；大波在最前面标出来
+			var big: bool = bool(state.get("waves", {}).get(String(forecast["wave_id"]), {}).get("big", false))
+			_wave_title.text = ("大波 · " if big else "") + "下一波 %s · 从%s出发" % [UITheme.clock(float(forecast["launch_at"])), source]
 		_:
 			_wave_title.text = "兽族已出击 · %s" % source
+	# 平时的预告是灰的，预警、延后和已出击才是红的
+	_wave_title["theme_override_colors/font_color"] = UITheme.COLOR_BAD \
+		if String(forecast["state"]) != "scheduled" else UITheme.COLOR_DIM
 	var names: Array[String] = []
 	for item: Dictionary in forecast["units"]:
 		names.append("%s ×%d" % [item["name"], item["count"]])

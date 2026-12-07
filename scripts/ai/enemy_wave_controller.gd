@@ -82,7 +82,7 @@ func _step(now: float) -> void:
 		var route: Dictionary = _routes[wave["route_id"]]
 		var source_id: String = route["source_id"]
 		if not _alive(_structures.get(source_id)):
-			_cancel_source(source_id, now)
+			_handle_source_lost(source_id, now)
 			continue
 		if wave["state"] == "scheduled" and now >= float(wave["warn_at"]):
 			_set_wave_state(wave, "warned", now)
@@ -220,6 +220,9 @@ func _advance_wave(wave: Dictionary, now: float) -> void:
 		elif unit.is_idle() and not bool(member["fallback"]):
 			unit.issue_attack_move(goal)
 	if members.is_empty():
+		# 全被打死（不是撤退离场）才算守住（V3-10）：守住大波的奖励由 main.gd 发
+		if wave["state"] == "active":
+			EventBus.wave_cleared.emit(wave["id"], bool(wave["big"]))
 		_set_wave_state(wave, "resolved", now)
 
 
@@ -309,7 +312,7 @@ func _on_building_died(building: Node, _killer) -> void:
 	for source_id: String in _structures:
 		if building != _structures[source_id]:
 			continue
-		_cancel_source(source_id, GameClock.now)
+		_handle_source_lost(source_id, GameClock.now)
 		if _garrisons.has(source_id):
 			var main_source: Dictionary = _garrisons.get(_main_id, {})
 			for slot: Dictionary in _garrisons[source_id]["slots"]:
@@ -321,29 +324,52 @@ func _on_building_died(building: Node, _killer) -> void:
 		return
 
 
-func _cancel_source(source_id: String, now: float) -> void:
+## 来源被拆（V3-10）：还没出发的波改走备用路线（改道，不取消），已经在路上的不动；
+## 没有备用路线的才照旧取消。来源第一次丢的时候发一张卡：有改道的发 wave_rerouted，
+## 只有取消的（或这栋建筑只有驻军）发原来的 wave_canceled；三种都不是不发卡
+func _handle_source_lost(source_id: String, now: float) -> void:
 	if _lost_sources.has(source_id):
 		return
 	_lost_sources[source_id] = now
+	var rerouted := 0
 	var canceled := 0
 	var in_field := false
+	var new_source := ""
 	for wave in _waves:
 		if _routes[wave["route_id"]]["source_id"] != source_id:
 			continue
 		if wave["state"] in ["active", "retreating"]:
 			in_field = true
 		elif wave["state"] in ["scheduled", "warned", "waiting"]:
-			wave["retry_reason"] = "前哨已摧毁"
-			_set_wave_state(wave, "canceled", now)
-			canceled += 1
-	if canceled > 0 or _garrisons.has(source_id):
-		var building = _structures.get(source_id)
-		if is_instance_valid(building):
-			var detail := "取消 %d 波后续出击" % canceled
-			if in_field:
-				detail += "。已出发的部队仍在战场"
-			_publish("wave_canceled", "%s已摧毁" % building.stats.name_cn, "enemy_site:" + source_id,
-				building.center(), detail)
+			var fallback: String = wave["fallback_route_id"]
+			if _routes.has(fallback) and _alive(_structures.get(_routes[fallback]["source_id"])):
+				wave["route_id"] = fallback
+				wave["rerouted"] = true
+				if new_source.is_empty():
+					new_source = _structures[_routes[fallback]["source_id"]].stats.name_cn
+				# 预警中或延后的改回 scheduled：下一帧过了预警时间就用新来源再报一次
+				if wave["state"] in ["warned", "waiting"]:
+					_set_wave_state(wave, "scheduled", now)
+				rerouted += 1
+			else:
+				wave["retry_reason"] = "出发的建筑已摧毁"
+				_set_wave_state(wave, "canceled", now)
+				canceled += 1
+	if rerouted == 0 and canceled == 0 and not _garrisons.has(source_id):
+		return
+	var building = _structures.get(source_id)
+	if not is_instance_valid(building):
+		return
+	var suffix := "。已出发的部队仍在战场" if in_field else ""
+	if rerouted > 0:
+		_publish("wave_rerouted", "%s已摧毁" % building.stats.name_cn, "enemy_site:" + source_id,
+			building.center(), "以后的 %d 波改从%s出发，路上更久%s" % [rerouted, new_source, suffix])
+	elif canceled > 0:
+		_publish("wave_canceled", "%s已摧毁" % building.stats.name_cn, "enemy_site:" + source_id,
+			building.center(), "取消 %d 波后续出击%s" % [canceled, suffix])
+	else:
+		_publish("wave_canceled", "%s已摧毁" % building.stats.name_cn, "enemy_site:" + source_id,
+			building.center(), "这里的驻军已撤往主堡")
 
 
 func _find_spawn(origin: Vector2, distance: float, goal: Vector2, radius: float,

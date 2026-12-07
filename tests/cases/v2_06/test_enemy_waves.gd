@@ -87,22 +87,36 @@ func test_destroyed_post_preserves_wave_already_in_field() -> void:
 	GameClock.now = 181.0
 	enemy["structures"]["mid_post"].destroy(null)
 	var state := _at(181.0)
-	eq(state["canceled_count"], 4, "只取消未出发四波")
+	eq(state["canceled_count"], 0, "拆前哨不再取消")
 	eq(state["waves"]["w_0300"]["state"], "active", "首波仍在进攻")
+	ok(bool(state["waves"]["w_0530"]["rerouted"]), "后面的波改道了")
+	eq(String(state["waves"]["w_0530"]["source_id"]), "orc_main", "改走主堡路线")
+	eq(String(state["waves"]["w_0530"]["state"]), "scheduled", "改道后回到 scheduled")
 	eq(state["lost_sources"]["mid_post"], 181.0, "记前哨摧毁时间")
 	await frames(30)
 	ok(member.global_position.distance_to(original) > 1, "已发部队继续行军")
-	eq(_at(540.0)["launched_count"], 1, "没有失去来源的后续波次")
+	# 第一波在 265 秒到点撤退；撤退的一波还占着外场（上限一波），解散后改道的第二波才出发
+	eq(_at(266.0)["waves"]["w_0300"]["state"], "retreating", "第一波到点撤退")
+	eq(_at(292.0)["waves"]["w_0300"]["state"], "resolved", "撤退离场解散")
+	var later := _at(333.0)
+	eq(int(later["launched_count"]), 2, "改道后的第二波在 5:30 的窗口内照常出发")
+	eq(String(later["waves"]["w_0530"]["source_id"]), "orc_main", "出发来源是主堡")
+	eq(bool(later["waves"]["w_0530"]["rerouted"]), true, "改道标记保留")
 
 
-func test_destroyed_post_before_launch_cancels_all() -> void:
+func test_destroyed_post_before_launch_reroutes_all() -> void:
 	_at(160.0)
 	GameClock.now = 180.0
 	enemy["structures"]["mid_post"].destroy(null)
 	var result := _at(180.0)
-	eq(result["launched_count"], 0, "同一帧先摧毁前哨则阻断出击")
-	eq(result["canceled_count"], 5, "全五波取消")
-	eq(result["forecast"], {}, "取消后隐藏预警")
+	eq(result["canceled_count"], 0, "拆前哨不再取消任何波")
+	eq(result["launched_count"], 1, "第一波 180 秒照常出发（改从主堡）")
+	eq(String(result["waves"]["w_0300"]["source_id"]), "orc_main", "首波也改走主堡路线")
+	eq(String(result["waves"]["w_0300"]["state"]), "active", "首波已出发")
+	for id in ["w_0530", "w_1000", "w_1300", "w_1600"]:
+		eq(String(result["waves"][id]["source_id"]), "orc_main", "%s 改走主堡路线" % id)
+		eq(bool(result["waves"][id]["rerouted"]), true, "%s 标记改道" % id)
+		eq(String(result["waves"][id]["state"]), "scheduled", "%s 还是 scheduled" % id)
 
 
 func _block_entries() -> Array[Vector2i]:
@@ -225,8 +239,9 @@ func test_demolished_post_cancels_queued_refill_and_moves_survivors() -> void:
 	ok(post_garrison["slots"][0]["unit"] == null, "空槽保持为空")
 	near(float(survivor.guard_leash), 176.0, 0.001, "幸存守卫改归主堡防区")
 	ok(not survivor.move_path.is_empty(), "幸存守卫撤向主堡入口")
-	eq(transitions.count("w_0300:canceled"), 1, "未出发的首波取消一次")
-	eq(transitions.count("w_1600:canceled"), 1, "后面的波次也各取消一次")
+	eq(transitions, [], "波次还没预警过，改道不改状态（V3-10 起不再取消）")
+	ok(bool(state["waves"]["w_0300"]["rerouted"]), "未出发的首波改道了")
+	ok(bool(state["waves"]["w_1600"]["rerouted"]), "后面的波次也改道了")
 
 
 func test_retreating_members_can_be_killed_but_leaving_grants_nothing() -> void:

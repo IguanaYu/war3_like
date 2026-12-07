@@ -182,7 +182,13 @@ func _finish() -> void:
 		for u in World.alive_units_of(player):
 			if u.stats.kind == "worker" and not u.is_busy():
 				idle_workers += 1
-		_check(_t2_trained[side] >= 1, "%s训练出过二本兵（累计 %d 个）" % [who, _t2_trained[side]])
+		# 友军整局在等玩家（自行进攻的时间设在模拟结束以后）时，金子先紧着兵营和研究所，神秘圣地不一定排得上队。
+		# 这时不查"出过二本兵"，只要求神秘圣地建成了
+		var waiting: bool = side == "ally" and is_instance_valid(brain) and brain.first_attack_after >= minutes * 60.0
+		if waiting:
+			_check(_t2_buildings.has(side), "%s在等玩家，但建成了神秘圣地" % who)
+		else:
+			_check(_t2_trained[side] >= 1, "%s训练出过二本兵（累计 %d 个）" % [who, _t2_trained[side]])
 		_check(_max_workers[side] >= ai.target_workers, "%s农民养到过 %d 个（峰值 %d 个）" % [who, ai.target_workers, _max_workers[side]])
 		_check(idle_workers == 0, "%s没有闲着的农民（实际闲着 %d 个）" % [who, idle_workers])
 		_check(_delivered[player.id]["gold"] >= 1000, "%s累计采金不少于 1000（实际 %d）" % [who, _delivered[player.id]["gold"]])
@@ -248,20 +254,36 @@ func _check_scripted_wave_simulation() -> void:
 	for group: Dictionary in layout["garrisons"]:
 		var id: String = group["structure_id"]
 		_check(int(state["guard_refills"].get(id, 0)) <= int(group["refill_budget"]), "%s 补兵没有超过预算" % id)
+	# 数据里写的路线 id -> 来源建筑 id（V3-10 起波可以改道，出发前后要分清原来和现在的来源）
+	var route_source := {}
+	for route: Dictionary in layout["routes"]:
+		route_source[String(route["id"])] = String(route["source_id"])
 	for wave_cfg: Dictionary in layout["waves"]:
 		var id: String = wave_cfg["id"]
 		var wave: Dictionary = state["waves"][id]
 		var launch := float(wave["launch_at"])
 		var departed := float(wave["departed_at"])
+		var fallback: String = String(wave_cfg.get("fallback_route_id", ""))
 		var source_lost := float(state["lost_sources"].get(wave["source_id"], INF))
+		# 出发时限在模拟时长以内的波必须出发（教学关前三波；更晚的不在 12 分钟里，不查）
+		var overdue := GameClock.now >= launch + grace and launch + grace <= minutes * 60.0 \
+				and _hall_fallen.is_empty() and not _houses_lost.has("enemy")
 		if departed >= 0.0:
 			_check(departed >= launch and departed <= launch + grace + 0.02, "%s 在规定时间派出" % id)
 			_check(wave["departed_count"] == wave["planned_count"], "%s 完整编成出击" % id)
-			_check(departed < source_lost, "%s 出发时前哨仍存活" % id)
-		elif source_lost <= launch:
-			_check(wave["state"] == "canceled", "%s 因前哨已拆而取消" % id)
-		elif GameClock.now >= launch + grace and launch <= 300.0 and _hall_fallen.is_empty() \
-				and source_lost > launch + grace and not _houses_lost.has("enemy"):
+			if bool(wave.get("rerouted", false)):
+				_check(String(wave["source_id"]) == String(route_source.get(fallback, "")),
+					"%s 改从备用路线的来源出发（现在 %s）" % [id, wave["source_id"]])
+			else:
+				_check(departed < source_lost, "%s 出发时来源仍存活" % id)
+		elif float(state["lost_sources"].get(String(route_source.get(String(wave_cfg["route_id"]), "")), INF)) <= launch:
+			# 出发前原来的来源就没了：有备用路线的是改道，没有的才取消（V3-10）
+			if fallback != "":
+				_check(String(wave["source_id"]) == String(route_source.get(fallback, "")),
+					"%s 改从备用路线的来源出发（现在 %s）" % [id, wave["source_id"]])
+			else:
+				_check(wave["state"] == "canceled", "%s 因来源已拆而取消" % id)
+		elif overdue and source_lost > launch + grace:
 			_check(false, "%s 逾期未出击（%s）" % [id, wave["retry_reason"]])
 	if int(state["launched_count"]) > 0:
 		_check(_scripted_contacts > 0, "脚本波次实战发生了友敌伤害（%d）" % _scripted_contacts)
