@@ -146,6 +146,23 @@ func _run() -> void:
 		problems += await _check(validator, "lab shop drawer %s" % viewport_size)
 		shell.game.hud.close_rail()
 	root.size = Vector2i(1280, 720)
+	# 查看卡的动作按钮（V3-16）：选中清掉的分矿营地，1280 x 720 和 1024 x 768 各查一遍
+	var mine_camp: Node = null
+	for camp4 in world.camps:
+		if is_instance_valid(camp4) and camp4.camp_instance_id == "std_mine":
+			mine_camp = camp4
+	if mine_camp != null:
+		shell.game.hero.teleport_to(mine_camp.global_position)
+		await physics_frame
+		for guard in mine_camp.guards.duplicate():
+			guard.take_damage(10000.0, shell.game.hero, "spell", true)
+		await physics_frame
+		shell.game.hero_command.inspect_target(mine_camp)
+		for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+			root.size = viewport_size
+			await physics_frame
+			problems += await _check(validator, "expansion inspect %s" % viewport_size)
+		root.size = Vector2i(1280, 720)
 	# 收尾：别把暂停状态留给下一次运行
 	paused = false
 	world.reset()

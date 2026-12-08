@@ -597,6 +597,16 @@
       {"path": "constants.sustain.field_mana_ratio", "name_cn": "每瓶回蓝比例（0.25 = 25%）", "min": 0},
       {"path": "constants.sustain.float_text_interval", "name_cn": "回血飘字的间隔", "unit": "秒", "min": 0}
      ]
+    },
+    {
+     "name_cn": "分矿",
+     "effect": "live",
+     "items": [
+      {"path": "constants.expansion.workers", "name_cn": "分矿用几个农民", "int": true, "min": 0},
+      {"path": "constants.expansion.reopen_seconds", "name_cn": "分矿丢了多久能重开", "unit": "秒", "min": 0},
+      {"path": "constants.expansion.income_estimate_gold_per_second", "name_cn": "估计出兵变慢时用的每秒采金", "min": 0.1},
+      {"path": "constants.expansion.near_px", "name_cn": "离敌方多近算“近”", "unit": "像素", "min": 0}
+     ]
     }
    ]
   },

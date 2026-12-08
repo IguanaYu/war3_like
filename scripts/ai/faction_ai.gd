@@ -61,6 +61,8 @@ var army_cap: int = 12                 # 没有进攻任务时最多养这么多
 var army_cap_t1: int = 12              # 一本时的兵力上限（关卡配置可以覆盖）
 var army_cap_t2: int = 24              # 二本时的
 var reserve_food: int = 0              # 给波次导演留的人口（V3-11 混合敌军）；0 = 不留，行为和原来一样
+var expansion_hall: Node = null        # 分矿大厅（V3-16），建好才有效
+var expansion_workers: int = 0         # 其中几个农民归分矿
 
 ## 关卡配置（data/levels.json 的 sides.X.ai）可以覆盖的参数，按类型分开，覆盖时好转换
 const INT_FIELDS := ["target_workers", "gold_workers", "food_margin", "army_cap_t1", "army_cap_t2", "reserve_food"]
@@ -215,6 +217,16 @@ func _tick_workers() -> void:
 		var w := DataRegistry.get_unit(_cfg["worker"])
 		if player.food_used + World.queued_food(player) + w.food <= player.food_cap and player.can_afford(w.gold, w.lumber):
 			hall.queue_unit(_cfg["worker"])
+	# 分矿的农民（V3-16）：编号排在最后的 expansion_workers 个去采分矿（建好才算）。
+	# 这一段先算好起点，下面的主基地分配跳过他们；分矿没了以后他们下一轮自然被派回主基地
+	var expansion_start := -1
+	var mine: Node = null
+	if expansion_hall != null and is_instance_valid(expansion_hall) and not expansion_hall.dead \
+			and expansion_hall.is_constructed and expansion_workers > 0:
+		expansion_start = maxi(0, workers.size() - expansion_workers)
+		mine = World.find_resource("gold", expansion_hall.center(), 480.0)
+		if mine == null:
+			expansion_start = -1
 	# 分配采集：编号靠前的采金，其余伐木。已经在干该干的活的不打扰
 	var has_gold := World.find_resource("gold", hall.center(), 1600.0) != null
 	var has_lumber := World.find_resource("lumber", hall.center(), 1600.0) != null
@@ -222,10 +234,21 @@ func _tick_workers() -> void:
 		var w = workers[i]
 		if w.is_constructing() or w.job == WorkerScript.Job.TO_DEPOT:
 			continue
+		if i >= expansion_start and expansion_start >= 0:
+			continue
 		var want := "gold" if has_gold and (i < gold_workers or not has_lumber) else "lumber"
 		if w.is_busy() and w.resource_type == want:
 			continue
 		_assign_gather(w, want, i)
+	# 分矿的农民：已经在分矿干活的不打扰，其余的派过去，交付点用分矿大厅
+	if expansion_start >= 0:
+		for i in range(expansion_start, workers.size()):
+			var w = workers[i]
+			if w.is_constructing() or w.job == WorkerScript.Job.TO_DEPOT:
+				continue
+			if w.is_busy() and w.resource_type == "gold" and w.depot == expansion_hall:
+				continue
+			w.order_gather(mine, expansion_hall, i % 4)
 	# 建到一半没人管的建筑（建造者死了或被叫走）：再派一个
 	for b in World.buildings_of(player):
 		if not b.is_constructed and b.builders.is_empty():
@@ -546,6 +569,32 @@ func try_start_blueprint_building(building_key: String, site: Rect2i) -> Node:
 		return null
 	var building := World.spawn_building(building_key, player, site, 0.0)
 	builder.order_construct(building)
+	return building
+
+
+## 记下分矿大厅和归它的农民数（V3-16，expansions.gd 在完工 / 被拆时调）。
+## hall 传 null（分矿没了）以后这些农民下一轮被派回主基地
+func set_expansion(hall_node: Node, workers: int) -> void:
+	expansion_hall = hall_node
+	expansion_workers = workers
+
+
+## 在指定地块放下工地并派人（V3-16，分矿大厅用）。钱已经付过了，这里不查预留地、不扣钱。
+## 没放下（没有工人、地被占了）返回 null
+func build_at_site(building_key: String, site: Rect2i) -> Node:
+	if player == null or hall == null or not is_instance_valid(hall) or hall.dead:
+		return null
+	if not PathGrid.is_rect_free(site, 0):
+		return null
+	var workers := _workers()
+	if workers.is_empty():
+		return null
+	var builder = _pick_builder(workers, PathGrid.cells_to_rect(site))
+	if builder == null:
+		return null
+	var building := World.spawn_building(building_key, player, site, 0.0)
+	builder.order_construct(building)
+	report.emit("%s 开始建造分矿大厅" % faction)
 	return building
 
 

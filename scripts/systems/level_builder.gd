@@ -98,6 +98,11 @@ static func build_level(level_key: String, round_seed: int = 20261128) -> Dictio
 		World.reset()
 		return {"error": "关卡 %s，分矿金矿：%s" % [level_key, "、".join(mine_errors)]}
 	place_extra_gold_mines(level)
+	# 分矿大厅的地块（V3-16）：写了就要是合法的一块地，不合法的关卡搭不起来
+	var expansion_errors := validate_expansion_site(level)
+	if not expansion_errors.is_empty():
+		World.reset()
+		return {"error": "关卡 %s，分矿地块：%s" % [level_key, "、".join(expansion_errors)]}
 	# 中立据点：先校验布局，再显式摆放（V3-03：只支持 explicit）
 	var camp_errors := validate_camp_placements(level)
 	if not camp_errors.is_empty():
@@ -474,6 +479,25 @@ static func place_extra_gold_mines(level: Dictionary) -> Array:
 	for entry in level.get("extra_gold_mines", []):
 		placed.append(World.spawn_resource(ResourceScript.Kind.GOLD, _rect(entry), mine_gold))
 	return placed
+
+
+## 校验分矿大厅的地块（V3-16）。省略或空表示这一关没有分矿。返回错误列表，空 = 通过。
+## 要是 [x, y, 宽, 高] 的非负整数（宽高大于 0）、在地图内
+static func validate_expansion_site(level: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	var raw = level.get("expansion_site", [])
+	if raw == null or (raw is Array and raw.is_empty()):
+		return errors
+	var level_key := String(level.get("key", ""))
+	if not _numeric_array(raw, 4) or not _nonnegative_integer(raw[0]) or not _nonnegative_integer(raw[1]) \
+			or not _nonnegative_integer(raw[2]) or not _nonnegative_integer(raw[3]) \
+			or int(raw[2]) <= 0 or int(raw[3]) <= 0:
+		errors.append("关卡 %s：expansion_site 必须是 [x, y, 宽, 高] 的非负整数，宽和高大于 0" % level_key)
+		return errors
+	var rect := _rect(raw)
+	if not Rect2i(Vector2i.ZERO, Vector2i(PathGrid.cols, PathGrid.rows)).encloses(rect):
+		errors.append("关卡 %s：expansion_site 超出地图边界 %s" % [level_key, rect])
+	return errors
 
 
 ## 分矿营地的中心所在格，是否落在某一座金矿的格子里（V3-03）
