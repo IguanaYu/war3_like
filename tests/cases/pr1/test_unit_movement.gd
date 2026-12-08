@@ -174,3 +174,30 @@ func test_buried_unit_escapes() -> void:
 	ok(free, "2 秒内走出障碍格")
 	var done: bool = await wait_until(func() -> bool: return u.is_idle(), 600)
 	ok(done and u.global_position.distance_to(Vector2(1200, 400)) < 12.0, "脱困后继续走到目标点")
+
+
+## V3-18 收尾时查出来的（教学关模拟里 4 个友军卡在赶路 90 秒）：几个兵攻向同一个点（军队大脑回防时
+## 就是这么下令的），到跟前以后互相推开，谁也进不了 8 像素的到达圈，却贴着那个点转圈。它们一直在动，
+## 只看位移的卡住判定发现不了，就永远“赶路”。现在离目的地很近、这一秒里没有更近，也算没进展，
+## 按“接近就算到”收尾
+func test_units_ordered_to_one_point_do_not_circle_it() -> void:
+	var center := Vector2(760, 500)
+	# 模拟里那 4 个兵卡住时相对目的地的位置
+	var offsets: Array = [Vector2(3, -18), Vector2(-18, -1), Vector2(-1, 19), Vector2(-19, 1)]
+	var units: Array = []
+	for offset: Vector2 in offsets:
+		units.append(World.spawn_unit("hu_footman", ally, center + offset))
+	await frames(2)
+	for u in units:
+		u.issue_attack_move(center)
+	var settled: bool = await wait_until(func() -> bool:
+		for u in units:
+			if u.is_moving() and not u.is_attacking():
+				return false
+		return true, 300)
+	if not settled:
+		_print_moving(units, [center, center, center, center])
+	ok(settled, "5 秒内 4 个兵都不再赶路")
+	for u in units:
+		ok(u.is_idle(), "停下以后是待命")
+		ok(u.global_position.distance_to(center) < 48.0, "停在那个点 48 像素以内")
