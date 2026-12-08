@@ -8,7 +8,8 @@ extends CharacterBody2D
 ##   2. _steer() 做单位之间的分离和"迎面错车靠右"
 ##   3. 物理碰撞兜底，单位之间不会重叠
 ##   4. 卡住处理：1 秒内几乎没动算卡住 -> 重算路径 + 随机侧移 + 短暂穿过别的单位；
-##      离目的地很近只是被人挡着，算作到达；拖太久先等一会儿再重试，实在不行才放弃
+##      离目的地很近只是被人挡着，算作到达；拖太久先等一会儿再重试，实在不行才放弃。
+##      在动、却绕着目的地转了一圈多还进不去的（几个兵攻向同一个点时会这样），停在原地
 ##
 ## 战斗规则（照 War3）：
 ##   待命      自动攻击索敌范围（acquire_range）内的敌人，追出去超过 leash 就放弃并回到站岗点
@@ -32,6 +33,10 @@ const STUCK_MOVE_PX := 12.0
 ## 离目的地这么近、又被挡住时，算作到达（工人采集不走这条规则，它们必须走到点）。
 ## 不要调大：调大了群体移动时会有一半人停在离目标很远的地方
 const RELAXED_ARRIVE_PX := 28.0
+## 绕着目的地转圈也算到不了（见 _track_sweep）：允许“接近就算到”的移动，绕目的地累计转过的角度到了
+## ORBIT_SWEEP_RAD（约 300 度）还停不下来、离目的地又不到 ORBIT_RADIUS_PX，就停在原地
+const ORBIT_SWEEP_RAD := 5.2
+const ORBIT_RADIUS_PX := 120.0
 ## 被人群挡住时不会立刻放弃：先等 RETRY_DELAY 秒再试，最多重试 MAX_RETRIES 次
 const MAX_RETRIES := 4
 const RETRY_DELAY := 1.0
@@ -97,6 +102,8 @@ var corpse_seconds: float = 0.6
 
 var _repath_timer: float = 0.0
 var _stuck_time: float = 0.0        # 连续"没进展"的秒数
+var _goal_sweep := 0.0              # 这次移动里绕目的地累计转过的角度（弧度，带方向；见 _track_sweep）
+var _last_to_goal := Vector2.ZERO   # 上一帧“自己指向目的地”的方向，用来算这一帧转了多少
 var _probe_history: Array[Vector2] = []   # 最近几次卡住采样的位置
 var _probe_timer: float = 0.0
 var _jitter_dir := Vector2.ZERO
@@ -429,6 +436,8 @@ func _path_to(dest: Vector2, relax_arrive: bool = true) -> void:
 	move_path = PathGrid.find_path(global_position, dest, relax_arrive)
 	_repath_timer = repath_interval
 	_stuck_time = 0.0
+	_goal_sweep = 0.0
+	_last_to_goal = Vector2.ZERO
 	_probe_history = [global_position]
 	_probe_timer = PROBE_WINDOW
 	_relax_arrive = relax_arrive
@@ -483,6 +492,7 @@ func _follow_path(delta: float) -> bool:
 		_pass_through_time -= delta
 	_set_passing_through(_pass_through_time > 0.0)
 	move_and_slide()
+	_track_sweep()
 	_update_facing()
 	return _check_stuck(delta, dir)
 
@@ -500,7 +510,13 @@ func _check_stuck(delta: float, dir: Vector2) -> bool:
 	if _probe_history.size() <= PROBE_SAMPLES:
 		return false
 	_probe_history.remove_at(0)
-	if _probe_history[0].distance_to(global_position) >= STUCK_MOVE_PX:
+	# 绕着目的地转了一圈多还停不下来、目的地就在附近：停在原地（见 _track_sweep）
+	var circled := _relax_arrive and absf(_goal_sweep) >= ORBIT_SWEEP_RAD
+	if circled:
+		_goal_sweep = 0.0
+		if global_position.distance_to(path_goal) < ORBIT_RADIUS_PX:
+			return true
+	if _probe_history[0].distance_to(global_position) >= STUCK_MOVE_PX and not circled:
 		_stuck_time = 0.0
 		return false
 	_stuck_time += PROBE_WINDOW
@@ -522,6 +538,32 @@ func _check_stuck(delta: float, dir: Vector2) -> bool:
 		return true
 	_wait_timer = RETRY_DELAY
 	return false
+
+
+## 在动、却到不了：绕着目的地转圈。几个兵攻向同一个点（军队大脑回防时就是这么下令的），到跟前
+## 互相推开，谁也进不了到达圈，却贴着那个点转圈——每秒绕大半圈，只看位移发现不了，会一直“赶路”
+## （V3-18 收尾时教学关的模拟里 4 个友军这样卡了 90 秒）。转圈的快慢、圈的大小都不固定，所以不量
+## 距离也不量时间，量角度：每一帧把“自己指向目的地的方向”转过的角度累加起来，方向反过来了就清零；
+## 累计转过 ORBIT_SWEEP_RAD（约 300 度）就是绕了一圈多，_check_stuck 据此让它停在原地。
+## 正常赶路只是在接近目的地，方向转不了这么多；绕过障碍也不会绕着目的地转上一圈
+func _track_sweep() -> void:
+	if not _relax_arrive:
+		_goal_sweep = 0.0
+		_last_to_goal = Vector2.ZERO
+		return
+	var to_goal := path_goal - global_position
+	if _last_to_goal == Vector2.ZERO or to_goal.length() < 1.0:
+		_last_to_goal = to_goal
+		return
+	var turn := _last_to_goal.angle_to(to_goal)
+	_last_to_goal = to_goal
+	if absf(turn) > 0.5:
+		# 一帧转了太多（被传送、刚换了目的地）：不算
+		_goal_sweep = 0.0
+		return
+	if turn * _goal_sweep < 0.0:
+		_goal_sweep = 0.0
+	_goal_sweep += turn
 
 
 ## 单位之间的分离力 + 迎面错车靠右。返回调整后的方向（单位向量）
