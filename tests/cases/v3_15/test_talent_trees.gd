@@ -298,13 +298,19 @@ func test_hero_tree_effects_at_level_start() -> void:
 		sources.append(String(row.get("source_id", "")))
 	ok(sources.has("meta:am_1") and sources.has("meta:am_2") and sources.has("meta:am_3"),
 		"英雄属性详情里有这几笔来源")
-	var loadout_seen := false
+	# 开局提示：对大法师生效的 6 个格子各一行、只列一次（mk_1、mk_2 是山丘之王的，不列）。
+	# 第一版把英雄属性那一类又从“加成来源”里列了一遍，同一个天赋在卡上出现两次（主对话合并时修的）
+	var talent_labels: Array = []
 	for payload in _reports:
 		if String(payload.get("kind", "")) == "loadout":
 			for line in payload.get("lines", []):
-				if String(line.get("label", "")) == "初始法力 +60":
-					loadout_seen = true
-	ok(loadout_seen, "开局提示里列出了买着的格子名字")
+				if String(line.get("label", "")).begins_with("天赋："):
+					talent_labels.append(String(line.get("label", "")))
+	eq(talent_labels.size(), 6, "开局提示里生效的格子各一行")
+	for key in ["am_1", "am_2", "am_3", "am_4", "am_5", "am_9"]:
+		var talent_name := String(DataRegistry.get_talent_node(key).get("name_cn", key))
+		eq(talent_labels.count("天赋：%s" % talent_name), 1, "%s 在开局提示里只出现一次" % key)
+	eq(talent_labels.count("天赋：初始生命 +150"), 0, "山丘之王的格子不列")
 
 
 ## 山丘之王的树对他自己生效：解锁并选他进关，mk_1 血 +150、mk_2 护甲比底表多 1

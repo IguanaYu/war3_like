@@ -311,17 +311,24 @@ func _spawn_talent_building(building_key: String) -> void:
 
 
 ## 开局养成已生效后发布一条战报（V2-01，必须在 hud.setup 之后，好让控件已接上信号）。
-## V3-15 起列出买着的每个天赋格子：一行名字、一行说明；加成来源（英雄属性详情）另算
+## V3-15 起列出买了的、并且对这一局的英雄生效的每个天赋格子（一行名字、一行说明），
+## 再加开局带的那一件装备。“英雄属性”详情里的加成来源（_hero_bonus_sources）另算，不在这里重复列
+## （第一版两边各列了一遍，同一个天赋在卡上出现两次，合并时从截图上发现的）
 func _publish_loadout_report() -> void:
 	var lines: Array = []
-	for src in _hero_bonus_sources:
-		lines.append({"audience": "hero", "label": String(src.get("title", "")), "text": String(src.get("text", ""))})
 	for key in SaveData.talents:
 		var node: Dictionary = DataRegistry.get_talent_node(String(key))
-		if node.is_empty():
+		# 英雄树里不属于这个英雄的格子不生效，也不列
+		if node.is_empty() or not _talent_applies(node):
 			continue
-		lines.append({"audience": "hero", "label": String(node.get("name_cn", String(key))),
+		lines.append({"audience": "hero", "label": "天赋：%s" % String(node.get("name_cn", String(key))),
 			"text": String(node.get("desc", ""))})
+	for key in SaveData.equipped:
+		if not DataRegistry.items.has(key):
+			continue
+		var item: Dictionary = DataRegistry.get_item(key)
+		lines.append({"audience": "hero", "label": String(item.get("name_cn", String(key))),
+			"text": String(item.get("desc", ""))})
 	if lines.is_empty():
 		return
 	EventBus.battle_feedback.emit({
