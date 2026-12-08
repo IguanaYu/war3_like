@@ -175,6 +175,12 @@ func _refresh_enemy_wave() -> void:
 	if forecast.is_empty():
 		return
 	var source: String = forecast["source_name"]
+	# 阵容里有敌方前线英雄（V3-18）：标题后面加红字"敌将出战"
+	var hero_keys: Array = DataRegistry.const_value("wallet.hero_unit_keys", [])
+	var enemy_hero := false
+	for item: Dictionary in forecast["units"]:
+		if hero_keys.has(String(item["key"])):
+			enemy_hero = true
 	match forecast["state"]:
 		"warned":
 			_wave_title.text = "%s · %d 秒后出击" % [source, ceili(forecast["seconds_left"])]
@@ -186,7 +192,9 @@ func _refresh_enemy_wave() -> void:
 			_wave_title.text = ("大波 · " if big else "") + "下一波 %s · 从%s出发" % [UITheme.clock(float(forecast["launch_at"])), source]
 		_:
 			_wave_title.text = "兽族已出击 · %s" % source
-	# 平时的预告是灰的，预警、延后和已出击才是红的
+	if enemy_hero:
+		_wave_title.text += " · 敌将出战"
+	# 平时的预告是灰的，预警、延后和已出击才是红的（有敌将出战时标题加了字，颜色规矩不变）
 	_wave_title["theme_override_colors/font_color"] = UITheme.COLOR_BAD \
 		if String(forecast["state"]) != "scheduled" else UITheme.COLOR_DIM
 	var names: Array[String] = []

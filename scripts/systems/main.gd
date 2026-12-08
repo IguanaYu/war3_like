@@ -47,6 +47,7 @@ var _end_timer: float = END_CHECK_SECONDS
 var _hero_bonus_sources: Array = []   # 开局天赋 / 装备的来源记录（V2-01，供英雄属性详情）
 var _wave_clear_owed := 0             # 守住大波时英雄倒着的欠账笔数（V3-10，复活时补发）
 var _books_used := 0                  # 本局用过几本升级书（战报来源用，V3-14）
+var _blademasters_fallen := 0         # 本局倒下的敌方剑圣数（V3-18，战报来源和掉落去重用）
 
 @onready var ground: Node2D = $Ground
 @onready var camera: Camera2D = $Camera2D
@@ -56,6 +57,7 @@ var _books_used := 0                  # 本局用过几本升级书（战报来�
 
 func _ready() -> void:
 	var key := level_key if level_key != "" else LevelBuilder.DEFAULT_LEVEL
+	_blademasters_fallen = 0
 	# 本局随机种子（总览 3.1）：全工程只有这里 randomize()。覆盖值非负就用它（测试用），
 	# 否则随机取一个。这一局里所有"什么会变"的东西都由它决定
 	var seed_rng := RandomNumberGenerator.new()
@@ -433,9 +435,37 @@ func _lost_wave_text() -> String:
 	return ""
 
 
-func _on_unit_died(_unit, killer) -> void:
+func _on_unit_died(unit, killer) -> void:
 	if killer == hero:
 		_kills_by_hero += 1
+	# 敌方前线英雄（V3-18）：掉一件流派装备，英雄（或他的召唤物）打死的另给经验。
+	# 赏金不在这里给：钱包自己听 World.unit_died，wallet.hero_unit_keys 的判断管到
+	if unit.stats != null and String(unit.stats.key) == "or_blademaster":
+		var trophy: String = item_loot.roll_hero_trophy("blademaster:%d" % _blademasters_fallen)
+		_blademasters_fallen += 1
+		var lines: Array = []
+		if trophy == "gold":
+			wallet.add(int(DataRegistry.equipment_rules.get("overflow_gold", 40)), "item_overflow", true)
+			lines.append({"audience": "hero", "label": "掉落", "text": "没有能用的装备，换成 %d 金" % int(DataRegistry.equipment_rules.get("overflow_gold", 40))})
+		else:
+			item_loot.drop(trophy, unit.global_position)
+			lines.append({"audience": "hero", "label": "掉落", "text": "地上有一件：%s" % String(DataRegistry.get_equipment(trophy).get("name_cn", trophy))})
+		if _is_hero_side(killer):
+			var before := hero.xp
+			hero.gain_xp(float(DataRegistry.const_value("wallet.hero_kill_xp", 300.0)))
+			lines.append({"audience": "hero", "label": "经验", "before": before, "after": hero.xp, "delta": hero.xp - before})
+		EventBus.battle_feedback.emit({"kind": "enemy_hero_down", "title": "剑圣倒下了", "source_id": "enemy_hero:" + str(_blademasters_fallen),
+			"world_pos": unit.global_position, "priority": 2, "focus_map": true, "lines": lines})
+
+
+## 击杀者是不是英雄这边（V3-18）：英雄本人，或者英雄的召唤物（和 _on_unit_damaged 里的判断一样）
+func _is_hero_side(killer) -> bool:
+	if killer == null or not is_instance_valid(killer):
+		return false
+	if killer == hero:
+		return true
+	return killer.get("stats") != null and killer.stats is UnitStats \
+		and killer.stats.kind == "summon" and killer.player == ally_player()
 
 
 ## 伤害数字（PR9）：只显示和英雄有关的——英雄打出去的白色，英雄挨的红色。

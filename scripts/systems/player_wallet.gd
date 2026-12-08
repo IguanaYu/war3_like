@@ -130,7 +130,7 @@ func _bounty_amount(victim, killer) -> int:
 		return 0
 	if victim.player == null or victim.player.team == World.TEAM_ALLY:
 		return 0
-	if victim.stats.kind == "hero":
+	if victim.stats.kind == "hero" or _is_enemy_hero_unit(victim):
 		return int(DataRegistry.const_value("wallet.hero_kill_gold", 45))
 	return _bounty_for_level(victim.stats.level)
 
@@ -148,6 +148,12 @@ func _bounty_for_level(level: int) -> int:
 	if table.is_empty():
 		return 0
 	return int(table[clampi(level, 0, table.size() - 1)])
+
+
+## 敌方前线英雄（V3-18）：数据名单 hero_unit_keys 里的单位（剑圣），赏金按英雄算
+func _is_enemy_hero_unit(victim) -> bool:
+	var keys: Array = DataRegistry.const_value("wallet.hero_unit_keys", [])
+	return keys.has(String(victim.stats.key))
 
 
 ## 把攒着的赏金发成一张战报；池子是空的就不发。
