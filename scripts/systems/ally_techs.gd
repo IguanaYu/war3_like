@@ -39,6 +39,7 @@ func configure(game_node: Node, ally_ai_node: Node, round_seed_value: int) -> vo
 	ally_ai = ally_ai_node
 	round_seed = round_seed_value
 	EventBus.camp_capture_rewards.connect(_on_camp_capture_rewards)
+	World.unit_spawned.connect(_on_unit_spawned)
 
 
 func pending() -> Array:
@@ -217,6 +218,34 @@ func effect_rows() -> Array:
 	return rows
 
 
+## 开分矿的建造费倍率（V3-09）：拿过"开矿更便宜"且队友付了钱，返回表里的倍率，否则 1.0。
+## 每次都读表（16 的分矿建造时才用），调数值不用专门重算
+func expansion_cost_mult() -> float:
+	if not _owned.has("expansion_discount") or _funding_ids.has("expansion_discount"):
+		return 1.0
+	return float(DataRegistry.get_ally_tech("expansion_discount").get("effect", {}).get("mult", 1.0))
+
+
+## 调数值页面改了数据以后按现在的数据重套一遍（main._on_tuning_changed 调）。
+## unit_stat、autocast_mult 是付钱那刻抄进单位修正 / 倍率字典里的，同一个来源再设一次就是覆盖；
+## 还没付钱的等付了再套。expansion_cost_mult() 每次都读表，不用处理
+func refresh_from_data() -> void:
+	if _finished or game == null:
+		return
+	for key in _owned:
+		var tech_key := String(key)
+		if _funding_ids.has(tech_key):
+			continue
+		var tech: Dictionary = DataRegistry.get_ally_tech(tech_key)
+		if tech.is_empty():
+			continue
+		match String(tech.get("effect", {}).get("type", "")):
+			"unit_stat":
+				_apply_unit_stat(tech_key)
+			"autocast_mult":
+				_apply_autocast_mult(tech_key)
+
+
 ## 关卡结束：清空待选，把还没付的攒钱预约都撤掉，之后选卡、拿到都不再有结果
 func finish_match() -> void:
 	set_physics_process(false)
@@ -249,6 +278,27 @@ func _on_camp_capture_rewards(camp, lines: Array) -> void:
 		"options": options})
 	lines.append({"audience": "ally", "label": "队友三选一", "text": "清掉后可以选一项队友升级（右上角）"})
 	state_changed.emit()
+
+
+## 友军单位生成时，把已付钱的按兵种卡再套一遍（V3-09，和军械工坊同一个入口）
+func _on_unit_spawned(unit: Node) -> void:
+	if _finished or game == null or unit == null or not is_instance_valid(unit):
+		return
+	if unit.player != game.ally_player():
+		return
+	for key in _owned:
+		var tech_key := String(key)
+		if _funding_ids.has(tech_key):
+			continue
+		var tech: Dictionary = DataRegistry.get_ally_tech(tech_key)
+		if tech.is_empty():
+			continue
+		var effect: Dictionary = tech.get("effect", {})
+		match String(effect.get("type", "")):
+			"unit_stat":
+				_apply_unit_stat_to(unit, tech_key, effect)
+			"autocast_mult":
+				_apply_autocast_mult_to(unit, tech_key, effect)
 
 
 ## 某个档位现在能出的卡：tier 相同、is_available（投资型拿过的不在，援军补给一直在）
@@ -293,6 +343,21 @@ func _apply_effect(tech: Dictionary) -> Array:
 				_request_funding(key, tech, func() -> void: _apply_paid(key))
 				return []
 			return _apply_workers(key)
+		"unit_stat":
+			if _need_funding(tech):
+				_request_funding(key, tech, func() -> void: _apply_paid(key))
+				return []
+			return _apply_unit_stat(key)
+		"autocast_mult":
+			if _need_funding(tech):
+				_request_funding(key, tech, func() -> void: _apply_paid(key))
+				return []
+			return _apply_autocast_mult(key)
+		"expansion_discount":
+			if _need_funding(tech):
+				_request_funding(key, tech, func() -> void: _apply_paid(key))
+				return []
+			return _apply_expansion_discount(key)
 		"reinforce":
 			return [_spawn_reinforce(effect)]
 		"supply":
@@ -330,6 +395,12 @@ func _apply_paid(key: String) -> void:
 			lines = _apply_income(key)
 		"workers":
 			lines = _apply_workers(key)
+		"unit_stat":
+			lines = _apply_unit_stat(key)
+		"autocast_mult":
+			lines = _apply_autocast_mult(key)
+		"expansion_discount":
+			lines = _apply_expansion_discount(key)
 	if not lines.is_empty():
 		_publish(key, "队友升级：%s已生效" % String(tech.get("name_cn", key)), lines)
 	state_changed.emit()
@@ -396,6 +467,61 @@ func _apply_workers(key: String) -> Array:
 		if is_instance_valid(worker):
 			World.unit_trained.emit(hall, worker)
 	return [_ally_line("农民", "多派 %d 个农民去采集" % count)]
+
+
+## 按兵种加属性（V3-09）：对场上所有符合条件的友军单位加修正（同一来源再设 = 覆盖），
+## 以后生成的单位由 unit_spawned 再套一遍。来源是 tech:<卡的 key>
+func _apply_unit_stat(key: String) -> Array:
+	var effect: Dictionary = DataRegistry.get_ally_tech(key).get("effect", {})
+	var affected := 0
+	for unit in World.alive_units_of(game.ally_player()):
+		if _apply_unit_stat_to(unit, key, effect):
+			affected += 1
+	var names: Array[String] = []
+	for unit_key in effect.get("units", []):
+		if DataRegistry.units.has(String(unit_key)):
+			names.append(String(DataRegistry.units[String(unit_key)].name_cn))
+	return [_ally_line("现役部队", "%d 名单位受益，后续%s也生效" % [affected, "、".join(names)])]
+
+
+func _apply_unit_stat_to(unit: Node, key: String, effect: Dictionary) -> bool:
+	if not DataRegistry.unit_matches(unit.stats.key, effect.get("units", [])):
+		return false
+	var source := "tech:%s" % key
+	if effect.has("attack_mult"):
+		unit.modifiers.add_modifier(source, "attack_damage", 0.0, float(effect["attack_mult"]))
+	if effect.has("attack_flat"):
+		unit.modifiers.add_modifier(source, "attack_damage", float(effect["attack_flat"]))
+	if effect.has("armor_flat"):
+		unit.modifiers.add_modifier(source, "armor", float(effect["armor_flat"]))
+	return true
+
+
+## 自动施法倍率（V3-09）：给符合条件的友军单位的倍率字典设一项（unit.autocast_mult），
+## 自动施法自己读它；以后生成的单位由 unit_spawned 再套一遍
+func _apply_autocast_mult(key: String) -> Array:
+	var effect: Dictionary = DataRegistry.get_ally_tech(key).get("effect", {})
+	var affected := 0
+	for unit in World.alive_units_of(game.ally_player()):
+		if _apply_autocast_mult_to(unit, key, effect):
+			affected += 1
+	var cast_key := String(effect.get("autocast", ""))
+	var cast_name := String(DataRegistry.autocast.get(cast_key, {}).get("name_cn", cast_key))
+	return [_ally_line("现役部队", "%d 名单位的%s效果加强，后续同兵种也生效" % [affected, cast_name])]
+
+
+func _apply_autocast_mult_to(unit: Node, key: String, effect: Dictionary) -> bool:
+	if not DataRegistry.unit_matches(unit.stats.key, effect.get("units", [])):
+		return false
+	unit.autocast_mult[String(effect.get("autocast", ""))] = float(effect.get("mult", 1.0))
+	return true
+
+
+## 开矿更便宜（V3-09）：付了就记下"已拿"，当场没有可见的效果；真正少花钱要等 16 的分矿
+## 调 expansion_cost_mult()（每次都读表）
+func _apply_expansion_discount(key: String) -> Array:
+	var mult := float(DataRegistry.get_ally_tech(key).get("effect", {}).get("mult", 1.0))
+	return [_ally_line("效果", "以后开分矿的建造费降为原来的 %.0f%%" % roundi(mult * 100.0))]
 
 
 ## 援军：不花钱，立刻在主基地朝集结点那一侧按顺序生成，各自往集结点走。

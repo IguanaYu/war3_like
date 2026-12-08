@@ -27,6 +27,7 @@ var skill_upgrades: Dictionary = {}   # key -> skill_upgrades.json 里的一张�
 var skill_upgrade_rules: Dictionary = {}  # skill_upgrades.json 里 cards 以外的规则（稀有度、概率，V3-06）
 var ally_techs: Dictionary = {}       # key -> ally_techs.json 里的一项队友科技（原始字典，V3-08）
 var ally_tech_rules: Dictionary = {}  # ally_techs.json 里 techs、units 以外的部分（类别名单等，V3-08）
+var reinforcement_bases: Dictionary = {}  # 援军兵种 key -> 原兵种 key（{"ally_reinf_footman": "hu_footman"}，V3-09）
 var constants: Dictionary = {}
 ## 技能卡 mods 里的项目分三类（V3-07 起用写死的名单判断，不再看 _mult 后缀——
 ## ally_mana_mult、bounce_mult、recast_mult、avatar_speed_mult 这几个名字以 _mult 结尾却是取值）：
@@ -72,6 +73,7 @@ func reload_all() -> void:
 	skill_upgrade_rules.clear()
 	ally_techs.clear()
 	ally_tech_rules.clear()
+	reinforcement_bases.clear()
 	meta_heroes.clear()
 	raw_defaults.clear()
 	load_errors = PackedStringArray()
@@ -742,7 +744,19 @@ func _load_ally_tech_data() -> void:
 		stats["name_cn"] = String(entry.get("name_cn", key))
 		stats["food"] = 0
 		units[String(stats["key"])] = UnitStats.from_dict(stats)
+		reinforcement_bases[String(stats["key"])] = String(entry["base"])
 	load_errors.append_array(validate_ally_tech_table(doc))
+
+
+## 这个单位算不算 keys 里的某一种（V3-09）：key 相同，或者它是 keys 里某种兵的援军版本。
+## 实例函数不做规格里写的 static：要查实例变量 reinforcement_bases（validate_ally_tech_table 的注释里有同样的先例）
+func unit_matches(stats_key: String, keys: Array) -> bool:
+	for key in keys:
+		if String(key) == stats_key:
+			return true
+		if String(reinforcement_bases.get(stats_key, "")) == String(key):
+			return true
+	return false
 
 
 ## 队友科技表的检查（V3-08）。doc 是 ally_techs.json 整份。检查这些：
@@ -760,7 +774,8 @@ func validate_ally_tech_table(doc: Dictionary) -> PackedStringArray:
 	var problems := PackedStringArray()
 	var categories: Array = ["blueprint", "research", "buff", "economy", "reinforce", "supply"]
 	var tiers := ["light", "medium", "heavy"]
-	var effect_types := ["building", "upgrade_levels", "workers", "income", "reinforce", "supply"]
+	var effect_types := ["building", "upgrade_levels", "workers", "income", "reinforce", "supply",
+		"unit_stat", "autocast_mult", "expansion_discount"]
 	var listed = doc.get("categories")
 	if listed is Array and listed.size() == categories.size():
 		for name in categories:
@@ -830,7 +845,7 @@ func validate_ally_tech_table(doc: Dictionary) -> PackedStringArray:
 			continue
 		var effect_type := String(effect.get("type", ""))
 		if not effect_types.has(effect_type):
-			problems.append("ally_techs.json 的科技 %s 的 effect.type 必须是 building/upgrade_levels/workers/income/reinforce/supply 之一，现在是 %s" % [key, effect_type])
+			problems.append("ally_techs.json 的科技 %s 的 effect.type 必须是 building/upgrade_levels/workers/income/reinforce/supply/unit_stat/autocast_mult/expansion_discount 之一，现在是 %s" % [key, effect_type])
 			continue
 		match effect_type:
 			"building":
@@ -873,6 +888,39 @@ func validate_ally_tech_table(doc: Dictionary) -> PackedStringArray:
 				var addition = effect.get("addition")
 				if not _is_number(addition) or float(addition) <= 0.0:
 					problems.append("ally_techs.json 的科技 %s 的 effect.addition 必须是正数（0.1 = +10%），现在是 %s" % [key, str(addition)])
+			"unit_stat", "autocast_mult":
+				# 按兵种生效的两种卡（V3-09）：units 是兵种 key 的数组，必须是已登记的友军战斗单位
+				var target_units = effect.get("units")
+				if not target_units is Array or target_units.is_empty():
+					problems.append("ally_techs.json 的科技 %s 的 effect.units 必须是非空数组，现在是 %s" % [key, str(target_units)])
+				else:
+					for item in target_units:
+						var unit_stats: UnitStats = units.get(String(item))
+						if unit_stats == null or unit_stats.faction != "human" or unit_stats.kind != "unit":
+							problems.append("ally_techs.json 的科技 %s 的 effect.units 里的兵 %s 不是已登记的友军战斗单位" % [key, str(item)])
+				if effect_type == "unit_stat":
+					var has_stat := false
+					for field in ["attack_mult", "attack_flat", "armor_flat"]:
+						if not effect.has(field):
+							continue
+						has_stat = true
+						var value = effect.get(field)
+						if not _is_number(value) or float(value) < 0.0 \
+								or (field == "attack_mult" and float(value) <= 0.0):
+							problems.append("ally_techs.json 的科技 %s 的 effect.%s 必须是正数，平加不能是负数，现在是 %s" % [key, field, str(value)])
+					if not has_stat:
+						problems.append("ally_techs.json 的科技 %s 是 unit_stat 卡，effect 里要有 attack_mult / attack_flat / armor_flat 之一" % key)
+				else:
+					var cast_key := String(effect.get("autocast", ""))
+					if not autocast.has(cast_key):
+						problems.append("ally_techs.json 的科技 %s 的 effect.autocast 写的是 %s，不在自动施法目录里" % [key, cast_key])
+					var mult = effect.get("mult")
+					if not _is_number(mult) or float(mult) <= 0.0:
+						problems.append("ally_techs.json 的科技 %s 的 effect.mult 必须是正数（1.5 = +50%），现在是 %s" % [key, str(mult)])
+			"expansion_discount":
+				var discount = effect.get("mult")
+				if not _is_number(discount) or float(discount) <= 0.0:
+					problems.append("ally_techs.json 的科技 %s 的 effect.mult 必须是正数（0.9 = 少一成），现在是 %s" % [key, str(discount)])
 	return problems
 
 

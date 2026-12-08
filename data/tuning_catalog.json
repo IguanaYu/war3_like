@@ -373,7 +373,8 @@
       {"path": "lab_price", "name_cn": "在实验室指定买的价钱（13 起）", "int": true, "min": 0},
       {"path": "effect.*", "name_cn": "效果里的数", "min": 0, "effect": "restart", "note": "一次性效果：拿了以后再改，已经拿过的那张不变",
        "names": {"attack": "攻击升几级", "armor": "护甲升几级", "addition": "采集收入加成（0.1 = +10%）", "count": "数量",
-        "gold": "给多少金", "lumber": "给多少木"}}
+        "gold": "给多少金", "lumber": "给多少木",
+        "attack_mult": "攻击倍率", "attack_flat": "攻击加多少", "armor_flat": "护甲加多少", "mult": "倍率（0.9 = 少一成）"}}
      ]
     }
    ]

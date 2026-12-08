@@ -530,6 +530,9 @@ func _on_tuning_changed(_path: String) -> void:
 			b.refresh_from_data()
 	if blueprints != null and is_instance_valid(blueprints):
 		blueprints.refresh_from_data()
+	# 按兵种的队友科技（V3-09）是付钱那刻抄进单位修正里的，重套一遍才是"立刻生效"
+	if ally_techs != null and is_instance_valid(ally_techs):
+		ally_techs.refresh_from_data()
 	# 技能卡的倍率是拿到时抄进英雄倍率表的，重新登记一遍才是"立刻生效"
 	if skill_upgrades != null and is_instance_valid(skill_upgrades):
 		skill_upgrades.refresh_from_data()
