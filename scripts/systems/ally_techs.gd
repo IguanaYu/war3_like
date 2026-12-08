@@ -113,8 +113,10 @@ func choose(tech_key: String) -> bool:
 	return true
 
 
-## 直接算拿到（选卡、实验室、测试都走这里）。投资型拿过再拿返回 false；不发战报以外的副作用
-func grant(tech_key: String) -> bool:
+## 直接算拿到（选卡、实验室、测试都走这里）。投资型拿过再拿返回 false；不发战报以外的副作用。
+## paid_by_player 大于 0（V3-13 实验室买的）时，战报最前面加两行：玩家金币的 before / after / delta
+## 和"你花了 N 金指定买这张"；原来的第一行"队友要花 …"照旧——玩家要看得见队友还要出建造费
+func grant(tech_key: String, paid_by_player: int = 0) -> bool:
 	if _finished or game == null:
 		return false
 	var tech: Dictionary = DataRegistry.get_ally_tech(tech_key)
@@ -124,7 +126,7 @@ func grant(tech_key: String) -> bool:
 		return false
 	_owned.append(tech_key)
 	var lines := _apply_effect(tech)
-	_emit_taken(tech, lines)
+	_emit_taken(tech, lines, paid_by_player)
 	return true
 
 
@@ -524,17 +526,18 @@ func _apply_expansion_discount(key: String) -> Array:
 	return [_ally_line("效果", "以后开分矿的建造费降为原来的 %.0f%%" % roundi(mult * 100.0))]
 
 
-## 援军：不花钱，立刻在主基地朝集结点那一侧按顺序生成，各自往集结点走。
-## 兵种是不占人口的援军版（数据表 units 里登记的），food_used 不变
-func _spawn_reinforce(effect: Dictionary) -> Dictionary:
+## 在主基地朝集结点那一侧按顺序生成这些兵，各自走向集结点。返回生成的单位。
+## 兵种是不占人口的援军版（数据表 units 里登记的），food_used 不变。
+## 援军卡（08）和雇佣兵营地（13）共用这一个入口
+func spawn_reinforcements(units: Array) -> Array:
 	var ally: PlayerState = game.ally_player()
 	var rally := _rally_point()
 	var hall: Node = _ally_hall()
 	var from: Vector2 = _spawn_line(hall, rally)
 	var perpendicular: Vector2 = (rally - (hall.center() if is_instance_valid(hall) else from)).normalized().orthogonal()
-	var names: Array[String] = []
-	var spawned := 0
-	for entry in effect.get("units", []):
+	var spawned: Array = []
+	var index := 0
+	for entry in units:
 		if not entry is Dictionary:
 			continue
 		var unit_key := String(entry.get("key", ""))
@@ -542,11 +545,25 @@ func _spawn_reinforce(effect: Dictionary) -> Dictionary:
 			continue
 		var count := int(entry.get("count", 0))
 		for i in count:
-			var unit = World.spawn_unit(unit_key, ally, from + perpendicular * (spawned * 32.0))
+			var unit = World.spawn_unit(unit_key, ally, from + perpendicular * (index * 32.0))
 			if is_instance_valid(unit):
 				unit.issue_move(rally)
-				spawned += 1
-		names.append("%s ×%d" % [String(DataRegistry.units[unit_key].name_cn), count])
+				spawned.append(unit)
+				index += 1
+	return spawned
+
+
+## 援军：不花钱，立刻生成，战报里写清给了哪些兵
+func _spawn_reinforce(effect: Dictionary) -> Dictionary:
+	var names: Array[String] = []
+	for entry in effect.get("units", []):
+		if not entry is Dictionary:
+			continue
+		var unit_key := String(entry.get("key", ""))
+		if not DataRegistry.units.has(unit_key):
+			continue
+		names.append("%s ×%d" % [String(DataRegistry.units[unit_key].name_cn), int(entry.get("count", 0))])
+	spawn_reinforcements(effect.get("units", []))
 	return _ally_line("援军", "、".join(names) + " 已从主堡出发")
 
 
@@ -613,13 +630,22 @@ func _ally_line(label: String, text: String) -> Dictionary:
 
 ## 拿到一张卡的战报（总览 3.4：来源 ID 用 tech:<科技 key>）。
 ## 第一行按生效方式：援军、补给"不花钱，立刻生效"；投资型还没付钱时"等队友攒钱"，
-## 没走攒钱（钱是 0 或测试里没有势力 AI）写花费。后面是这次真实发生的效果行
-func _emit_taken(tech: Dictionary, effect_lines: Array) -> void:
+## 没走攒钱（钱是 0 或测试里没有势力 AI）写花费。后面是这次真实发生的效果行。
+## 实验室指定买的（paid_by_player > 0）在最前面加两行：玩家金币的前后和差值、
+## "你花了 N 金指定买这张"（V3-13）
+func _emit_taken(tech: Dictionary, effect_lines: Array, paid_by_player: int = 0) -> void:
 	var key := String(tech["key"])
 	var first := cost_text(key)
-	if _need_funding(tech):
+	if _need_funding(tech) and paid_by_player <= 0:
+		# 清营三选一写的还是"等队友攒钱"；实验室买的（paid_by_player > 0）要写实际花费，
+		# 玩家要看得见"我花了钱，队友还要出建造费"（V3-13）
 		first = "等队友攒钱"
 	var lines: Array = [_ally_line("花费", first)]
+	if paid_by_player > 0:
+		var after: int = game.wallet.gold if game.wallet != null and is_instance_valid(game.wallet) else 0
+		lines.push_front({"audience": "hero", "label": "花费", "text": "你花了 %d 金指定买这张" % paid_by_player})
+		lines.push_front({"audience": "hero", "label": "金币", "before": float(after + paid_by_player),
+			"after": float(after), "delta": float(-paid_by_player), "unit": ""})
 	lines.append_array(effect_lines)
 	_publish(key, "队友升级：%s" % String(tech.get("name_cn", key)), lines)
 

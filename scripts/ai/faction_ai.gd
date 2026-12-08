@@ -363,10 +363,10 @@ func _workers() -> Array:
 
 func _army_count() -> int:
 	var n := 0
-	# 蓝图营房的狗头人援军不占常规养兵名额（V2-03）；波次导演的驻军和波次的兵也不占（V3-11）
-	var kobold_key: String = String(DataRegistry.get_blueprint("kobold_barracks").get("effect", {}).get("unit_key", ""))
+	# 人口是 0 的战斗单位不占常规养兵名额（V3-13 起按数据判断：狗头人援军、雇佣兵都是，
+	# 不再写死狗头人的 key，买了雇佣兵队友自己的兵照常训练）；波次导演的驻军和波次的兵也不占（V3-11）
 	for u in World.alive_units_of(player):
-		if u.stats.kind == "unit" and u.stats.key != kobold_key and not u.scripted:
+		if u.stats.kind == "unit" and u.stats.food > 0 and not u.scripted:
 			n += 1
 	return n
 

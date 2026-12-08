@@ -1,5 +1,5 @@
 {
- "_note": "三家商店（V3-05 英雄商店；雇佣兵营地、地精实验室在 V3-13 加进来）。都是野外据点，清掉守卫以后随时能用。stock_tiers：这个档位的商店卖哪几档装备。books：英雄商店还卖的升级书（V3-14），买了当场用掉，不进物品栏，任何档位都卖",
+ "_note": "三家商店（V3-05 英雄商店；V3-13 雇佣兵营地、地精实验室）。都是野外据点，清掉守卫以后随时能用。stock_tiers：这个档位的商店卖哪几档装备。books：英雄商店还卖的升级书（V3-14），买了当场用掉，不进物品栏，任何档位都卖。sets：雇佣兵营地的成套兵，买了立刻到、不占人口，可以反复买。sells_categories：实验室指定卖队友科技的哪几类（援军不卖，归雇佣兵营地）",
  "hero_shop": {
   "key": "hero_shop", "name_cn": "英雄商店", "camp_type": "hero_shop",
   "stock_tiers": {
@@ -11,5 +11,20 @@
    {"key": "book_random", "name_cn": "升级书：随机升级", "desc": "用了从已学技能的卡里随机得一个升级。", "price": 120},
    {"key": "book_point", "name_cn": "升级书：技能点", "desc": "用了得一点技能点。", "price": 220}
   ]
+ },
+ "mercenary": {
+  "key": "mercenary", "name_cn": "雇佣兵营地", "camp_type": "mercenary",
+  "sets": [
+   {"key": "mercenaries_light", "name_cn": "两名步兵", "desc": "立刻给队友 2 个步兵，不占人口。", "tier": "light", "price": 70,
+    "units": [{"key": "ally_reinf_footman", "count": 2}]},
+   {"key": "mercenaries_medium", "name_cn": "两名火枪手", "desc": "立刻给队友 2 个火枪手，不占人口。", "tier": "medium", "price": 140,
+    "units": [{"key": "ally_reinf_rifleman", "count": 2}]},
+   {"key": "mercenaries_heavy", "name_cn": "一队混编", "desc": "立刻给队友 3 个步兵、2 个火枪手、1 个牧师，不占人口。", "tier": "heavy", "price": 260,
+    "units": [{"key": "ally_reinf_footman", "count": 3}, {"key": "ally_reinf_rifleman", "count": 2}, {"key": "ally_reinf_priest", "count": 1}]}
+  ]
+ },
+ "lab": {
+  "key": "lab", "name_cn": "地精实验室", "camp_type": "lab",
+  "sells_categories": ["blueprint", "research", "buff", "economy", "supply"]
  }
 }

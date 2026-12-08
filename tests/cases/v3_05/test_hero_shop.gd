@@ -141,10 +141,10 @@ func test_locked_by_default() -> void:
 	eq(shops.is_open("hero_shop"), false, "没清商店：没开门")
 	eq(shops.best_tier("hero_shop"), "", "没清商店：没有档位")
 	eq(shops.buy("amulet"), false, "没开门买不了")
-	# 这一款只做出来了英雄商店：查看卡上"清掉后能干什么"那一行靠 handles 决定显不显示
+	# 查看卡上"清掉后能干什么"那一行靠 handles 决定显不显示（13 起三家都做出来了）
 	eq(shops.handles("hero_shop"), true, "英雄商店这一家做出来了")
-	eq(shops.handles("mercenary"), false, "雇佣兵营地这家还没做（13 才加进 shops.json）")
-	eq(shops.handles("lab"), false, "实验室这家还没做（13 才加进 shops.json）")
+	eq(shops.handles("mercenary"), true, "雇佣兵营地 13 起也做出来了")
+	eq(shops.handles("lab"), true, "实验室 13 起也做出来了")
 	var request: Dictionary = shops.hero_shop_request()
 	eq(String(request.get("title", "")), "英雄商店", "标题是英雄商店")
 	eq(request["rows"]["buy"], [], "没开门：'买'的行是空的")

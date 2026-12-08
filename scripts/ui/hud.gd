@@ -61,6 +61,7 @@ var rail: RailPanel                       # 右上抽屉（V3-05）：商店、0
 var shop_buttons: Dictionary = {}        # 商店类型 -> 按钮（V3-05）
 var _level_camp_types: Dictionary = {}   # 关卡里有的据点类型：setup 算一次，商店行按它决定显示哪几个按钮
 var _rail_kind := ""                     # 抽屉现在开着哪种内容："shop" / "hero_cards" / "ally_techs"（choice_made 按它分给谁）
+var _rail_shop := ""                     # 抽屉开着商店时是哪一家："hero_shop" / "mercenary" / "lab"（V3-13，action 按它分给谁）
 
 var _alert_until: float = -1.0
 var _last_gold: int = -1
@@ -269,7 +270,7 @@ func close_battle_feedback_panel() -> bool:
 
 
 ## 商店行（V3-05）：关卡里没有这种据点的按钮隐藏；开着的能点，没开的灰。
-## 雇佣兵和实验室 13 才进 shops.json，在那之前 is_open 一直是假，按钮一直灰
+## 三家都按 is_open 设灰态（13 起另外两家也能开门了）
 func _refresh_shop_row() -> void:
 	for shop_type in shop_buttons:
 		var button: Button = shop_buttons[shop_type]
@@ -285,19 +286,28 @@ func _refresh_shop_row() -> void:
 
 
 ## 打开右上抽屉（V3-05 商店；06 加 "hero_cards"，08 加 "ally_techs"）。
+## 商店的三家（V3-13）："hero_shop" 是英雄商店，"shop" 是它的旧写法，"mercenary"、"lab" 是另外两家。
 ## 不是弹窗：不暂停、不挡世界操作；抽屉自己的矩形会吃掉落在它上面的鼠标
 func open_rail(kind: String) -> void:
 	if main == null or not is_instance_valid(main) or main.ended or String(main.load_error) != "":
 		return
-	if kind == "shop":
+	if kind == "shop" or kind == "hero_shop" or kind == "mercenary" or kind == "lab":
 		if main.shops == null or not is_instance_valid(main.shops):
 			return
-		# 商店没开门就不开抽屉（按钮灰的时候按了不开）
-		if not main.shops.is_open("hero_shop"):
+		# 商店没开门就不开抽屉（按钮灰的时候按了不开）。再调一次就是换一家
+		var shop_type := "hero_shop" if kind == "shop" else kind
+		if not main.shops.is_open(shop_type):
 			return
 		_prepare_rail_open()
 		_rail_kind = "shop"
-		rail.show_shop(main.shops.hero_shop_request())
+		_rail_shop = shop_type
+		match shop_type:
+			"mercenary":
+				rail.show_shop(main.shops.mercenary_request())
+			"lab":
+				rail.show_shop(main.shops.lab_request())
+			_:
+				rail.show_shop(main.shops.hero_shop_request())
 	elif kind == "hero_cards":
 		if main.skill_upgrades == null or not is_instance_valid(main.skill_upgrades):
 			return
@@ -308,6 +318,7 @@ func open_rail(kind: String) -> void:
 		_prepare_rail_open()
 		# 抽屉开着时又抽到了卡不跟着换：下一次打开再看，这里每次都按最新一组重建
 		_rail_kind = "hero_cards"
+		_rail_shop = ""
 		rail.show_choices(main.skill_upgrades.request_for(entry))
 	elif kind == "ally_techs":
 		if main.ally_techs == null or not is_instance_valid(main.ally_techs):
@@ -318,6 +329,7 @@ func open_rail(kind: String) -> void:
 			return
 		_prepare_rail_open()
 		_rail_kind = "ally_techs"
+		_rail_shop = ""
 		rail.show_choices(main.ally_techs.request_for(entry))
 
 
@@ -334,30 +346,56 @@ func close_rail() -> bool:
 	if rail == null or not is_instance_valid(rail) or not rail.is_open():
 		return false
 	_rail_kind = ""
+	_rail_shop = ""
 	rail.close()
 	battle_feedback.set_drawer_open(false)
 	return true
 
 
-## 抽屉里按了一行商店货：按页签买卖，然后不管成败都重开这一页
+## 抽屉里按了一行商店货：按现在开的这家买卖（V3-13 起 _rail_shop 分流：
+## 英雄商店照 05；雇佣兵买那一套；实验室买那一张），然后不管成败都重画这一页
 ## （金币、价钱、灰态跟着变）。没买成给一句提示
 func _on_rail_action(tab: String, id: String) -> void:
 	if main == null or not is_instance_valid(main) or main.ended:
 		return
 	if main.shops == null or not is_instance_valid(main.shops):
 		return
-	if tab == "buy":
-		if id.begins_with("book_"):
-			# 升级书（V3-14）：买了当场用掉，不进物品栏
-			if not main.shops.buy_book(id):
-				var book_pos: Vector2 = main.hero.global_position if main.hero != null and is_instance_valid(main.hero) else Vector2.ZERO
-				EventBus.alert.emit("没买成：金币不够", book_pos)
-		elif not main.shops.buy(id):
-			var pos: Vector2 = main.hero.global_position if main.hero != null and is_instance_valid(main.hero) else Vector2.ZERO
-			EventBus.alert.emit("没买成：金币不够或物品栏满了", pos)
-	elif tab == "sell":
-		main.shops.sell(int(id))
-	rail.show_shop(main.shops.hero_shop_request())
+	match _rail_shop:
+		"mercenary":
+			if not main.shops.buy_mercenaries(id):
+				EventBus.alert.emit("没买成：金币不够，或者这张已经拿过了", _hero_pos_or_zero())
+		"lab":
+			if not main.shops.buy_tech(id):
+				EventBus.alert.emit("没买成：金币不够，或者这张已经拿过了", _hero_pos_or_zero())
+		_:
+			if tab == "buy":
+				if id.begins_with("book_"):
+					# 升级书（V3-14）：买了当场用掉，不进物品栏
+					if not main.shops.buy_book(id):
+						EventBus.alert.emit("没买成：金币不够", _hero_pos_or_zero())
+				elif not main.shops.buy(id):
+					EventBus.alert.emit("没买成：金币不够或物品栏满了", _hero_pos_or_zero())
+			elif tab == "sell":
+				main.shops.sell(int(id))
+	_refresh_open_shop()
+
+
+## 英雄的位置；英雄没了（极少见）退回原点
+func _hero_pos_or_zero() -> Vector2:
+	return main.hero.global_position if main.hero != null and is_instance_valid(main.hero) else Vector2.ZERO
+
+
+## 抽屉开着就按现在开的这家重画（买了以后金币、灰态跟着变）
+func _refresh_open_shop() -> void:
+	if not rail.is_open():
+		return
+	match _rail_shop:
+		"mercenary":
+			rail.show_shop(main.shops.mercenary_request())
+		"lab":
+			rail.show_shop(main.shops.lab_request())
+		_:
+			rail.show_shop(main.shops.hero_shop_request())
 
 
 ## 抽屉里选走一张卡：按抽屉现在开的是哪种分给队友科技（V3-08）或技能卡（V3-06）。
@@ -667,7 +705,7 @@ func _build() -> void:
 	root.add_child(battle_feedback)
 
 	# 商店行（V3-05）：右上 x=920–1272、y=160–192。关卡里没有对应据点的按钮隐藏，
-	# 清掉守卫以前是灰的；按下去开右上抽屉
+	# 清掉守卫以前是灰的；按下去开右上抽屉（各自的店，V3-13）
 	var shop_row := HBoxContainer.new()
 	shop_row.name = "ShopRow"
 	shop_row.add_theme_constant_override("separation", 4)
@@ -685,7 +723,7 @@ func _build() -> void:
 			box.content_margin_bottom = 4.0
 			shop_button.add_theme_stylebox_override(style_name, box)
 		shop_button.disabled = true
-		shop_button.pressed.connect(open_rail.bind("shop"))
+		shop_button.pressed.connect(open_rail.bind(String(entry[0])))
 		shop_row.add_child(shop_button)
 		shop_buttons[String(entry[0])] = shop_button
 

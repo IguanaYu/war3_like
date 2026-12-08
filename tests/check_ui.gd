@@ -112,6 +112,33 @@ func _run() -> void:
 	for i in 150:      # 结算画面在主基地倒下两秒后出现
 		await physics_frame
 	problems += await _check(validator, "result")
+	# 商店抽屉（V3-13）：标准关清掉雇佣兵营地和实验室以后各开一次，两个尺寸都查
+	shell.start_level("standard")
+	await physics_frame
+	await physics_frame
+	for camp_id in ["std_merc", "std_lab"]:
+		var new_camp: Node = null
+		for camp3 in world.camps:
+			if is_instance_valid(camp3) and camp3.camp_instance_id == camp_id:
+				new_camp = camp3
+		if new_camp == null:
+			print("  失败: 标准关没有据点 %s，商店抽屉查不了" % camp_id)
+			problems += 1
+			continue
+		shell.game.hero.teleport_to(new_camp.global_position)
+		await physics_frame
+		for guard in new_camp.guards.duplicate():
+			guard.take_damage(10000.0, shell.game.hero, "spell", true)
+		await physics_frame
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+		root.size = viewport_size
+		shell.game.hud.open_rail("mercenary")
+		problems += await _check(validator, "mercenary shop drawer %s" % viewport_size)
+		shell.game.hud.close_rail()
+		shell.game.hud.open_rail("lab")
+		problems += await _check(validator, "lab shop drawer %s" % viewport_size)
+		shell.game.hud.close_rail()
+	root.size = Vector2i(1280, 720)
 	# 收尾：别把暂停状态留给下一次运行
 	paused = false
 	world.reset()

@@ -130,8 +130,8 @@ func test_standard_level_shows_all_shop_buttons() -> void:
 	var lab: Button = shop_row.get_node("ShopButton_lab")
 	eq(hero.visible and mercenary.visible and lab.visible, true, "标准关三个商店按钮都在")
 	eq(hero.disabled, true, "英雄商店没开门，是灰的")
-	eq(mercenary.disabled, true, "雇佣兵 13 才能用，是灰的")
-	eq(lab.disabled, true, "实验室 13 才能用，是灰的")
+	eq(mercenary.disabled, true, "雇佣兵没开门，是灰的")
+	eq(lab.disabled, true, "实验室没开门，是灰的")
 
 
 # ---------------------------------------------------------------------------

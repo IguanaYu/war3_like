@@ -1,9 +1,10 @@
 extends Node
-## 商店（V3-05 起 hero_shop；13 加 mercenary 和 lab）。清掉对应类型的据点就开门，
-## 买卖走右上角的抽屉（界面在下一步接上）。开不开门每次都现数 World.camps，不抄状态：
+## 商店（V3-05 起 hero_shop；13 起三家都做了：雇佣兵营地买成套的兵，地精实验室指定买队友科技）。
+## 清掉对应类型的据点就开门，买卖走右上角的抽屉。开不开门每次都现数 World.camps，不抄状态：
 ## 有这种类型的据点被友军清掉就是开着，开着的据点里档位最高的决定货架。
 ## 现价 = 装备底表价钱 × game.shop_price_mult()（这一步恒 1.0，15 的天赋"商店便宜一成"会改它），
-## 卖价 = 现价 × sell_ratio 向下取整到 10。买卖的战报自己发（item_bought / item_sold）；
+## 卖价 = 现价 × sell_ratio 向下取整到 10。买卖的战报自己发（item_bought / item_sold /
+## mercenaries_bought；实验室买的科技由 ally_techs 发 tech_taken）；
 ## 解锁的信息不单独发卡，是清营卡里加一行（EventBus.camp_capture_rewards，钱包 / 掉落也是这么写的）。
 ## 所有计时用自己的成员变量；状态只存在自己的成员里，随关卡场景生灭。
 
@@ -15,6 +16,8 @@ signal state_changed              # 开门状态或货架变了（抽屉开着�
 const TIER_ORDER := {"light": 0, "medium": 1, "heavy": 2}
 ## 装备档位的中文标签
 const TIER_LABELS := {"transitional": "过渡", "functional": "功能", "school": "流派"}
+## 营地档位的中文标签（雇佣兵行的档位标签）
+const CAMP_TIER_LABELS := {"light": "轻型", "medium": "中型", "heavy": "重型"}
 
 var game: Node = null
 var _opened := {}                 # 商店类型 -> true：这一局已经报过"解锁"，只报一次
@@ -245,7 +248,9 @@ func hero_shop_request() -> Dictionary:
 		var book_disabled: bool = game.wallet.gold < book_price(book_key)
 		request["rows"]["buy"].append({
 			"id": book_key,
-			"name": String(book.get("name_cn", book_key)),
+			# 显示名去掉"升级书："前缀（标签已经是"升级书"了，再带一遍抽屉里放不下；V3-13 修）。
+			# 只改显示，data/shops.json 里书的名字不动
+			"name": String(book.get("name_cn", book_key)).trim_prefix("升级书："),
 			"desc": String(book.get("desc", "")),
 			"tag": "升级书",
 			"tag_color": UITheme.COLOR_ALLY,
@@ -268,6 +273,152 @@ func hero_shop_request() -> Dictionary:
 			"action_label": "卖",
 			"disabled": false,
 			"disabled_reason": "",
+		})
+	return request
+
+
+## 买一套雇佣兵（V3-13）：花玩家的钱，成套的兵立刻加进队友的军队，不占人口，可以反复买。
+## 商店开着、有这一套、钱够就行。钱不够返回 false（原因由界面从 mercenary_request() 的行里读）
+func buy_mercenaries(set_key: String) -> bool:
+	if _finished or game == null:
+		return false
+	if not is_open("mercenary"):
+		return false
+	var set_data := _mercenary_set(set_key)
+	if set_data.is_empty():
+		return false
+	var price := _mult_price(float(set_data.get("price", 0)))
+	var before: int = game.wallet.gold
+	if not game.wallet.spend(price, true, "shop:mercenary"):
+		return false
+	game.ally_techs.spawn_reinforcements(set_data.get("units", []))
+	_buys += 1
+	EventBus.battle_feedback.emit({
+		"kind": "mercenaries_bought",
+		"title": "雇佣兵：%s" % String(set_data.get("name_cn", set_key)),
+		"source_id": "shop:mercenary:buy:%s:%d" % [set_key, _buys],
+		"world_pos": _hero_pos(),
+		"lines": [
+			{"audience": "hero", "label": "金币", "before": before, "after": game.wallet.gold, "delta": -price, "unit": ""},
+			{"audience": "ally", "label": "援军", "text": "队友得到了 %s" % _strip_period(String(set_data.get("desc", "")))},
+		],
+	})
+	state_changed.emit()
+	return true
+
+
+## 在实验室指定买一张队友科技（V3-13）：花玩家的钱，队友照样出建造费（07 的攒钱流程照走）。
+## 依次检查：商店开着、类别在货单里、档位不高于实验室、这张能拿（拿过的、前置没满足的、
+## 天赋没买的不行）、钱够。买下交给 ally_techs.grant 发战报；万一没发成，钱原路退回
+func buy_tech(tech_key: String) -> bool:
+	if _finished or game == null:
+		return false
+	if not is_open("lab"):
+		return false
+	var tech: Dictionary = DataRegistry.get_ally_tech(tech_key)
+	if tech.is_empty():
+		return false
+	if not DataRegistry.get_shop("lab").get("sells_categories", []).has(String(tech.get("category", ""))):
+		return false
+	var tier_rank := int(TIER_ORDER.get(String(tech.get("tier", "")), -1))
+	if tier_rank < 0 or tier_rank > int(TIER_ORDER.get(best_tier("lab"), -1)):
+		return false
+	if not game.ally_techs.is_available(tech_key):
+		return false
+	var price := _mult_price(float(tech.get("lab_price", 0)))
+	if not game.wallet.spend(price, true, "shop:lab"):
+		return false
+	if not game.ally_techs.grant(tech_key, price):
+		# 到不了这里（前面查过能不能拿），防御一下：把钱原路退回
+		game.wallet.add(price, "refund", true)
+		return false
+	state_changed.emit()
+	return true
+
+
+## 抽屉要的纯数据：雇佣兵营地（V3-13，只读，不改世界）。没开门时"买兵"的行是空的；
+## 开着时三套按现价从便宜到贵排，钱不够的那套灰着
+func mercenary_request() -> Dictionary:
+	var request := {
+		"title": "雇佣兵营地",
+		"wallet": 0,
+		"tabs": [{"id": "buy", "label": "买兵"}],
+		"rows": {"buy": []},
+		"footer_text": "买了立刻到，不占人口",
+	}
+	if game == null or game.wallet == null or not is_instance_valid(game.wallet):
+		return request
+	request["wallet"] = game.wallet.gold
+	if not is_open("mercenary"):
+		return request
+	var sets: Array = []
+	for entry in DataRegistry.get_shop("mercenary").get("sets", []):
+		if entry is Dictionary:
+			sets.append(entry)
+	sets.sort_custom(func(a, b): return _mult_price(float(a.get("price", 0))) < _mult_price(float(b.get("price", 0))))
+	for set_data in sets:
+		var set_key := String(set_data.get("key", ""))
+		var price := _mult_price(float(set_data.get("price", 0)))
+		var poor: bool = game.wallet.gold < price
+		request["rows"]["buy"].append({
+			"id": set_key,
+			"name": String(set_data.get("name_cn", set_key)),
+			"desc": String(set_data.get("desc", "")),
+			"tag": String(CAMP_TIER_LABELS.get(String(set_data.get("tier", "")), "")),
+			"tag_color": _camp_tier_color(String(set_data.get("tier", ""))),
+			"price_text": "%d 金" % price,
+			"action_label": "买",
+			"disabled": poor,
+			"disabled_reason": "金币不够" if poor else "",
+		})
+	return request
+
+
+## 抽屉要的纯数据：地精实验室（V3-13）。能卖的科技（类别在货单里、档位不高于实验室）
+## 按现价从便宜到贵排；说明后面带一句花费（队友照样要出建造费）；
+## 拿过的、前置没满足的、天赋没买的、钱不够的灰着，原因写明
+func lab_request() -> Dictionary:
+	var request := {
+		"title": "地精实验室",
+		"wallet": 0,
+		"tabs": [{"id": "buy", "label": "买科技"}],
+		"rows": {"buy": []},
+		"footer_text": "买下的科技队友照样要出建造费",
+	}
+	if game == null or game.wallet == null or not is_instance_valid(game.wallet) \
+			or game.ally_techs == null or not is_instance_valid(game.ally_techs):
+		return request
+	request["wallet"] = game.wallet.gold
+	if not is_open("lab"):
+		return request
+	var sells: Array = DataRegistry.get_shop("lab").get("sells_categories", [])
+	var tier_rank := int(TIER_ORDER.get(best_tier("lab"), -1))
+	var candidates: Array = []
+	for key in DataRegistry.ally_techs:
+		var tech: Dictionary = DataRegistry.ally_techs[key]
+		if not tech is Dictionary:
+			continue
+		if not sells.has(String(tech.get("category", ""))):
+			continue
+		if int(TIER_ORDER.get(String(tech.get("tier", "")), -1)) > tier_rank:
+			continue
+		candidates.append(tech)
+	candidates.sort_custom(func(a, b): return _mult_price(float(a.get("lab_price", 0))) < _mult_price(float(b.get("lab_price", 0))))
+	for tech in candidates:
+		var key := String(tech["key"])
+		var price := _mult_price(float(tech.get("lab_price", 0)))
+		var reason := _lab_disabled_reason(tech, price)
+		var category := String(tech.get("category", ""))
+		request["rows"]["buy"].append({
+			"id": key,
+			"name": String(tech.get("name_cn", key)),
+			"desc": "%s %s" % [String(tech.get("desc", "")), game.ally_techs.cost_text(key)],
+			"tag": String(DataRegistry.ally_tech_rules.get("category_names", {}).get(category, category)),
+			"tag_color": _category_color(category),
+			"price_text": "%d 金" % price,
+			"action_label": "买",
+			"disabled": reason != "",
+			"disabled_reason": reason,
 		})
 	return request
 
@@ -343,6 +494,76 @@ func _tier_color(tier_name: String) -> Color:
 		"school":
 			return UITheme.COLOR_GOLD
 	return Color(0.8, 0.8, 0.78)
+
+
+## 底表价钱 × 折扣，四舍五入成整数（雇佣兵套装和实验室科技共用，price_of 同一个算法）
+func _mult_price(base: float) -> int:
+	var mult := 1.0
+	if game != null and is_instance_valid(game):
+		mult = game.shop_price_mult()
+	return roundi(base * mult)
+
+
+## 一套雇佣兵（shops.json 的 mercenary.sets 按 key 找，V3-13）。没有返回 {}
+func _mercenary_set(set_key: String) -> Dictionary:
+	for entry in DataRegistry.get_shop("mercenary").get("sets", []):
+		if entry is Dictionary and String(entry.get("key", "")) == set_key:
+			return entry
+	return {}
+
+
+## 雇佣兵档位的标签颜色：轻型灰白、中型友军蓝、重型金（界面的统一色，只读）
+func _camp_tier_color(tier_name: String) -> Color:
+	match tier_name:
+		"medium":
+			return UITheme.COLOR_ALLY
+		"heavy":
+			return UITheme.COLOR_GOLD
+	return Color(0.8, 0.8, 0.78)
+
+
+## 队友科技类别的标签颜色（V3-13）：蓝图友军蓝、研究中立、强化金、经济绿、补给正文色（只读）
+func _category_color(category: String) -> Color:
+	match category:
+		"blueprint":
+			return UITheme.COLOR_ALLY
+		"research":
+			return UITheme.COLOR_NEUTRAL
+		"buff":
+			return UITheme.COLOR_GOLD
+		"economy":
+			return UITheme.COLOR_GOOD
+	return UITheme.COLOR_TEXT
+
+
+## 实验室一行现在的灰态原因（V3-13，和 buy_tech 的检查一个次序）；能买返回 ""。
+## 投资型拿过就灰（补给可以反复买，拿过不灰）；要天赋的 V3-15 以前买不了
+func _lab_disabled_reason(tech: Dictionary, price: int) -> String:
+	var key := String(tech["key"])
+	if game.ally_techs.INVEST_CATEGORIES.has(String(tech.get("category", ""))):
+		if game.ally_techs.is_invested(key):
+			return "已拿过"
+		for req in tech.get("requires", []):
+			if not game.ally_techs.is_invested(String(req)):
+				return "前置没满足"
+		var talent := String(tech.get("talent", ""))
+		if talent != "" and not game.has_talent(talent):
+			return "天赋没买"
+	if game.wallet.gold < price:
+		return "金币不够"
+	return ""
+
+
+## 去掉句尾的句号（战报里引用数据说明时用，V3-13）
+func _strip_period(text: String) -> String:
+	return text.trim_suffix("。")
+
+
+## 英雄的位置（战报定位用）。英雄没了返回原点
+func _hero_pos() -> Vector2:
+	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero):
+		return game.hero.global_position
+	return Vector2.ZERO
 
 
 ## 页脚那句话跟着卖价比率走：0.1 的整数倍写成"几成"（0.6 → 六成、1.0 → 十成），
