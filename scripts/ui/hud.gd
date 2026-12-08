@@ -204,7 +204,10 @@ func _refresh_enemy_wave() -> void:
 	var names: Array[String] = []
 	for item: Dictionary in forecast["units"]:
 		names.append("%s ×%d" % [item["name"], item["count"]])
-	_wave_detail.text = "、".join(names) + " → 友军主基地"
+	# 目标是分矿（V3-17）：这一行写"→ 友军分矿"并且整行红字；平时和打主基地时是原来的样子
+	var to_expansion := String(forecast.get("target", "main")) == "expansion"
+	_wave_detail.text = "、".join(names) + (" → 友军分矿" if to_expansion else " → 友军主基地")
+	_wave_detail["theme_override_colors/font_color"] = UITheme.COLOR_BAD if to_expansion else UITheme.COLOR_TEXT
 
 
 ## 右上资源差值：金 / 木的正增加保留 1.5 秒，短时间多个同类奖励合并（V2-01）

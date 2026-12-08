@@ -209,7 +209,11 @@ func _draw_enemy_forecast() -> void:
 	for i in range(1, points.size()):
 		draw_dashed_line(_to_map(points[i - 1]), _to_map(points[i]), color, 1.4, 3.5)
 	_draw_enemy_diamond(_to_map(_enemy_forecast["source_pos"]), 5.0, color)
-	draw_arc(_to_map(_enemy_forecast["target_pos"]), 7.0, 0.0, TAU, 20, color, 1.4)
+	var target := _to_map(_enemy_forecast["target_pos"])
+	draw_arc(target, 7.0, 0.0, TAU, 20, color, 1.4)
+	# 这一波打的是分矿（V3-17）：终点标记落在分矿上，外面再套一圈，和打主基地区分开
+	if String(_enemy_forecast.get("target", "main")) == "expansion":
+		draw_arc(target, 11.0, 0.0, TAU, 24, color, 1.4)
 
 
 func _draw_enemy_diamond(point: Vector2, radius: float, color: Color) -> void:

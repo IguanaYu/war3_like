@@ -4,6 +4,8 @@ extends Node
 ## 金币行追加进营地自己的清营卡，这里不另发战报）。花销接口 spend 给商店（05、13）用；
 ## 分矿（16）不花玩家的钱，走队友的 request_funding。
 ## 赏金的钱立刻进钱包，战报攒 bounty_report_seconds 合并成一张（_bounty_pool）。
+## 分矿分成（V3-17）同样钱先进钱包，战报攒 share_report_seconds 合并成一张（_share_pool），
+## 由分矿系统对账后调 add_expansion_share() 送进来。
 ## 所有计时用 GameClock.now；状态只存在自己的成员里，随关卡场景生灭。
 
 signal changed(gold: int, delta: int)
@@ -19,6 +21,10 @@ var _bounty_pool: int = 0           # 还没发战报的赏金累计
 var _bounty_kills: int = 0          # 还没发战报的击杀数
 var _bounty_before: int = 0         # 这一窗赏金开始前的金币（卡上 before 用它，中间进的别的钱不算混进来）
 var _bounty_next_report: float = -1.0   # 下一次发赏金战报的时间；-1 = 池子是空的
+var _share_pool: int = 0            # 还没发战报的分矿分成累计（V3-17）
+var _share_before: int = 0          # 这一窗分成开始前的金币（卡上 before 用它）
+var _share_pos: Vector2 = Vector2.ZERO  # 发卡的世界坐标：分矿大厅的位置
+var _share_next_report: float = -1.0    # 下一次发分成战报的时间；-1 = 池子是空的
 
 
 func configure(game_node: Node) -> void:
@@ -84,14 +90,17 @@ func snapshot() -> Dictionary:
 	}
 
 
-## 关卡结束：停止处理；还有攒着的赏金战报就立刻补发；之后 add / spend 都不再进钱花钱
+## 关卡结束：停止处理；还有攒着的赏金、分成战报就立刻补发；之后 add / spend 都不再进钱花钱
 func finish_match() -> void:
 	set_physics_process(false)
 	_flush_bounty_report()
+	_flush_share_report()
 	_finished = true
 
 
 func _physics_process(_delta: float) -> void:
+	if _share_pool > 0 and GameClock.now >= _share_next_report:
+		_flush_share_report()
 	if _bounty_pool > 0 and GameClock.now >= _bounty_next_report:
 		_flush_bounty_report()
 
@@ -175,6 +184,45 @@ func _flush_bounty_report() -> void:
 	_bounty_pool = 0
 	_bounty_kills = 0
 	_bounty_next_report = -1.0
+
+
+# ---------------------------------------------------------------------------
+# 分矿分成（V3-17，分矿系统每 account_seconds 对一次账后调）
+# ---------------------------------------------------------------------------
+
+## 分矿采到的金子分玩家一份：钱立刻进钱包（来源记 expansion），战报攒进池子
+## 按 share_report_seconds 合并成一张"分矿分成 +N"。照赏金的做法
+func add_expansion_share(amount: int, world_pos: Vector2) -> bool:
+	if _finished or amount <= 0:
+		return false
+	var first := _share_next_report < 0.0
+	if first:
+		_share_before = gold      # 这一窗分成开始前的金币，加这一笔之前记
+	add(amount, "expansion", true)
+	_share_pool += amount
+	_share_pos = world_pos
+	if first:
+		_share_next_report = GameClock.now + float(DataRegistry.const_value("wallet.share_report_seconds", 10.0))
+	return true
+
+
+## 把攒着的分成发成一张战报；池子是空的就不发。
+## before / after 只算这一窗的分成（_share_before → _share_before + 池子）：
+## 中间进的钱（赏金、清营）已经写在别的卡里，不能算进这张卡
+func _flush_share_report() -> void:
+	if _share_pool <= 0:
+		return
+	var before := _share_before
+	var after := _share_before + _share_pool
+	EventBus.battle_feedback.emit({
+		"kind": "wallet_gain",
+		"title": "分矿分成 +%d" % _share_pool,
+		"source_id": "wallet:expansion",
+		"world_pos": _share_pos,
+		"lines": [{"audience": "hero", "label": "金币", "before": before, "after": after, "delta": _share_pool, "unit": ""}],
+	})
+	_share_pool = 0
+	_share_next_report = -1.0
 
 
 # ---------------------------------------------------------------------------
