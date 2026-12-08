@@ -202,10 +202,12 @@ func test_request_saves() -> void:
 	var game = await _ready_game()
 	var army = game.side("ally")["ai"]
 	var workers_before: int = army.target_workers
+	var player_gold: int = game.wallet.gold
 	_reports.clear()
 	eq(game.expansions.request_build(), true, "下令开矿")
 	eq(String(game.expansions.status()), "saving", "状态变 saving")
 	eq(army.target_workers, workers_before + 5, "队友要多养 5 个农民")
+	eq(game.wallet.gold, player_gold, "下令不花玩家的钱")
 	var queue: Array = army.funding_queue()
 	eq(queue.size(), 1, "攒钱队列里有一笔")
 	if queue.size() == 1:
@@ -248,6 +250,7 @@ func test_saving_pauses_production() -> void:
 func test_funded_builds() -> void:
 	var game = await _ready_game()
 	var ally: PlayerState = game.ally_player()
+	var player_spent: Vector2i = Vector2i(game.wallet.spent_on_self, game.wallet.spent_on_ally)
 	eq(game.expansions.request_build(), true, "下令开矿")
 	ally.gold = 5000
 	ally.lumber = 2000
@@ -258,6 +261,7 @@ func test_funded_builds() -> void:
 	if hall != null and is_instance_valid(hall):
 		eq(hall.cells, SITE, "工地在 [30,53,4,4]")
 		ok(hall.builders.size() >= 1, "有农民在去施工（已经在工地名单里）")
+	eq(Vector2i(game.wallet.spent_on_self, game.wallet.spent_on_ally), player_spent, "大厅是队友付的钱，玩家的钱包没花一分")
 
 
 # ---------------------------------------------------------------------------
