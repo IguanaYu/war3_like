@@ -322,6 +322,12 @@
         "slow_seconds": "减速持续（秒）"
       }}
      ]
+    },
+    {
+     "name_cn": "雇佣兵的价钱",
+     "each": {"path": "shops.mercenary.sets", "name_field": "key", "names": {"mercenaries_light": "两名步兵", "mercenaries_medium": "两名火枪手", "mercenaries_heavy": "一队混编"}},
+     "effect": "live",
+     "items": [{"path": "price", "name_cn": "价钱", "int": true, "min": 0}]
     }
    ]
   },

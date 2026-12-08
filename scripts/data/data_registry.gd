@@ -106,16 +106,16 @@ func reload_all() -> void:
 	for key in _data_keys(camp_doc.get("creeps", {})):
 		units[key] = UnitStats.from_dict(camp_doc["creeps"][key])
 	camps = camp_doc.get("camps", {})
-	# 商店表（V3-05）：整份原样存着（跳过 _ 开头的说明项）。检查要对着营地的类型查，
-	# 所以放在营地已经读进来之后
+	# 商店表（V3-05）：整份原样存着（跳过 _ 开头的说明项）。检查在下面的队友科技表
+	# 也读进来以后做（13 起雇佣兵套装的兵要对着它的 units 段查）
 	var shop_doc := _read_json("shops.json")
 	for key in _data_keys(shop_doc):
 		shops[key] = shop_doc[key]
-	load_errors.append_array(validate_shop_table(shop_doc))
 	_load_blueprint_data()
 	# 队友科技表（V3-08）：援军兵种要对着兵种表登记、蓝图的 key 要对着蓝图目录查，
 	# 所以放在两张表都读进来之后
 	_load_ally_tech_data()
+	load_errors.append_array(validate_shop_table(shop_doc))
 	# 关卡和地图（PR7）
 	var level_doc := _read_json("levels.json")
 	maps = level_doc.get("maps", {})
@@ -430,17 +430,25 @@ func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
 	return problems
 
 
-## 商店表的检查（V3-05）。doc 是 shops.json 整份。对每家商店（跳过 _ 开头的说明项）检查，
-## 不满足就返回一行点名的中文（哪家商店、哪个字段、现在是什么）。检查这些：
-##   1. key、name_cn、camp_type 是非空字符串，key 和它在文件里的键一致；
-##   2. stock_tiers 是字典，light/medium/heavy 三个档位都有，每一项是非空数组、
-##      内容是 transitional/functional/school 之一；
-##   3. camp_type 必须是营地数据里的类型之一（从 camps 里各条的 type 收集）。
-## 查 camp_type 要用注册表的 camps（reload_all 里已先读进来），所以是实例函数，不做规格里
+## 商店表的检查（V3-05 写，13 改成按商店类型分别查）。doc 是 shops.json 整份。对每家商店
+## （跳过 _ 开头的说明项）检查公共字段，再按类型各查各的货：
+##   公共：key、name_cn、camp_type 是非空字符串，key 和它在文件里的键一致，
+##        camp_type 是营地数据里的类型之一（从 camps 里各条的 type 收集）；
+##   hero_shop：stock_tiers 是字典，light/medium/heavy 三个档位都有，每一项是非空数组、
+##        内容是 transitional/functional/school 之一（05 的规矩不变）；books 的检查照 V3-14；
+##   mercenary：sets 是非空数组；每一项 key 唯一、name_cn 不超过 10 个字、desc 不超过 40 个字、
+##        tier 是 light/medium/heavy 之一、price 是正整数、units 非空且每一项的 key 在
+##        队友科技数据的 units 段里（登记的援军兵种）、count 是正整数；
+##   lab：sells_categories 是非空数组，每一项在队友科技的六类里。
+## 查 camp_type 要用注册表的 camps、查援军兵种要用队友科技数据的 units 段，都是 reload_all 里
+## 已先读进来的（所以这个检查排在 _load_ally_tech_data 之后），因此是实例函数，不做规格里
 ## 写的 static（V3-01、03、04 的检查函数也是这么处理的）
 func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 	var problems := PackedStringArray()
-	var tiers := ["transitional", "functional", "school"]
+	var equip_tiers := ["transitional", "functional", "school"]
+	var camp_tiers := ["light", "medium", "heavy"]
+	var tech_categories := ["blueprint", "research", "buff", "economy", "reinforce", "supply"]
+	var reinf_units: Dictionary = raw_defaults.get("ally_techs", {}).get("units", {})
 	var camp_types := {}
 	for camp_key in _data_keys(camps):
 		var camp = camps[camp_key]
@@ -456,24 +464,25 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 				problems.append("shops.json 的商店 %s 的 %s 必须是非空字符串，现在是 %s" % [file_key, field, str(shop.get(field, ""))])
 		if not String(shop.get("key", "")).is_empty() and String(shop["key"]) != String(file_key):
 			problems.append("shops.json 的商店 %s 的 key 和它在文件里的键不一致，现在是 %s" % [file_key, str(shop["key"])])
-		var stock = shop.get("stock_tiers")
-		if not stock is Dictionary:
-			problems.append("shops.json 的商店 %s 的 stock_tiers 必须是字典，现在是 %s" % [file_key, str(stock)])
-		else:
-			for tier_name in ["light", "medium", "heavy"]:
-				var list = stock.get(tier_name)
-				if not list is Array or list.is_empty():
-					problems.append("shops.json 的商店 %s 的 stock_tiers.%s 必须是非空数组，现在是 %s" % [file_key, tier_name, str(list)])
-					continue
-				for entry in list:
-					if not tiers.has(String(entry)):
-						problems.append("shops.json 的商店 %s 的 stock_tiers.%s 里有 %s，只允许 transitional/functional/school" % [file_key, tier_name, str(entry)])
 		var camp_type := String(shop.get("camp_type", ""))
 		if not camp_types.has(camp_type):
 			problems.append("shops.json 的商店 %s 的 camp_type 必须是营地数据里的类型之一，现在是 %s" % [file_key, camp_type])
-		# 升级书（V3-14）：英雄商店多查一个书架。非空数组，每项 key 以 book_ 开头且唯一、
-		# name_cn 不超过 10 个字、desc 不超过 40 个字、price 是正整数
+		# 英雄商店（V3-05）：stock_tiers 按档位给货架；升级书（V3-14）多查一个书架。
+		# 非空数组，每项 key 以 book_ 开头且唯一、name_cn 不超过 10 个字、desc 不超过 40 个字、
+		# price 是正整数
 		if String(file_key) == "hero_shop":
+			var stock = shop.get("stock_tiers")
+			if not stock is Dictionary:
+				problems.append("shops.json 的商店 %s 的 stock_tiers 必须是字典，现在是 %s" % [file_key, str(stock)])
+			else:
+				for tier_name in ["light", "medium", "heavy"]:
+					var list = stock.get(tier_name)
+					if not list is Array or list.is_empty():
+						problems.append("shops.json 的商店 %s 的 stock_tiers.%s 必须是非空数组，现在是 %s" % [file_key, tier_name, str(list)])
+						continue
+					for entry in list:
+						if not equip_tiers.has(String(entry)):
+							problems.append("shops.json 的商店 %s 的 stock_tiers.%s 里有 %s，只允许 transitional/functional/school" % [file_key, tier_name, str(entry)])
 			var books = shop.get("books")
 			if not books is Array or books.is_empty():
 				problems.append("shops.json 的 hero_shop 的 books 必须是非空数组，现在是 %s" % str(books))
@@ -498,6 +507,61 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 					var book_price = book.get("price")
 					if not _is_number(book_price) or float(book_price) <= 0.0 or float(book_price) != floorf(float(book_price)):
 						problems.append("shops.json 的 hero_shop 的 books 里 %s 的 price 必须是正整数，现在是 %s" % [book_key, str(book_price)])
+		# 雇佣兵营地（V3-13）：成套的兵。sets 非空数组，每一项 key 唯一、name_cn 不超过 10 个字、
+		# desc 不超过 40 个字、tier 是三档之一、price 是正整数、units 非空且每一项的 key
+		# 在队友科技数据的 units 段里、count 是正整数
+		elif String(file_key) == "mercenary":
+			var sets = shop.get("sets")
+			if not sets is Array or sets.is_empty():
+				problems.append("shops.json 的 mercenary 的 sets 必须是非空数组，现在是 %s" % str(sets))
+			else:
+				var seen_sets := {}
+				for set_entry in sets:
+					if not set_entry is Dictionary:
+						problems.append("shops.json 的 mercenary 的 sets 里每一项必须是字典，现在是 %s" % str(set_entry))
+						continue
+					var set_key := String(set_entry.get("key", ""))
+					if set_key.is_empty():
+						problems.append("shops.json 的 mercenary 的 sets 里有一项没有 key")
+					elif seen_sets.has(set_key):
+						problems.append("shops.json 的 mercenary 的 sets 里的 key 重复了：%s" % set_key)
+					seen_sets[set_key] = true
+					var set_name := String(set_entry.get("name_cn", ""))
+					if set_name.length() > 10:
+						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 name_cn 最多 10 个字，现在是 %d 个字" % [set_key, set_name.length()])
+					var set_desc := String(set_entry.get("desc", ""))
+					if set_desc.length() > 40:
+						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 desc 最多 40 个字，现在是 %d 个字" % [set_key, set_desc.length()])
+					var set_tier := String(set_entry.get("tier", ""))
+					if not camp_tiers.has(set_tier):
+						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 tier 必须是 light/medium/heavy 之一，现在是 %s" % [set_key, set_tier])
+					var set_price = set_entry.get("price")
+					if not _is_number(set_price) or float(set_price) <= 0.0 or float(set_price) != floorf(float(set_price)):
+						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 price 必须是正整数，现在是 %s" % [set_key, str(set_price)])
+					var units = set_entry.get("units")
+					if not units is Array or units.is_empty():
+						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 units 必须是非空数组，现在是 %s" % [set_key, str(units)])
+					else:
+						for unit_entry in units:
+							if not unit_entry is Dictionary:
+								problems.append("shops.json 的 mercenary 的 sets 里 %s 的 units 里每一项必须是字典，现在是 %s" % [set_key, str(unit_entry)])
+								continue
+							var unit_key := String(unit_entry.get("key", ""))
+							if not reinf_units.has(unit_key):
+								problems.append("shops.json 的 mercenary 的 sets 里 %s 的 units 里有 %s，不是队友科技 units 段里登记的援军兵种" % [set_key, unit_key])
+							var count = unit_entry.get("count")
+							if not _is_number(count) or float(count) <= 0.0 or float(count) != floorf(float(count)):
+								problems.append("shops.json 的 mercenary 的 sets 里 %s 的 units 里 %s 的 count 必须是正整数，现在是 %s" % [set_key, unit_key, str(count)])
+		# 地精实验室（V3-13）：指定卖哪几类队友科技。sells_categories 非空数组，
+		# 每一项在六类里（援军归雇佣兵营地，正常的数据里不写它，但写了也不算错）
+		elif String(file_key) == "lab":
+			var sells = shop.get("sells_categories")
+			if not sells is Array or sells.is_empty():
+				problems.append("shops.json 的 lab 的 sells_categories 必须是非空数组，现在是 %s" % str(sells))
+			else:
+				for category in sells:
+					if not tech_categories.has(String(category)):
+						problems.append("shops.json 的 lab 的 sells_categories 里有 %s，只允许 blueprint/research/buff/economy/reinforce/supply" % str(category))
 	return problems
 
 

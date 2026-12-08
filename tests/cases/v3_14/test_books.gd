@@ -402,6 +402,9 @@ func test_shop_shelf() -> void:
 	eq(String(first.get("id", "")), "book_random", "倒数第二行是随机书")
 	eq(String(second.get("id", "")), "book_point", "最后一行是技能点书")
 	eq(String(first.get("tag", "")), "升级书", "标签是升级书")
+	# 显示名不带"升级书："前缀（V3-13 修：标签已经写了升级书，再带一遍抽屉里放不下）
+	eq(String(first.get("name", "")), "随机升级", "随机书的行名是'随机升级'")
+	eq(String(second.get("name", "")), "技能点", "技能点书的行名是'技能点'")
 	eq(Color(first.get("tag_color", Color.WHITE)), UITheme.COLOR_ALLY, "标签是友军蓝")
 	eq(String(first.get("price_text", "")), "120 金", "价钱文字 120 金")
 	eq(String(second.get("price_text", "")), "220 金", "价钱文字 220 金")
