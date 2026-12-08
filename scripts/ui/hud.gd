@@ -194,9 +194,9 @@ func _refresh_enemy_wave() -> void:
 			_wave_title.text = "兽族已出击 · %s" % source
 	if enemy_hero:
 		_wave_title.text += " · 敌将出战"
-	# 平时的预告是灰的，预警、延后和已出击才是红的；有敌将出战时整条也标红
+	# 平时的预告是灰的，预警、延后和已出击才是红的（有敌将出战时标题加了字，颜色规矩不变）
 	_wave_title["theme_override_colors/font_color"] = UITheme.COLOR_BAD \
-		if String(forecast["state"]) != "scheduled" or enemy_hero else UITheme.COLOR_DIM
+		if String(forecast["state"]) != "scheduled" else UITheme.COLOR_DIM
 	var names: Array[String] = []
 	for item: Dictionary in forecast["units"]:
 		names.append("%s ×%d" % [item["name"], item["count"]])
