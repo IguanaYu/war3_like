@@ -33,11 +33,18 @@ func _run() -> void:
 	problems += await _check(validator, "title")
 	shell._go_to_level_select()
 	problems += await _check(validator, "level select")
-	# 养成画面：先给够功勋并把第二英雄、几件装备买上，让三种按钮状态都出现
+	# 养成画面（V3-15）：给够功勋，大法师页签和通用页签（多"开局带"一行）各查一遍
 	save.merits = 2000
 	shell.show_meta(shell.select_screen)
 	await physics_frame
 	problems += await _check(validator, "meta screen")
+	var general_tab: Button = shell.meta_screen.find_child("Tab_general", true, false)
+	if general_tab != null:
+		general_tab.set_pressed(true)
+		await physics_frame
+		problems += await _check(validator, "meta screen general")
+		shell.meta_screen.find_child("Tab_archmage", true, false).set_pressed(true)
+		await physics_frame
 	shell._back_from_meta()
 	await physics_frame
 	shell.start_level(TUTORIAL)

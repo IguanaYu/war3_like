@@ -70,6 +70,29 @@ func finish_match() -> void:
 	_army_eligible.clear()
 
 
+## 天赋"自带补给"（gen_6 / mk_8，V3-15）：开局直接给英雄几份野外补给。
+## 超过上限（field_stock_cap）的部分给不了，发一条说明
+func add_field_supply(count: int) -> void:
+	if count <= 0 or hero == null or not is_instance_valid(hero):
+		return
+	var cap := int(_cfg.get("field_stock_cap", 1))
+	var before := _field_count
+	_field_count = mini(_field_count + count, cap)
+	if _field_count == before:
+		EventBus.alert.emit("补给已带满（上限 %d 份）" % cap, hero.global_position)
+		return
+	EventBus.battle_feedback.emit({
+		"kind": "field_supply_picked",
+		"title": "自带野外补给",
+		"source_id": "field:start",
+		"world_pos": hero.global_position,
+		"lines": [{"audience": "hero", "label": "野外补给", "before": float(before),
+			"after": float(_field_count), "delta": float(_field_count - before), "unit": "份"}],
+	})
+	if _field_count < before + count:
+		EventBus.alert.emit("补给已带满（上限 %d 份）" % cap, hero.global_position)
+
+
 func _physics_process(delta: float) -> void:
 	if _finished:
 		return

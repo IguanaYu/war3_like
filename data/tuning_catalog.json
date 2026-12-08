@@ -630,23 +630,9 @@
      "items": [{"path": "cost", "name_cn": "解锁价格（功勋）", "int": true, "min": 0}]
     },
     {
-     "name_cn": "天赋",
-     "each": "meta.talents",
-     "items": [
-      {"path": "max_level", "name_cn": "最高等级", "int": true, "min": 1},
-      {"path": "costs[]", "name_cn": "要的功勋", "int": true, "min": 0, "index_label": "升到第 %d 级"},
-      {"path": "effect.*", "name_cn": "每级的效果", "effect": "restart", "note": "开局时算进英雄属性或队友收入，正在打的这一局不会变", "names": {
-        "stats": "三围各加几点",
-        "income": "采集收入加成（0.1 = +10%）",
-        "respawn": "复活时间变化（负数 = 更快）"
-      }}
-     ]
-    },
-    {
      "name_cn": "装备",
      "each": "meta.items",
      "items": [
-      {"path": "cost", "name_cn": "价格（功勋）", "int": true, "min": 0},
       {"path": "hp", "name_cn": "血量加成", "min": 0, "effect": "restart"},
       {"path": "mana", "name_cn": "法力加成", "min": 0, "effect": "restart"},
       {"path": "damage", "name_cn": "攻击加成", "min": 0, "effect": "restart"},
@@ -654,8 +640,12 @@
      ]
     },
     {
-     "name_cn": "装备格",
-     "items": [{"path": "meta.equip_slots", "name_cn": "最多带几件装备", "int": true, "min": 0, "max": 6}]
+     "name_cn": "天赋树的价钱",
+     "effect": "live",
+     "items": [
+      {"path": "meta.talent_trees.trees[].prices[]", "name_cn": "这一行每格的价钱", "int": true, "min": 1,
+       "index_name": "meta.talent_trees.trees", "index_label": "第 %d 行"}
+     ]
     },
     {
      "name_cn": "功勋规则",

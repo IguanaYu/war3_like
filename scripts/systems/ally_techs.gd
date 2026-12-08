@@ -31,6 +31,7 @@ var round_seed: int = 0
 var _pending: Array = []              # 待选列表，按清营先后排；每项 {"camp", "source_name", "options"}
 var _owned: Array = []                # 本局拿到的科技 key，按拿到先后（援军、补给可以重复出现）
 var _funding_ids: Dictionary = {}     # 科技 key -> 势力 AI 的攒钱预约号（付清后删掉）
+var _talent_stats: Dictionary = {}    # 天赋按兵种的来源（V3-15）：source_id -> {"units", "mods"}，新兵和刷新时重套
 var _finished := false
 
 
@@ -230,7 +231,8 @@ func expansion_cost_mult() -> float:
 
 ## 调数值页面改了数据以后按现在的数据重套一遍（main._on_tuning_changed 调）。
 ## unit_stat、autocast_mult 是付钱那刻抄进单位修正 / 倍率字典里的，同一个来源再设一次就是覆盖；
-## 还没付钱的等付了再套。expansion_cost_mult() 每次都读表，不用处理
+## 天赋按兵种的来源（talent: 开头，V3-15）也重套。还没付钱的等付了再套。
+## expansion_cost_mult() 每次都读表，不用处理
 func refresh_from_data() -> void:
 	if _finished or game == null:
 		return
@@ -246,6 +248,9 @@ func refresh_from_data() -> void:
 				_apply_unit_stat(tech_key)
 			"autocast_mult":
 				_apply_autocast_mult(tech_key)
+	for source_id in _talent_stats:
+		var entry: Dictionary = _talent_stats[source_id]
+		apply_unit_stat(String(source_id), entry["units"], entry["mods"])
 
 
 ## 关卡结束：清空待选，把还没付的攒钱预约都撤掉，之后选卡、拿到都不再有结果
@@ -282,7 +287,7 @@ func _on_camp_capture_rewards(camp, lines: Array) -> void:
 	state_changed.emit()
 
 
-## 友军单位生成时，把已付钱的按兵种卡再套一遍（V3-09，和军械工坊同一个入口）
+## 友军单位生成时，把已付钱的按兵种卡（V3-09）和天赋按兵种的来源（V3-15）再套一遍
 func _on_unit_spawned(unit: Node) -> void:
 	if _finished or game == null or unit == null or not is_instance_valid(unit):
 		return
@@ -298,9 +303,12 @@ func _on_unit_spawned(unit: Node) -> void:
 		var effect: Dictionary = tech.get("effect", {})
 		match String(effect.get("type", "")):
 			"unit_stat":
-				_apply_unit_stat_to(unit, tech_key, effect)
+				_apply_unit_stat_to(unit, "tech:%s" % tech_key, effect.get("units", []), effect)
 			"autocast_mult":
 				_apply_autocast_mult_to(unit, tech_key, effect)
+	for source_id in _talent_stats:
+		var entry: Dictionary = _talent_stats[source_id]
+		_apply_unit_stat_to(unit, String(source_id), entry["units"], entry["mods"])
 
 
 ## 某个档位现在能出的卡：tier 相同、is_available（投资型拿过的不在，援军补给一直在）
@@ -475,10 +483,7 @@ func _apply_workers(key: String) -> Array:
 ## 以后生成的单位由 unit_spawned 再套一遍。来源是 tech:<卡的 key>
 func _apply_unit_stat(key: String) -> Array:
 	var effect: Dictionary = DataRegistry.get_ally_tech(key).get("effect", {})
-	var affected := 0
-	for unit in World.alive_units_of(game.ally_player()):
-		if _apply_unit_stat_to(unit, key, effect):
-			affected += 1
+	var affected := apply_unit_stat("tech:%s" % key, effect.get("units", []), effect)
 	var names: Array[String] = []
 	for unit_key in effect.get("units", []):
 		if DataRegistry.units.has(String(unit_key)):
@@ -486,16 +491,32 @@ func _apply_unit_stat(key: String) -> Array:
 	return [_ally_line("现役部队", "%d 名单位受益，后续%s也生效" % [affected, "、".join(names)])]
 
 
-func _apply_unit_stat_to(unit: Node, key: String, effect: Dictionary) -> bool:
-	if not DataRegistry.unit_matches(unit.stats.key, effect.get("units", [])):
+## 按兵种给友军单位加属性修正的公开入口（V3-15 天赋树的 army_2 也走这里，source_id 用
+## talent:<格子 key>）。units 是兵种 key 的名单（援军版本也算，unit_matches 认）；
+## mods 认 attack_mult / attack_flat / armor_flat / hp_mult（最大生命的倍率）。
+## talent: 开头的来源记进 _talent_stats，新兵出生和调数值刷新时重套。返回受益的单位个数
+func apply_unit_stat(source_id: String, units: Array, mods: Dictionary) -> int:
+	var affected := 0
+	for unit in World.alive_units_of(game.ally_player()):
+		if _apply_unit_stat_to(unit, source_id, units, mods):
+			affected += 1
+	if String(source_id).begins_with("talent:"):
+		_talent_stats[source_id] = {"units": units, "mods": mods.duplicate()}
+	return affected
+
+
+func _apply_unit_stat_to(unit: Node, source_id: String, units: Array, mods: Dictionary) -> bool:
+	if not DataRegistry.unit_matches(unit.stats.key, units):
 		return false
-	var source := "tech:%s" % key
-	if effect.has("attack_mult"):
-		unit.modifiers.add_modifier(source, "attack_damage", 0.0, float(effect["attack_mult"]))
-	if effect.has("attack_flat"):
-		unit.modifiers.add_modifier(source, "attack_damage", float(effect["attack_flat"]))
-	if effect.has("armor_flat"):
-		unit.modifiers.add_modifier(source, "armor", float(effect["armor_flat"]))
+	if mods.has("attack_mult"):
+		unit.modifiers.add_modifier(source_id, "attack_damage", 0.0, float(mods["attack_mult"]))
+	if mods.has("attack_flat"):
+		unit.modifiers.add_modifier(source_id, "attack_damage", float(mods["attack_flat"]))
+	if mods.has("armor_flat"):
+		unit.modifiers.add_modifier(source_id, "armor", float(mods["armor_flat"]))
+	if mods.has("hp_mult"):
+		# 最大生命的倍率（V3-15）：同一个来源再设一次就是覆盖
+		unit.modifiers.add_modifier(source_id, "max_hp", 0.0, float(mods["hp_mult"]))
 	return true
 
 

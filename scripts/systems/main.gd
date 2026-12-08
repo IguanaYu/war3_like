@@ -15,6 +15,7 @@ const WalletScript := preload("res://scripts/systems/player_wallet.gd")
 const ItemLootScript := preload("res://scripts/systems/item_loot.gd")
 const ShopsScript := preload("res://scripts/systems/shops.gd")
 const SkillUpgradesScript := preload("res://scripts/systems/skill_upgrades.gd")
+const SkillEffects := preload("res://scripts/skills/skill_effects.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
@@ -39,7 +40,6 @@ var wallet: Node = null            # 玩家的钱包（V3-02）
 var item_loot: Node = null         # 掉落系统（V3-04）
 var shops: Node = null             # 商店（V3-05）
 var skill_upgrades: Node = null    # 技能卡（V3-06）：每花一点技能点抽一次三选一
-var shop_discount: float = 1.0     # 商店价钱的倍率（本局恒 1.0；15 的天赋"商店便宜一成"会改成 0.9）
 var load_error: String = ""        # 关卡数据加载失败原因（V2-05）
 var _bases: Dictionary = {}
 var _kills_by_hero := 0
@@ -124,6 +124,9 @@ func _ready() -> void:
 	skill_upgrades.name = "SkillUpgrades"
 	add_child(skill_upgrades)
 	skill_upgrades.configure(self, round_seed)
+	# 天赋里要等系统建好的那几样（V3-15：欠书、自带补给、开局的钱、按兵种的修正和
+	# 训练速度、收入、首抽保底、开局多兵多塔）都在线了，补上；战报等 hud.setup 以后发
+	apply_meta_systems()
 	# 守住大波的奖励（V3-10）：全歼大波给英雄经验；英雄倒着就记一笔，复活那一帧再给
 	EventBus.wave_cleared.connect(_on_wave_cleared)
 	hero.respawned.connect(_on_hero_respawned)
@@ -152,61 +155,175 @@ func _exit_tree() -> void:
 		EventBus.wave_cleared.disconnect(_on_wave_cleared)
 
 
-## 把局外养成应用到这一局：天赋加到英雄或队友身上，带着的装备开局就生效。
-## 每一样都按 meta.json 里的 effect / 数值算，这里不写死数字。
-## 装备的血 / 蓝 / 攻用独立来源 meta:item:<key>，同属性多件装备可以相加（V2-01）
+## 把局外养成应用到这一局（V3-15）：按买着的天赋格子逐个生效。
+## 这里做只依赖英雄的三样（stat、attributes、自带水元素），加上技能点、复活时间和
+## 开局带的那一件装备；要等系统建好的（book、supply、gold、unit_stat、train_rate、
+## income、首抽保底、开局多兵多塔）在 apply_meta_systems() 里做。
+## 卡池（card）、科技池（tech）、开矿折扣（expansion_discount）、商店折扣（shop_discount）
+## 不在这里：那些系统自己看 has_talent()。英雄树的格子只对它 hero 那个英雄生效：
+## 带着大法师进关，山丘之王树买了也不算（看场上英雄，测试用 hero_key 指定也成立）
 func apply_meta() -> void:
 	_hero_bonus_sources = []
-	var might := SaveData.talent_level("might")
-	if might > 0:
-		var per_level := float(DataRegistry.get_talent("might").get("effect", {}).get("stats", 0))
-		hero.add_bonus_stats(per_level * might, per_level * might, per_level * might)
-		_hero_bonus_sources.append({"source_id": "meta:might", "title": "勇武天赋", "text": "力量/敏捷/智力 各 +%d" % int(per_level * might)})
-	var logistics := SaveData.talent_level("logistics")
-	if logistics > 0:
-		ally_player().set_income_bonus("meta:logistics", "统御天赋",
-			float(DataRegistry.get_talent("logistics").get("effect", {}).get("income", 0.0)) * logistics)
-	hero.respawn_bonus_seconds = float(DataRegistry.get_talent("resilience").get("effect", {}).get("respawn", 0.0)) \
-		* SaveData.talent_level("resilience")
-	if hero.respawn_bonus_seconds != 0.0:
-		_hero_bonus_sources.append({"source_id": "meta:resilience", "title": "坚韧天赋",
-			"text": "复活等待缩短 %s 秒" % str(absf(hero.respawn_bonus_seconds))})
-	for key in SaveData.equipped:
-		if not SaveData.owns_item(key):
+	for key in SaveData.talents:
+		var node: Dictionary = DataRegistry.get_talent_node(String(key))
+		if node.is_empty():
 			continue
-		var item: Dictionary = DataRegistry.get_item(key)
-		var stats: Array = item.get("stats", [0, 0, 0])
-		hero.add_bonus_stats(float(stats[0]), float(stats[1]), float(stats[2]))
-		var src := "meta:item:%s" % key
-		var parts: Array[String] = []
-		if float(stats[0]) != 0.0:
-			parts.append("力量 +%d" % int(stats[0]))
-		if float(stats[1]) != 0.0:
-			parts.append("敏捷 +%d" % int(stats[1]))
-		if float(stats[2]) != 0.0:
-			parts.append("智力 +%d" % int(stats[2]))
-		if float(item.get("hp", 0)) != 0.0:
-			hero.modifiers.add_modifier(src, "max_hp", float(item["hp"]), 1.0)
-			parts.append("最大生命 +%d" % int(item["hp"]))
-		if float(item.get("mana", 0)) != 0.0:
-			hero.modifiers.add_modifier(src, "max_mana", float(item["mana"]), 1.0)
-			parts.append("最大法力 +%d" % int(item["mana"]))
-		if float(item.get("damage", 0)) != 0.0:
-			hero.modifiers.add_modifier(src, "attack_damage", float(item["damage"]), 1.0)
-			parts.append("攻击 +%d" % int(item["damage"]))
-		_hero_bonus_sources.append({"source_id": src, "title": String(item.get("name_cn", key)), "text": "、".join(parts)})
+		var effect: Dictionary = node.get("effect", {})
+		match String(effect.get("type", "")):
+			"stat":
+				if not _talent_applies(node):
+					continue
+				var stat_name := String(effect.get("stat", ""))
+				hero.modifiers.add_modifier("meta:%s" % String(key), stat_name, float(effect.get("add", 0.0)), 1.0)
+				_note_hero_bonus(key, node)
+			"attributes":
+				if not _talent_applies(node):
+					continue
+				var add := float(effect.get("add", 0.0))
+				hero.add_bonus_stats(add, add, add)
+				_note_hero_bonus(key, node)
+			"summon":
+				if not _talent_applies(node):
+					continue
+				# 自带水元素：按 1 级在英雄出生点旁边生成一个（和技能共用一个入口）
+				SkillEffects.spawn_summon(hero, String(effect.get("unit", "hu_water_elemental")), 1,
+					hero.global_position + Vector2(64.0, 0.0))
+			"skill_point":
+				if not _talent_applies(node):
+					continue
+				hero.skill_points += 1
+			"respawn":
+				if not _talent_applies(node):
+					continue
+				hero.respawn_bonus_seconds = float(effect.get("add", 0.0))
+				_note_hero_bonus(key, node)
+	# 开局带的装备（gen_1 买了并选过）：它是真的进了物品栏，能卖（V3-15）。
+	# 数值走物品栏自己的 apply_all（equipment.json 的那件），不再手抄一遍属性
+	for key in SaveData.equipped:
+		if not DataRegistry.items.has(key):
+			continue
+		hero.items.add(key)
 	# 装备是开局就戴着的：加完之后回满
 	hero.hp = hero.max_hp()
 	hero.mana = hero.max_mana()
 
 
-## 开局装备 / 天赋已生效后发布一条战报（V2-01，必须在 hud.setup 之后，好让控件已接上信号）
-func _publish_loadout_report() -> void:
-	if _hero_bonus_sources.is_empty():
+## 要等系统建好的那几样（V3-15）：在 _ready() 里 item_loot 等都建好以后、hud.setup 以前调。
+## 战报在这里不发（HUD 还没接上信号），买的格子由 _publish_loadout_report() 统一列
+func apply_meta_systems() -> void:
+	for key in SaveData.talents:
+		var node: Dictionary = DataRegistry.get_talent_node(String(key))
+		if node.is_empty():
+			continue
+		var effect: Dictionary = node.get("effect", {})
+		match String(effect.get("type", "")):
+			"book":
+				if not _talent_applies(node):
+					continue
+				skill_upgrades.owe_book()
+			"supply":
+				if not _talent_applies(node):
+					continue
+				if sustain != null and is_instance_valid(sustain):
+					sustain.add_field_supply(1)
+			"gold":
+				var add := int(effect.get("add", 0))
+				if add != 0:
+					wallet.add(add, "talent", true)
+			"train_rate":
+				ally_player().training_rate_by_unit[String(effect.get("unit", ""))] = float(effect.get("mult", 1.0))
+			"unit_stat":
+				ally_techs.apply_unit_stat("talent:%s" % String(key), [String(effect.get("unit", ""))],
+					{"hp_mult": float(effect.get("hp_mult", 1.0))})
+			"income":
+				ally_player().set_income_bonus("talent:%s" % String(key),
+					"天赋：%s" % String(node.get("name_cn", key)), float(effect.get("addition", 0.0)))
+			"first_draw_blue":
+				skill_upgrades.first_draw_guaranteed = true
+			"start_units":
+				_spawn_talent_units(effect)
+			"start_building":
+				_spawn_talent_building(String(effect.get("building", "")))
+
+
+## 英雄树的格子对场上这个英雄生不生效：没有 hero 的树（队友、通用）恒真；
+## 有 hero 的树要看它是不是场上英雄
+func _talent_applies(node: Dictionary) -> bool:
+	var tree_key := String(node.get("tree", ""))
+	for tree in DataRegistry.talent_trees.get("trees", []):
+		if tree is Dictionary and String(tree.get("key", "")) == tree_key:
+			var hero_key := String(tree.get("hero", ""))
+			return hero_key == "" or hero_key == String(hero.stats.key)
+	return true
+
+
+## 记一笔英雄属性的加成来源（"英雄属性"详情和开局提示用）
+func _note_hero_bonus(key: String, node: Dictionary) -> void:
+	_hero_bonus_sources.append({"source_id": "meta:%s" % key,
+		"title": "天赋：%s" % String(node.get("name_cn", key)), "text": String(node.get("desc", ""))})
+
+
+## 开局多几个兵（army_5 / eco_5）：战斗单位走队友科技的出兵入口（主基地朝集结点那一侧，
+## 不花队友的钱）；农民逐个走 spawn_worker 并发一次 unit_trained，势力 AI 收到就派活（08 的做法）
+func _spawn_talent_units(effect: Dictionary) -> void:
+	var hall: Node = side("ally")["hall"]
+	var combat: Array = []
+	for entry in effect.get("units", []):
+		if not entry is Dictionary:
+			continue
+		var unit_key := String(entry.get("key", ""))
+		if not DataRegistry.units.has(unit_key):
+			continue
+		if DataRegistry.units[unit_key].kind == "worker":
+			var count := int(entry.get("count", 0))
+			for i in count:
+				var worker = World.spawn_worker(unit_key, ally_player(), _ally_spawn_spot() + Vector2(i * 32.0, 0.0))
+				if is_instance_valid(worker):
+					World.unit_trained.emit(hall, worker)
+		else:
+			combat.append(entry)
+	if not combat.is_empty() and ally_techs != null and is_instance_valid(ally_techs):
+		ally_techs.spawn_reinforcements(combat)
+
+
+## 主基地朝集结点那一侧的出兵点。没有势力 AI（测试兜底）就用主基地右边一点
+func _ally_spawn_spot() -> Vector2:
+	var hall: Node = side("ally")["hall"]
+	if hall == null or not is_instance_valid(hall):
+		return Vector2.ZERO
+	var ai = side("ally").get("ai")
+	var rally: Vector2 = ai.rally_point if ai != null and is_instance_valid(ai) else hall.center() + Vector2(160.0, 0.0)
+	return hall.exit_point_toward(rally)
+
+
+## 开局多一座建好的建筑（army_6）：用队友势力 AI 的选址找一块地，直接建成、不花钱。
+## 没有势力 AI 或找不到地方就什么都不做，不报错
+func _spawn_talent_building(building_key: String) -> void:
+	if not DataRegistry.buildings.has(building_key):
 		return
+	var ai = side("ally").get("ai")
+	if ai == null or not is_instance_valid(ai):
+		return
+	var site: Rect2i = ai._find_site(DataRegistry.buildings[building_key].size)
+	if site.size == Vector2i.ZERO:
+		return
+	World.spawn_building(building_key, ally_player(), site, 1.0)
+
+
+## 开局养成已生效后发布一条战报（V2-01，必须在 hud.setup 之后，好让控件已接上信号）。
+## V3-15 起列出买着的每个天赋格子：一行名字、一行说明；加成来源（英雄属性详情）另算
+func _publish_loadout_report() -> void:
 	var lines: Array = []
 	for src in _hero_bonus_sources:
 		lines.append({"audience": "hero", "label": String(src.get("title", "")), "text": String(src.get("text", ""))})
+	for key in SaveData.talents:
+		var node: Dictionary = DataRegistry.get_talent_node(String(key))
+		if node.is_empty():
+			continue
+		lines.append({"audience": "hero", "label": String(node.get("name_cn", String(key))),
+			"text": String(node.get("desc", ""))})
+	if lines.is_empty():
+		return
 	EventBus.battle_feedback.emit({
 		"kind": "loadout",
 		"title": "本局装备与天赋",
@@ -331,15 +448,18 @@ func _end(result: String) -> void:
 	EventBus.level_ended.emit(result)
 
 
-## 商品现价的倍率（V3-05，shops.price_of 用它）。读 shop_discount 成员，
-## 15 的天赋"商店便宜一成"改成员就行，测试也能临时改
+## 商品现价的倍率（V3-05，shops.price_of 用它）。V3-15 起读通用树的"商店便宜一成"（gen_3）：
+## 买了就是表里的倍率，退了马上回原价，每次都读表
 func shop_price_mult() -> float:
-	return shop_discount
+	if has_talent("gen_3"):
+		return float(DataRegistry.talent_nodes.get("gen_3", {}).get("effect", {}).get("mult", 1.0))
+	return 1.0
 
 
-## 天赋买没买（V3-06 的卡池用它过滤带 talent 字段的卡）。这一步恒为 false，15 接上天赋树以后改
-func has_talent(_key: String) -> bool:
-	return false
+## 天赋树的一格买没买（V3-15）。V3-06 的卡池用它过滤带 talent 字段的卡，
+## 08、09 的队友科技和 13 的雇佣兵也一样
+func has_talent(key: String) -> bool:
+	return SaveData.has_talent(key)
 
 
 ## 用一本升级书（V3-14）：买了和捡到都走这里。book_point 得一点技能点；

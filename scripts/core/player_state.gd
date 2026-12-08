@@ -15,6 +15,7 @@ var upgrades: Dictionary = {}      # "attack" / "armor" -> 已研究等级
 var income_mult: float = 1.0       # 采集到的资源乘这个数：难度倍率，加上清掉经济营地的加成（PR6）
 var income_sources: Dictionary = {}  # 持续采集加成的来源表（V2-01）：source_id -> {"title", "addition"}
 var ally_blueprint_training_rate: float = 1.0   # 友军训练速度倍率（V2-03 募兵所）
+var training_rate_by_unit: Dictionary = {}      # 兵种 key -> 训练速度倍率（V3-15 天赋，空 = 没加成）
 var ally_blueprint_vs_building_mult: float = 1.0  # 友军普攻建筑伤害倍率（V2-03 攻城器械所）
 var food_cap: int = 0              # 建筑提供的人口（建筑建成 / 被毁时增减）
 var food_used: int = 0             # 单位占用的人口（单位生成 / 死亡时增减）
