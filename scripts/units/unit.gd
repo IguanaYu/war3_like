@@ -51,6 +51,7 @@ const AutocastScript := preload("res://scripts/units/autocast.gd")
 var stats: UnitStats
 var player: PlayerState
 var modifiers: StatSet             # 运行时属性：升级、buff、减速都加在这上面
+var autocast_mult: Dictionary = {} # 自动施法的倍率表（V3-09 队友科技写进来）：{"heal": 1.5}；空 = 没有加成
 var state: int = State.IDLE
 var hp: float = 1.0
 var mana: float = 0.0

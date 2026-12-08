@@ -247,7 +247,7 @@ func _on_unit_spawned(unit: Node) -> void:
 
 func _apply_armory(unit: Node) -> bool:
 	var effect := _effect(ARMORY)
-	if not effect["units"].has(unit.stats.key):
+	if not DataRegistry.unit_matches(unit.stats.key, effect["units"]):
 		return false
 	unit.modifiers.add_modifier(ARMORY_SOURCE, "attack_damage", float(effect["attack_flat"]))
 	unit.modifiers.add_modifier(ARMORY_SOURCE, "armor", float(effect["armor_flat"]))
@@ -336,7 +336,7 @@ func get_unit_effects(unit: Node) -> Array[Dictionary]:
 			"text": "最大生命 +%.0f" % float(_effect(HERO_WORKSHOP)["hp_flat"]), "source_id": CHARM_SOURCE})
 	if unit.stats.kind != "unit":
 		return result
-	if _has_active(ARMORY) and _effect(ARMORY)["units"].has(unit.stats.key):
+	if _has_active(ARMORY) and DataRegistry.unit_matches(unit.stats.key, _effect(ARMORY)["units"]):
 		var effect := _effect(ARMORY)
 		result.append({"audience": "ally", "label": _name_of(ARMORY), "source_id": ARMORY_SOURCE,
 			"text": "攻击 +%.0f · 护甲 +%.0f" % [float(effect["attack_flat"]), float(effect["armor_flat"])]})

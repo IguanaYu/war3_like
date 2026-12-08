@@ -82,9 +82,11 @@ func _heal(data) -> bool:
 			best = u
 	if best == null:
 		return false
-	best.heal(float(data.get("amount", 60.0)))
+	# 队友科技"牧师专精"这类卡把倍率写在 unit.autocast_mult 里（V3-09），飘字显示实际回的数
+	var amount: float = float(data.get("amount", 60.0)) * float(unit.autocast_mult.get("heal", 1.0))
+	best.heal(amount)
 	# 绿色的加号和几点绿光（PR9），只是画面
-	Fx.text(best.global_position + Vector2(0.0, -46.0), "+%d" % int(float(data.get("amount", 60.0))), Fx.HEAL)
+	Fx.text(best.global_position + Vector2(0.0, -46.0), "+%d" % int(amount), Fx.HEAL)
 	Fx.burst(best.global_position, Fx.HEAL, 6, 0.4, 30.0)
 	return true
 

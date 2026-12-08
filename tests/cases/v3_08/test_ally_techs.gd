@@ -94,9 +94,9 @@ func teardown() -> void:
 # 数据和检查
 # ---------------------------------------------------------------------------
 
-## 14 张卡、六类每类至少一张（重档蓝图空着）、援军兵种登记了且和原兵种一样、不占人口、load_errors 空
+## 21 张卡（V3-09 加了 7 张）、六类每类至少一张（重档蓝图空着）、援军兵种登记了且和原兵种一样、不占人口、load_errors 空
 func test_data_table() -> void:
-	eq(DataRegistry.ally_techs.size(), 14, "14 张卡")
+	eq(DataRegistry.ally_techs.size(), 21, "21 张卡")
 	var by_category := {}
 	for key in DataRegistry.ally_techs:
 		var tech: Dictionary = DataRegistry.ally_techs[key]
@@ -250,15 +250,15 @@ func test_tier_pools() -> void:
 		eq(unique.size(), 3, "三张不重复")
 
 
-## 从低档补：把重档三张里的两张从表里拿掉以后，重档的三张出现中档卡、
-## 没有高档卡出现在更低的营地
+## 从低档补：把重档的卡从表里拿掉、只留一张以后，重档的三张出现中档卡、
+## 没有高档卡出现在更低的营地（V3-09 重档有 6 张了，拿掉到只剩一张才有"缺两张"的场景）
 func test_fill_from_lower_tier() -> void:
 	var heavy_tier_keys: Array[String] = []
 	for key in DataRegistry.ally_techs:
 		if String(DataRegistry.ally_techs[key].get("tier", "")) == "heavy":
 			heavy_tier_keys.append(String(key))
-	DataRegistry.ally_techs.erase(heavy_tier_keys[0])
-	DataRegistry.ally_techs.erase(heavy_tier_keys[1])
+	for i in range(1, heavy_tier_keys.size()):
+		DataRegistry.ally_techs.erase(heavy_tier_keys[i])
 	var heavy := MockCamp.new()
 	heavy.camp_instance_id = "fill_heavy"
 	heavy.tier = "heavy"
