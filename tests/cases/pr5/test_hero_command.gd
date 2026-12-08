@@ -10,6 +10,7 @@ const MAP := Rect2(0, 0, 1600, 1600)
 var ally: PlayerState
 var enemy: PlayerState
 var alerts: Array[String] = []
+var _commands: Array = []   # 本用例造出来的指令节点（都挂在 root 下），teardown 要放掉
 
 
 func setup() -> void:
@@ -19,8 +20,19 @@ func setup() -> void:
 	ally = World.add_player(World.TEAM_ALLY, "human", 5000, 5000)
 	enemy = World.add_player(World.TEAM_ENEMY, "orc", 5000, 5000)
 	alerts = []
+	_commands = []
 	listen(EventBus.alert, func(message: String, _pos: Vector2) -> void:
 		alerts.append(message))
+
+
+## 指令节点是往 root 下加的，用完要放掉：不放的话它会一直活在树里、连着输入和全局信号，
+## 干扰后面的测试文件（2026-12-08 排查“测试跑完 root 下还留着节点”时查出来的）
+func teardown() -> void:
+	for command in _commands:
+		if is_instance_valid(command):
+			command.free()
+	_commands = []
+	super.teardown()
 
 
 ## 造英雄和指令节点
@@ -28,6 +40,7 @@ func _make(key: String) -> Dictionary:
 	var hero = World.spawn_unit(key, ally, Vector2(800, 800))
 	var command: HeroCommandScript = HeroCommandScript.new()
 	tree.root.add_child(command)
+	_commands.append(command)
 	command.bind_hero(hero)
 	await frames(2)
 	return {"hero": hero, "command": command}

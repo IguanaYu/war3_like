@@ -212,6 +212,9 @@ func test_selected_hero_is_spawned() -> void:
 	eq(game.hero.skill_data(0).key, "storm_bolt", "技能是山丘之王的")
 	eq(game.hud.skill_buttons[0].name_text(), "风暴之锤", "HUD 的技能按钮跟着换")
 	ok(game.hud.hero_name_label.text.contains("山丘之王"), "HUD 的名字跟着换")
+	# 第一局用完就关：不关的话这一局会一直活在 root 下、连着全局信号，干扰后面所有的测试文件
+	# （2026-12-08 V3-18 收尾时查出来的：它的战报用例收到了这一局发来的卡）
+	game.free()
 	# 存档里选了个没解锁的（存档被改坏了）：退回默认英雄
 	SaveData.heroes.erase("hu_mountain_king")
 	var game2 = await _open_game("tutorial")

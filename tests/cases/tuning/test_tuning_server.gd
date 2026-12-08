@@ -30,7 +30,7 @@ func setup() -> void:
 func teardown() -> void:
 	super.teardown()
 	_server.stop()
-	_server.queue_free()
+	_server.free()
 	_tuning.reset_all()
 	_registry.reload_all()
 	_tuning.forget_saved()

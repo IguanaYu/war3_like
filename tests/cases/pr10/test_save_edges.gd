@@ -20,7 +20,8 @@ func teardown() -> void:
 	super.teardown()
 	if shell != null:
 		shell._clear_game()
-		shell.queue_free()
+		# queue_free 要等下一帧才释放，下一个用例的 setup 已经开始了；当场释放
+		shell.free()
 	World.reset()
 	tree.paused = false
 	if FileAccess.file_exists(TEST_PATH) and OS.get_name() == "Windows":

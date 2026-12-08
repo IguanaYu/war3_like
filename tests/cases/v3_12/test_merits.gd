@@ -36,7 +36,8 @@ func teardown() -> void:
 	DataRegistry.reload_all()
 	if shell != null:
 		shell._clear_game()
-		shell.queue_free()
+		# queue_free 要等下一帧才释放，下一个用例的 setup 已经开始了；当场释放
+		shell.free()
 		shell = null
 	World.reset()
 	SaveData.reset()
