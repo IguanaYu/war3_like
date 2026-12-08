@@ -328,19 +328,23 @@ func test_battle_report_card() -> void:
 	bm.die(hero)
 	await frames(2)
 	var cards: Array = _cards("enemy_hero_down")
-	# 全量跑的时候，前面某个测试留下的关卡场景还连着 World.unit_died：我这一剑圣的死亡
-	# 它也会回一张（它的英雄已经不在了，那一张没有「经验」行，掉落进的是它自己的物品栏）。
-	# 本局自己发的永远是最后一张（连接顺序 = 建场景顺序，本局最晚），所以这里只认最后一张
-	ok(cards.size() >= 1, "发了 enemy_hero_down 卡（%d 张）" % cards.size())
+	# 只能有这一张。第一次全量跑时多出过一张：前面 tests/cases/pr8/test_meta.gd 有个用例开了一局关卡
+	# 没关，那一局连着 World.unit_died，也跟着发了一张（2026-12-08 修了，那边用完就关）。
+	# 这里按“只有一张”断言，再有测试把关卡场景漏在树里，这条会立刻红
+	eq(cards.size(), 1, "发了 enemy_hero_down 卡（只能有这一张）")
 	if cards.is_empty():
 		return
-	var card: Dictionary = cards[cards.size() - 1]
+	var card: Dictionary = cards[0]
 	eq(String(card["title"]), "剑圣倒下了", "战报标题")
 	var labels := {}
 	for line: Dictionary in card["lines"]:
 		labels[String(line["label"])] = true
 	ok(labels.has("掉落"), "有「掉落」那一行")
 	ok(labels.has("经验"), "英雄打死的还有「经验」那一行")
+	for line: Dictionary in card["lines"]:
+		# 界面只显示合格的行（battle_feedback.gd 的 _valid_line）：数字行必须带 "unit"，不带会被悄悄丢掉。
+		# 第一版的经验行就没带，数据里有、卡上看不到（主对话从截图上发现的）
+		ok(line.get("text") is String or line.get("unit") is String, "每一行都是界面肯显示的：%s" % String(line.get("label", "")))
 	ok(bool(card.get("focus_map", false)), "卡上标了 focus_map")
 	_close_game()
 

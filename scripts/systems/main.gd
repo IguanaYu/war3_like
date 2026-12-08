@@ -453,7 +453,8 @@ func _on_unit_died(unit, killer) -> void:
 		if _is_hero_side(killer):
 			var before := hero.xp
 			hero.gain_xp(float(DataRegistry.const_value("wallet.hero_kill_xp", 300.0)))
-			lines.append({"audience": "hero", "label": "经验", "before": before, "after": hero.xp, "delta": hero.xp - before})
+			# 数字行要带 "unit"（哪怕是空串）：界面的 _valid_line 会把不带的整行悄悄丢掉（V3-18 收尾时从截图上发现的）
+			lines.append({"audience": "hero", "label": "经验", "before": before, "after": hero.xp, "delta": hero.xp - before, "unit": ""})
 		EventBus.battle_feedback.emit({"kind": "enemy_hero_down", "title": "剑圣倒下了", "source_id": "enemy_hero:" + str(_blademasters_fallen),
 			"world_pos": unit.global_position, "priority": 2, "focus_map": true, "lines": lines})
 
