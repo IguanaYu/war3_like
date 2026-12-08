@@ -165,10 +165,10 @@ func test_variant_draw_follows_round_seed() -> void:
 
 
 func test_validate_reserve_food_too_small() -> void:
-	# 测试里改内存数据：把标准关的留人口改成 35（最大的一波是 36）
-	DataRegistry.levels["standard"]["sides"]["enemy"]["ai"]["reserve_food"] = 35
+	# 测试里改内存数据：把标准关的留人口改成 40（最大的一波是 41，V3-18 起大波里多一个剑圣）
+	DataRegistry.levels["standard"]["sides"]["enemy"]["ai"]["reserve_food"] = 40
 	var bases: Dictionary = _build("standard")
-	ok(String(bases.get("error", "")).contains("reserve_food（35）不够最大的一波（36 人口）"),
+	ok(String(bases.get("error", "")).contains("reserve_food（40）不够最大的一波（41 人口）"),
 		"留的人口不够最大一波会被拦下（%s）" % bases.get("error", ""))
 	DataRegistry.reload_all()
 
@@ -270,9 +270,9 @@ func test_allies_only_counterattack_after_1700() -> void:
 
 
 func test_reserve_food_keeps_food_for_waves() -> void:
-	eq(int(_build("standard")["enemy"]["ai"].reserve_food), 36, "标准关给波次留 36 人口")
+	eq(int(_build("standard")["enemy"]["ai"].reserve_food), 41, "标准关给波次留 41 人口")
 	World.reset()
-	eq(int(_build("boss")["enemy"]["ai"].reserve_food), 42, "Boss 关给波次留 42 人口")
+	eq(int(_build("boss")["enemy"]["ai"].reserve_food), 47, "Boss 关给波次留 47 人口")
 	World.reset()
 	# 同一个局面：空闲人口不够留的数就不训兵；不留了就照训
 	var bases: Dictionary = _build("standard")
@@ -406,7 +406,7 @@ func test_hud_peacetime_forecast_and_warning() -> void:
 func test_reserve_food_follows_tuning_live() -> void:
 	var game: Node = await _open_game("boss")
 	var ai = game.side("enemy")["ai"]
-	eq(int(ai.reserve_food), 42, "开局按数据留 42 人口")
+	eq(int(ai.reserve_food), 47, "开局按数据留 47 人口")
 	var tuning: Node = tree.root.get_node("Tuning")
 	# set_value 第三参不传（默认发 tuning_changed 信号），main 收到后才 refresh + apply_overrides，
 	# 敌方 AI 才会立刻按新值留人口——和页面上改数值走的同一条路

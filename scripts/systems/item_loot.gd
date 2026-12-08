@@ -92,6 +92,21 @@ func roll_for_camp(camp: Node) -> String:
 	return "gold"
 
 
+## 敌方英雄的掉落（V3-18）：从流派装备开始往下找（流派 → 功能 → 过渡），都不行返回 "gold"。
+## 只算，不改世界，测试可以直接调；候选的过滤和 _pick_from_tier 一样。
+## dedupe_key 用这一波里他是第几个（main.gd 给 "blademaster:第几个"），不用节点的实例 ID（总览 3.1）
+func roll_hero_trophy(dedupe_key: String) -> String:
+	if game == null or game.hero == null or not is_instance_valid(game.hero):
+		return "gold"
+	var draw := RandomNumberGenerator.new()
+	draw.seed = round_seed ^ ("trophy:" + dedupe_key).hash()
+	for tier_name: String in TIERS:
+		var key := _pick_from_tier(tier_name, draw)
+		if key != "":
+			return key
+	return "gold"
+
+
 ## 按权重抽一个装备档；权重加起来是 0 时返回 ""
 func _weighted_tier(weights: Dictionary, draw: RandomNumberGenerator) -> String:
 	var total := 0.0

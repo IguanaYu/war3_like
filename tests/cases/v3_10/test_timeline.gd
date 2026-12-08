@@ -8,11 +8,11 @@ const MAIN := preload("res://scenes/main.tscn")
 ## 起正式关卡的测试把存档指到别的文件，别写玩家的真存档
 const SAVE_PATH := "user://test_timeline_save.json"
 
-## w_1000 的三套方案（规格第 2 节），抽方案测试按编成签名对号
+## w_1000 的三套方案（规格第 2 节；V3-18 起每套末尾多一个剑圣），抽方案测试按编成签名对号
 const W1000_VARIANTS := [
-	"or_grunt:5、or_headhunter:3、or_shaman:2",
-	"or_grunt:6、or_headhunter:4",
-	"or_grunt:4、or_headhunter:4、or_shaman:3",
+	"or_grunt:5、or_headhunter:3、or_shaman:2、or_blademaster:1",
+	"or_grunt:6、or_headhunter:4、or_blademaster:1",
+	"or_grunt:4、or_headhunter:4、or_shaman:3、or_blademaster:1",
 ]
 
 var bases: Dictionary
@@ -83,10 +83,10 @@ func _wave_signatures(seed_value: int) -> Array:
 
 func test_tutorial_layout_builds() -> void:
 	ok(not bases.has("error"), "教学关搭得起来，校验无错（%s）" % str(bases.get("error", "")))
-	eq(World.buildings_of(enemy["player"]).size(), 8, "兽族八栋建筑（主堡旁边多了个地堡）")
+	eq(World.buildings_of(enemy["player"]).size(), 9, "兽族九栋建筑（V3-18 给剑圣多留了一个地堡）")
 	eq(World.alive_units_of(enemy["player"]).size(), 6, "六名开局守卫")
 	eq(enemy["player"].food_used, 15, "驻军人口 15")
-	eq(enemy["player"].food_cap, 41, "建筑人口 41（主堡 11 + 三个地堡 30）")
+	eq(enemy["player"].food_cap, 51, "建筑人口 51（主堡 11 + 四个地堡 40）")
 	eq(bases["round_seed"], 20261128, "本局种子原样带回")
 
 
