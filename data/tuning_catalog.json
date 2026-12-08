@@ -640,6 +640,14 @@
      ]
     },
     {
+     "name_cn": "天赋树的价钱",
+     "effect": "live",
+     "items": [
+      {"path": "meta.talent_trees.trees[].prices[]", "name_cn": "这一行每格的价钱", "int": true, "min": 1,
+       "index_name": "meta.talent_trees.trees", "index_label": "第 %d 行"}
+     ]
+    },
+    {
      "name_cn": "功勋规则",
      "effect": "live",
      "items": [

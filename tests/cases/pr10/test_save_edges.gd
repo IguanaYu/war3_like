@@ -109,6 +109,29 @@ func test_failed_purchase_preserves_memory_and_disk_and_can_retry() -> void:
 	ok(SaveData.has_talent("am_1"), "重试发一次天赋")
 
 
+func test_failed_purchase_shows_an_error_without_broadcasting_change() -> void:
+	SaveData.merits = 100
+	ok(SaveData.save_data(), "先保存正常存档")
+	await _open_shell()
+	shell.show_meta(shell.title_screen)
+	await frames(3)
+	var changes: Array = []
+	listen(shell.meta_screen.changed, func() -> void: changes.append(true))
+	_block_write()
+	# V3-15 的界面：大法师树第一格（Cell_am_1），价钱 20
+	var button: Button = shell.meta_screen.find_button("Cell_am_1")
+	ok(button != null and not button.disabled, "买得起的格子亮着")
+	button.pressed.emit()
+	await frames(3)
+	ok(shell.meta_screen.merit_text().contains("100") and shell.meta_screen.merit_text().contains("保存失败"), "保留功勋，显示保存失败")
+	eq(changes.size(), 0, "失败没有发出变更通知")
+	_restore_write_access()
+	button.pressed.emit()
+	await frames(3)
+	eq(shell.meta_screen.merit_text(), "功勋 80", "重试成功后更新功勋并去掉失败提示")
+	eq(changes.size(), 1, "成功只发一次变更通知")
+
+
 func test_backup_recovers_progress_when_main_save_becomes_unreadable() -> void:
 	SaveData.merits = 200
 	ok(SaveData.save_data(), "先保存正常存档")

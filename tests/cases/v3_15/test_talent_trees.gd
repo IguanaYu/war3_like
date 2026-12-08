@@ -6,6 +6,7 @@ extends "res://tests/support/test_case.gd"
 ## 每个用例都把 SaveData.file_path 指到测试文件，不碰玩家的真存档。
 
 const TEST_PATH := "user://test_v3_15_talents.json"
+const LoadoutPreview := preload("res://scripts/stats/loadout_preview.gd")
 
 var real_path: String
 var game_inst = null
@@ -275,11 +276,11 @@ func test_price_change_follows_data_and_validation_stays_clean() -> void:
 # ---------------------------------------------------------------------------
 
 ## 英雄树只对本英雄生效：大法师树的格子都生效（含属性详情的来源），
-## 同时买了 mk_1（山丘之王的血）也不加——带着大法师进关，他的树不算。
+## 同时买了 mk_1（山丘之王的血）和 mk_2（山丘之王的护甲）也不加——带着大法师进关，他的树不算。
 ## 注意 am_3 的三维会推高血蓝上限：血 = 50 + 18×25 + 100 = 600，蓝 = 29×15 + 60 = 495
 func test_hero_tree_effects_at_level_start() -> void:
 	SaveData.merits = 500
-	for key in ["am_1", "am_2", "am_3", "am_4", "am_5", "am_9", "mk_1"]:
+	for key in ["am_1", "am_2", "am_3", "am_4", "am_5", "am_9", "mk_1", "mk_2"]:
 		ok(SaveData.buy_talent(key), "买 %s" % key)
 	var game = await _open_game()
 	var hero = game.hero
@@ -290,6 +291,8 @@ func test_hero_tree_effects_at_level_start() -> void:
 	near(float(hero.agility), 20.0, 0.01, "am_3：敏捷 +2")
 	near(float(hero.intelligence), 29.0, 0.01, "am_3：智力 +2")
 	eq(hero.skill_points, 2, "am_9：开局技能点多 1（初始 1 + 天赋 1）")
+	var preview: Dictionary = LoadoutPreview.project("hu_archmage", [], ["am_1", "am_2", "am_3"])
+	near(hero.get_armor(), float(preview["armor"]), 0.01, "护甲和预览一致：mk_2 的 +1 是山丘之王的，不加")
 	var sources: Array = []
 	for row in game.get_hero_bonus_rows():
 		sources.append(String(row.get("source_id", "")))
@@ -302,6 +305,23 @@ func test_hero_tree_effects_at_level_start() -> void:
 				if String(line.get("label", "")) == "初始法力 +60":
 					loadout_seen = true
 	ok(loadout_seen, "开局提示里列出了买着的格子名字")
+
+
+## 山丘之王的树对他自己生效：解锁并选他进关，mk_1 血 +150、mk_2 护甲比底表多 1
+func test_mountain_king_tree_applies_to_him() -> void:
+	SaveData.merits = 500
+	ok(SaveData.unlock_hero("hu_mountain_king"), "解锁山丘之王（100 功勋）")
+	ok(SaveData.select_hero("hu_mountain_king"), "选他进关")
+	for key in ["mk_1", "mk_2"]:
+		ok(SaveData.buy_talent(key), "买 %s" % key)
+	var game = await _open_game()
+	var hero = game.hero
+	eq(String(hero.stats.key), "hu_mountain_king", "进关的是山丘之王")
+	var base_armor := float(LoadoutPreview.project("hu_mountain_king")["armor"])
+	var preview: Dictionary = LoadoutPreview.project("hu_mountain_king", [], ["mk_1", "mk_2"])
+	near(float(preview["armor"]), base_armor + 1.0, 0.01, "预览里 mk_2 是底表护甲 +1")
+	near(hero.max_hp(), 850.0, 0.01, "mk_1：血上限 +150（700 → 850）")
+	near(hero.get_armor(), float(preview["armor"]), 0.01, "进关后护甲和预览一致（比底表多 1）")
 
 
 ## 带 talent 字段的卡：没买那格就不进池，买了就进池、也真的抽得到

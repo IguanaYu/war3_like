@@ -69,7 +69,7 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 		"constants.economy.gold_per_trip", "constants.upgrades.attack.levels[1].damage_bonus",
 		"constants.unit.acquire_range_px", "constants.ai.target_workers", "constants.ai.reserve_food", "constants.ai.army.retreat_ratio",
 		"constants.sustain.hero_cooldown", "constants.hero.xp_table[9]", "constants.hero.xp_bounty_by_level[8]",
-		"meta.heroes[hu_mountain_king].cost",
+		"meta.heroes[hu_mountain_king].cost", "meta.talent_trees.trees[archmage].prices[0]",
 		"meta.items[ring].hp", "meta.items[amulet].stats[0]", "damage_table.table.spell.hero",
 		"equipment.items[ring].hp", "equipment.items[summon_amulet].skill_mods.water_elemental.summon_hp_mult",
 		"equipment.drop_chance_by_type.mine", "equipment.drop_weights.heavy.school",
@@ -118,6 +118,7 @@ func test_effect_is_inherited_from_section() -> void:
 		eq(effects.get(path), "restart", "开局时定下的要重开本局：%s" % path)
 	# 价格、解锁价是养成画面里用到时才读的
 	eq(effects.get("meta.heroes[hu_archmage].cost"), "live", "英雄解锁价格马上生效")
+	eq(effects.get("meta.talent_trees.trees[archmage].prices[0]"), "live", "天赋树的价钱马上生效")
 	# 完工时一次性加上的三选一效果靠 refresh_from_data 重加，仍然是立刻生效
 	eq(effects.get("ally_blueprints.blueprints.armory.effect.attack_flat"), "live", "三选一建筑的效果")
 	eq(effects.get("constants.upgrades.attack.levels[0].damage_bonus"), "live", "攻防升级的加成重算时会重读")
