@@ -79,6 +79,7 @@
      {"id": "main_burrow_n", "key": "or_orc_burrow", "rect": [74, 10, 2, 2]},
      {"id": "main_burrow_s", "key": "or_orc_burrow", "rect": [74, 16, 2, 2]},
      {"id": "main_burrow_e", "key": "or_orc_burrow", "rect": [76, 10, 2, 2]},
+     {"id": "main_burrow_se", "key": "or_orc_burrow", "rect": [76, 16, 2, 2]},
      {"id": "mid_post", "key": "or_v2_forward_post", "rect": [47, 38, 3, 3]}
     ],
     "garrisons": [
@@ -120,16 +121,16 @@
       {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 1}, {"key": "or_shaman", "count": 1}]}]},
      {"id": "w_1000", "big": true, "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 600, "variants": [
-      {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 2}]},
-      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}]},
-      {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 3}]}]},
+      {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 2}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 3}, {"key": "or_blademaster", "count": 1}]}]},
      {"id": "w_1300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 1}]}]},
      {"id": "w_1600", "big": true, "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 960, "variants": [
-      {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 2}]},
-      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}]},
-      {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 2}]}]}
+      {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 2}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 2}, {"key": "or_blademaster", "count": 1}]}]}
     ]
    },
    "sides": {
@@ -213,23 +214,23 @@
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 1}]}]},
      {"id": "w_1000", "big": true, "route_id": "main_road", "launch_at": 600, "variants": [
-      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 2}]},
-      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 5}]},
-      {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 3}]}]},
+      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 2}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 5}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 3}, {"key": "or_blademaster", "count": 1}]}]},
      {"id": "w_1300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
       {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 3}]},
       {"units": [{"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 2}]}]},
      {"id": "w_1600", "big": true, "route_id": "main_road", "launch_at": 960, "variants": [
-      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 3}]},
-      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 6}]},
-      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 3}]}]}
+      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 3}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 6}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 3}, {"key": "or_blademaster", "count": 1}]}]}
     ]
    },
    "sides": {
     "ally": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0,
      "army": {"first_attack_after": 1020, "attack_wave_seconds": 180, "attack_wave_limit_seconds": 360}},
     "enemy": {"start_gold": 500, "start_lumber": 150, "income_mult": 1.0,
-     "ai": {"reserve_food": 36}, "army": {"attack_size": 999, "attack_size_t2": 999}}
+     "ai": {"reserve_food": 41}, "army": {"attack_size": 999, "attack_size_t2": 999}}
    },
    "reward": {"merit_win": 150, "merit_per_camp": 10},
    "unlocks": ["boss"]
@@ -309,16 +310,16 @@
       {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 1}]}]},
      {"id": "w_1000", "big": true, "route_id": "main_road", "launch_at": 600, "variants": [
-      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 2}]},
-      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 6}]},
-      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 4}]}]},
+      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 2}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 6}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 4}, {"key": "or_blademaster", "count": 1}]}]},
      {"id": "w_1300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
       {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 3}]},
       {"units": [{"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 2}]}]},
      {"id": "w_1600", "big": true, "route_id": "main_road", "launch_at": 960, "variants": [
-      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 4}]},
-      {"units": [{"key": "or_grunt", "count": 9}, {"key": "or_headhunter", "count": 7}]},
-      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 4}]}]}
+      {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 4}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 9}, {"key": "or_headhunter", "count": 7}, {"key": "or_blademaster", "count": 1}]},
+      {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 4}, {"key": "or_blademaster", "count": 1}]}]}
     ]
    },
    "sides": {
@@ -326,7 +327,7 @@
      "army": {"first_attack_after": 1020}},
     "enemy": {"start_gold": 800, "start_lumber": 200, "income_mult": 1.35,
      "ai": {"target_workers": 14, "gold_workers": 6, "tier2_minute": 4.0, "food_margin": 10, "army_cap_t1": 16, "army_cap_t2": 30,
-      "think_interval": 1.6, "reserve_food": 42},
+      "think_interval": 1.6, "reserve_food": 47},
      "army": {"attack_size": 999, "attack_size_t2": 999, "retreat_ratio": 0.25, "defend_radius": 800,
       "attack_wave_seconds": 115, "attack_wave_limit_seconds": 145}}
    },

@@ -103,6 +103,8 @@
   "start_gold": 0,
   "gold_bounty_by_level": [0, 4, 7, 10, 14, 18, 24, 32, 42, 55, 70],
   "hero_kill_gold": 45,
+  "hero_unit_keys": ["or_blademaster"],
+  "hero_kill_xp": 300,
   "camp_gold_by_tier": {"light": 50, "medium": 110, "heavy": 200},
   "bounty_report_seconds": 3.0,
   "gain_text_seconds": 1.5

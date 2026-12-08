@@ -46,10 +46,10 @@ func _at(time: float) -> Dictionary:
 
 
 func test_asymmetric_layout() -> void:
-	eq(World.buildings_of(enemy["player"]).size(), 8, "兽族八栋建筑")
+	eq(World.buildings_of(enemy["player"]).size(), 9, "兽族九栋建筑（V3-18 给剑圣多留了一个地堡）")
 	eq(World.alive_units_of(enemy["player"]).size(), 6, "六名开局守卫")
 	eq(enemy["player"].food_used, 15, "驻军人口")
-	eq(enemy["player"].food_cap, 41, "建筑人口")
+	eq(enemy["player"].food_cap, 51, "建筑人口（主堡 11 + 四个地堡 40）")
 	eq(enemy["ai"], null, "无经济 AI")
 	eq(enemy["army"], null, "无普通军队大脑")
 	ok(enemy["hall"] != enemy["structures"]["mid_post"], "前哨独立于主堡")
@@ -355,7 +355,7 @@ func test_restart_resets_waves_clock_and_reports() -> void:
 	var forecast: Dictionary = snapshot["forecast"]
 	eq(String(forecast.get("state", "")), "scheduled", "新局的预告是平时那张")
 	eq(String(forecast.get("wave_id", "")), "w_0300", "预告的是最早的一波")
-	eq(World.buildings_of(second.side("enemy")["player"]).size(), 8, "敌方八栋建筑重新摆过")
+	eq(World.buildings_of(second.side("enemy")["player"]).size(), 9, "敌方九栋建筑重新摆过")
 	eq(World.alive_units_of(second.side("enemy")["player"]).size(), 6, "六名守卫重新生成")
 	eq(second.hud.battle_feedback.history_count(), history_before, "新局只有自己的开局战报，旧局的不串进来")
 	shell.free()
