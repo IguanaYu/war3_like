@@ -110,25 +110,31 @@ func test_enemy_capture_reports_enemy() -> void:
 			eq(String(line.get("label", "")), "清营经验", "英雄的行只有经验，没有金币等收益：%s" % str(line))
 
 
-## 装备预览与两位英雄的实际数值一致
+## 装备和天赋格子预览与两位英雄的实际数值一致
 func test_loadout_preview_matches_live() -> void:
-	var archmage := LoadoutPreview.project("hu_archmage", [], 0)
+	var archmage := LoadoutPreview.project("hu_archmage")
 	near(float(archmage["max_hp"]), 450.0, 0.01, "大法师 1 级 450 血")
 	near(float(archmage["max_mana"]), 405.0, 0.01, "大法师 405 蓝")
-	var with_ring := LoadoutPreview.project("hu_archmage", ["ring"], 0)
+	var with_ring := LoadoutPreview.project("hu_archmage", ["ring"])
 	near(float(with_ring["max_hp"]), 600.0, 0.01, "带生命戒指 600 血")
-	var with_sapphire := LoadoutPreview.project("hu_archmage", ["sapphire"], 0)
+	var with_sapphire := LoadoutPreview.project("hu_archmage", ["sapphire"])
 	near(float(with_sapphire["max_mana"]), 555.0, 0.01, "带蓝宝石 555 蓝")
-	var archmage_amulet := LoadoutPreview.project("hu_archmage", ["amulet"], 0)
+	var archmage_amulet := LoadoutPreview.project("hu_archmage", ["amulet"])
 	var base_attack := (DataRegistry.get_unit("hu_archmage").damage_min + DataRegistry.get_unit("hu_archmage").damage_max) * 0.5
 	near(float(archmage_amulet["attack_damage"]), base_attack, 0.01, "大法师带力量护符：主属性是智力，攻击不变")
-	var mk := LoadoutPreview.project("hu_mountain_king", ["amulet"], 0)
+	var mk := LoadoutPreview.project("hu_mountain_king", ["amulet"])
 	var mk_base := (DataRegistry.get_unit("hu_mountain_king").damage_min + DataRegistry.get_unit("hu_mountain_king").damage_max) * 0.5
 	near(float(mk["strength"]), 31.0, 0.01, "山丘之王带力量护符：力量 31")
 	near(float(mk["attack_damage"]), mk_base + 6.0, 0.01, "山丘之王主属性是力量，攻击 +6")
-	var with_might := LoadoutPreview.project("hu_archmage", [], 2)
-	near(float(with_might["strength"]), 20.0, 0.01, "勇武 2 级力量 +4")
-	ok(LoadoutPreview.project("no_such_hero", [], 0).is_empty(), "未知英雄返回空字典")
+	# V3-15：按买着的格子算。大法师树 am_1（法力 +60）、am_2（血 +100）、am_3（三维 +2，
+	# 三维又推高血蓝：血 = 50 + 18×25 + 100 = 600，蓝 = 29×15 + 60 = 495）；
+	# 山丘之王树的格子对大法师不算（mk_1 血 +150 不出现）
+	var with_talents := LoadoutPreview.project("hu_archmage", [], ["am_1", "am_2", "am_3", "mk_1"])
+	near(float(with_talents["max_mana"]), 495.0, 0.01, "am_1 + am_3：预览法力 495")
+	near(float(with_talents["max_hp"]), 600.0, 0.01, "am_2 + am_3：预览血 600，mk_1 不算")
+	near(float(with_talents["strength"]), 18.0, 0.01, "am_3：力量 +2")
+	near(float(with_talents["intelligence"]), 29.0, 0.01, "am_3：智力 +2")
+	ok(LoadoutPreview.project("no_such_hero").is_empty(), "未知英雄返回空字典")
 
 
 ## 战报队列与优先级：历史上限、队列上限、高优先级抢占、通知卡不拦鼠标

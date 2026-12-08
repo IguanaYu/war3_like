@@ -68,21 +68,28 @@ static func _summon(hero, data: SkillData, p: Dictionary) -> void:
 	var count_value = hero.skill_value(data.key, "count_set")
 	var count := maxi(1, int(count_value)) if count_value != null else maxi(1, int(p.get("count", 1)))
 	var summon_level := int(p.get("summon_level", 1))
-	# 技能等级越高，召唤物越强；装备（召唤护符）和卡（源泉）再乘一层
-	var hp_scale: float = (1.0 + 0.35 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_hp_mult")
-	var damage_scale: float = (1.0 + 0.4 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_damage_mult")
 	# 存活时间吃"悠长"卡的倍率
 	var duration: float = float(p.get("duration", 60.0)) * hero.skill_mod(data.key, "duration_mult")
 	for i in count:
 		var pos: Vector2 = hero.global_position + Vector2.from_angle(TAU * float(i) / float(count) + 0.5) * 80.0
-		var unit = spawn_summon_unit(hero, data.summon_key, pos, hp_scale, damage_scale, duration)
+		var unit = spawn_summon(hero, data.summon_key, summon_level, pos, duration)
 		# "坚冰"卡改护甲类型：stats 是同一种召唤物共用的资源对象，拷一份再改这一个的
 		var armor_type = hero.skill_value(data.key, "summon_armor_type")
 		if armor_type != null:
 			unit.stats = unit.stats.duplicate()
 			unit.stats.armor_type = String(armor_type)
-		Fx.burst(pos, Fx.TELEPORT, 10, 0.5, 50.0)
 	Fx.ring(hero.global_position, 110.0, Fx.TELEPORT, 0.5)
+
+
+## 造一个水元素（V3-15）：技能（上面的 _summon）和天赋"自带水元素"（main.apply_meta）共用。
+## summon_level 是召唤时的技能等级（1 级起）：等级越高越强，装备（召唤护符）和卡（源泉）
+## 的倍率从英雄身上读。duration 是存活秒数（技能按数据和卡算，天赋的按默认 60 秒）
+static func spawn_summon(hero, unit_key: String, summon_level: int, pos: Vector2, duration: float = 60.0) -> Node:
+	var hp_scale: float = (1.0 + 0.35 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_hp_mult")
+	var damage_scale: float = (1.0 + 0.4 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_damage_mult")
+	var unit = spawn_summon_unit(hero, unit_key, pos, hp_scale, damage_scale, duration)
+	Fx.burst(pos, Fx.TELEPORT, 10, 0.5, 50.0)
+	return unit
 
 
 ## 造一个召唤物：按倍率设好血量、攻击，套上存活时间，进英雄的召唤物名单。

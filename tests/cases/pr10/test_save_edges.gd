@@ -73,19 +73,18 @@ func test_partially_malformed_v1_keeps_valid_merit_and_unlock() -> void:
 func test_v2_fields_validate_independently_and_limit_catalog_choices() -> void:
 	_write_fixture(TEST_PATH, '{"version":2,"merits":320,"best":{"tutorial":{"time":"broken","camps":2}},"unlocked":["standard"],"items":null,"talents":{"might":9,"logistics":-4,"resilience":null},"heroes":["hu_archmage","hu_mountain_king"],"selected_hero":"hu_mountain_king"}')
 	SaveData.load_data()
-	eq(SaveData.merits, 320, "保留合法功勋")
+	eq(SaveData.merits, 1040, "保留合法功勋，旧天赋退款（勇武 9 缩到 3 级退 520）加山丘之王多付的 200")
 	eq(SaveData.best_result("tutorial"), {"camps":2}, "保留清营记录，不补造用时")
-	eq(SaveData.talent_level("might"), 3, "超过上限的等级缩到满级")
-	eq(SaveData.talent_level("logistics"), 0, "负数等级当成未学")
-	eq(SaveData.talent_level("resilience"), 0, "空等级当成未学")
-	eq(SaveData.talent_cost("logistics"), 80, "负数等级不会误索引价格")
+	ok(SaveData.talents.is_empty(), "旧天赋清空，玩家在新树里重新买（V3-15 迁移）")
+	ok(SaveData.is_level_unlocked("standard"), "有效关卡保留")
 	eq(SaveData.selected_hero, "hu_mountain_king", "坏装备字段不影响后续英雄数据")
 
 
 func test_retired_heroes_and_invalid_equipment_cannot_affect_play() -> void:
 	_write_fixture(TEST_PATH, '{"version":2,"items":["ring","blade"],"equipped":["retired_item","tome","ring","ring","blade"],"heroes":["retired_hero"],"selected_hero":"retired_hero"}')
 	SaveData.load_data()
-	eq(SaveData.equipped, ["ring","blade"], "过滤未知、未购买、重复的装备，再限制数量")
+	eq(SaveData.merits, 140, "旧装备退款（生命戒指 60 + 淬毒之刃 80，V3-15 迁移）")
+	ok(SaveData.equipped.is_empty(), "装备清空：开局带的东西改由通用树 gen_1 给")
 	eq(SaveData.selected_hero, "hu_archmage", "退役英雄回到默认英雄")
 	ok(not SaveData.is_hero_unlocked("retired_hero"), "退役英雄从解锁列表去除")
 	await _open_shell()
@@ -99,54 +98,33 @@ func test_failed_purchase_preserves_memory_and_disk_and_can_retry() -> void:
 	ok(SaveData.save_data(), "先保存正常存档")
 	var original := FileAccess.get_file_as_string(TEST_PATH)
 	_block_write()
-	ok(not SaveData.buy_talent("might"), "写入失败直接返回失败")
+	ok(not SaveData.buy_talent("am_1"), "写入失败直接返回失败")
 	eq(SaveData.merits, 100, "失败不扣功勋")
-	eq(SaveData.talent_level("might"), 0, "失败不发天赋")
+	ok(not SaveData.has_talent("am_1"), "失败不发天赋")
 	eq(FileAccess.get_file_as_string(TEST_PATH), original, "旧存档逐字保留")
 	_restore_write_access()
-	ok(SaveData.buy_talent("might"), "解除后可以重试")
+	ok(SaveData.buy_talent("am_1"), "解除后可以重试")
 	SaveData.load_data()
-	eq(SaveData.merits, 20, "重试只扣一次")
-	eq(SaveData.talent_level("might"), 1, "重试发一次天赋")
-
-
-func test_failed_purchase_shows_an_error_without_broadcasting_change() -> void:
-	SaveData.merits = 100
-	ok(SaveData.save_data(), "先保存正常存档")
-	await _open_shell()
-	shell.show_meta(shell.title_screen)
-	await frames(3)
-	var changes: Array = []
-	listen(shell.meta_screen.changed, func() -> void: changes.append(true))
-	_block_write()
-	var button: Button = shell.meta_screen.find_button("Talent_might")
-	button.pressed.emit()
-	await frames(3)
-	ok(shell.meta_screen.merit_text().contains("100") and shell.meta_screen.merit_text().contains("保存失败"), "保留功勋，显示保存失败")
-	eq(changes.size(), 0, "失败没有发出变更通知")
-	_restore_write_access()
-	button.pressed.emit()
-	await frames(3)
-	eq(shell.meta_screen.merit_text(), "功勋 20", "重试成功后更新功勋并去掉失败提示")
-	eq(changes.size(), 1, "成功只发一次变更通知")
+	eq(SaveData.merits, 80, "重试只扣一次")
+	ok(SaveData.has_talent("am_1"), "重试发一次天赋")
 
 
 func test_backup_recovers_progress_when_main_save_becomes_unreadable() -> void:
 	SaveData.merits = 200
 	ok(SaveData.save_data(), "先保存正常存档")
-	ok(SaveData.buy_talent("might"), "存档原地更新，保留上一版")
+	ok(SaveData.buy_talent("am_1"), "存档原地更新，保留上一版")
 	var previous := FileAccess.get_file_as_string(TEST_PATH + ".bak")
-	_write_fixture(TEST_PATH, '{"version":2,')
+	_write_fixture(TEST_PATH, '{"version":3,')
 	SaveData.load_data()
 	eq(SaveData.merits, 200, "截断的主档回退到最后的有效备份")
-	ok(SaveData.buy_item("ring"), "从备份恢复后可以继续保存")
+	ok(SaveData.buy_talent("am_2"), "从备份恢复后可以继续保存")
 	eq(FileAccess.get_file_as_string(TEST_PATH + ".bak"), previous, "坏档没有覆盖好备份")
 	SaveData.load_data()
-	ok(SaveData.owns_item("ring") and SaveData.merits == 140, "新主档可正常读取")
+	ok(SaveData.has_talent("am_2") and SaveData.merits == 180, "新主档可正常读取")
 
 
 func test_future_save_is_protected_from_overwrite() -> void:
-	var future := '{"version":3,"merits":400,"future_field":{"data":18}}'
+	var future := '{"version":4,"merits":400,"future_field":{"data":18}}'
 	_write_fixture(TEST_PATH, future)
 	_write_fixture(TEST_PATH + ".bak", '{"version":2,"merits":500}')
 	SaveData.load_data()

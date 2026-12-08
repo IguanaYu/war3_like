@@ -434,19 +434,20 @@ func test_sell_then_buy_when_full() -> void:
 # ---------------------------------------------------------------------------
 
 ## 调数值把生命戒指的底表价钱改成 123，现价跟着变；
-## 商店折扣改成 0.9，123 × 0.9 = 110.7，四舍五入是 111
+## 买了通用树的"商店便宜一成"（gen_3），123 × 0.9 = 110.7，四舍五入是 111
 func test_tuning_price_and_discount() -> void:
 	var game = await _open_game()
 	var shops = game.shops
 	var tuning = tree.root.get_node("Tuning")
-	eq(game.shop_price_mult(), 1.0, "这一步商店价钱倍率恒是 1.0")
+	eq(game.shop_price_mult(), 1.0, "没买 gen_3，商店价钱不打折")
 	ok(bool(tuning.set_value("equipment.items[ring].price", 123.0, false)["ok"]), "把生命戒指的底表价钱改成 123")
 	eq(shops.price_of("ring"), 123, "价钱跟着数据变")
-	game.shop_discount = 0.9
-	eq(game.shop_price_mult(), 0.9, "折扣设成 0.9")
+	SaveData.merits = 100
+	ok(SaveData.buy_talent("gen_3"), "买了通用树第三格：商店便宜一成")
+	eq(game.shop_price_mult(), 0.9, "折扣是表里的 0.9")
 	eq(shops.price_of("ring"), 111, "123 × 0.9 = 110.7，四舍五入是 111")
-	game.shop_discount = 1.0
-	eq(shops.price_of("ring"), 123, "折扣改回去价钱也回去")
+	ok(SaveData.refund_talent("gen_3"), "退掉 gen_3")
+	eq(shops.price_of("ring"), 123, "退了折扣马上回原价")
 
 
 # ---------------------------------------------------------------------------

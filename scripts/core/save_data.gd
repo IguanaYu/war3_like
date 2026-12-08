@@ -1,19 +1,28 @@
 extends Node
-## 功勋、关卡和养成存档。第 1 版只有关卡进度和功勋，读入后补上养成字段。
+## 功勋、关卡和养成存档。第 1 版只有关卡进度和功勋；第 2 版加天赋装备；第 3 版（V3-15）
+## 换成天赋树：talents 是"买没买"的集合，旧天赋和旧装备读入时自动退款升级。
 
 const FILE_PATH := "user://war3_like_save.json"
-const VERSION := 2
+const VERSION := 3
 const FIRST_LEVEL := "tutorial"
 const DEFAULT_HERO := "hu_archmage"
+## 开局最多带几件过渡装备（通用树 gen_1 买了以后）。以后想带回两件就改这里
+const START_ITEM_COUNT := 1
 ## JSON 的数字以双精度浮点读入，这是能无损保存的最大整数。
 const MAX_EXACT_INTEGER := 9007199254740991
+
+## 迁移老存档（第 2 版）用：旧天赋每一级的价钱、旧装备的价钱、山丘之王多付的部分
+## （解锁价从 300 降到 100，多付的 200 退回）
+const LEGACY_TALENT_COSTS := {"might": [80, 160, 280], "logistics": [80, 160, 280], "resilience": [60, 120, 200]}
+const LEGACY_ITEM_COSTS := {"amulet": 60, "tome": 60, "boots": 60, "ring": 60, "sapphire": 60, "blade": 80}
+const LEGACY_HERO_OVERPAY := 200
 
 var file_path: String = FILE_PATH
 var merits: int = 0
 var best: Dictionary = {}
-var talents: Dictionary = {}
-var items: Dictionary = {}
-var equipped: Array = []
+var talents: Dictionary = {}          # key -> true：天赋树里买着的格子（V3-15，没有等级）
+var items: Dictionary = {}            # key -> true：可以带的过渡装备（V3-15 起不再用功勋买）
+var equipped: Array = []              # 开局带的那一件（最多 START_ITEM_COUNT 件，gen_1 买了才有）
 var heroes: Dictionary = {}
 var selected_hero: String = DEFAULT_HERO
 var _unlocked: Dictionary = {}
@@ -70,16 +79,36 @@ func _load_fields(data: Dictionary) -> void:
 	_unlocked = _read_known_keys(data.get("unlocked", []), DataRegistry.levels)
 	_unlocked[FIRST_LEVEL] = true
 
-	talents = {}
-	var levels = data.get("talents", {})
-	if levels is Dictionary:
-		for key in DataRegistry.talents:
-			var maximum: int = int(DataRegistry.talents[key].get("max_level", 0))
-			var talent_level_in_save := _read_integer(levels.get(key, 0), maximum)
-			if talent_level_in_save > 0:
-				talents[key] = talent_level_in_save
-	items = _read_known_keys(data.get("items", []), DataRegistry.items)
-	equipped = _read_known_keys(data.get("equipped", []), items).keys().slice(0, equip_slot_count())
+	# 第 2 版的存档（V3-15 之前）：旧天赋、旧装备不再存在，花掉的功勋全部退回，玩家在新树里重新买。
+	# 退款按 LEGACY_TALENT_COSTS / LEGACY_ITEM_COSTS 累加，解锁过山丘之王的再退多付的 200；
+	# 英雄解锁照旧保留
+	if int(data.get("version", 0)) < VERSION:
+		var refund := 0
+		var old_levels = data.get("talents", {})
+		if old_levels is Dictionary:
+			for key in old_levels:
+				var costs: Array = LEGACY_TALENT_COSTS.get(String(key), [])
+				var bought_level := _read_integer(old_levels[key], costs.size())
+				for i in bought_level:
+					refund += int(costs[i])
+		var old_items = data.get("items", [])
+		if old_items is Array:
+			for key in old_items:
+				refund += int(LEGACY_ITEM_COSTS.get(String(key), 0))
+		if _read_known_keys(data.get("heroes", []), DataRegistry.meta_heroes).has("hu_mountain_king"):
+			refund += LEGACY_HERO_OVERPAY
+		merits = mini(merits + refund, MAX_EXACT_INTEGER)
+		talents = {}
+		items = {}
+		equipped = []
+	else:
+		talents = _read_known_keys(data.get("talents", []), DataRegistry.talent_nodes)
+		items = _read_known_keys(data.get("items", []), DataRegistry.items)
+		# 开局带的那一件不在 items（功勋买断）的集合里，对着 6 件过渡装备的总表过滤
+		equipped = _read_known_keys(data.get("equipped", []), DataRegistry.items).keys().slice(0, START_ITEM_COUNT)
+		# 开局带装备是通用树第一格（gen_1）买来的：没买它就不带着
+		if not talents.has("gen_1"):
+			equipped = []
 	heroes = _read_known_keys(data.get("heroes", []), DataRegistry.meta_heroes)
 	heroes[DEFAULT_HERO] = true
 	var saved_hero = data.get("selected_hero", DEFAULT_HERO)
@@ -106,7 +135,7 @@ func _read_known_keys(values, allowed: Dictionary) -> Dictionary:
 func _snapshot() -> Dictionary:
 	return {
 		"version": VERSION, "merits": merits, "best": best.duplicate(true),
-		"unlocked": _unlocked.keys(), "talents": talents.duplicate(), "items": items.keys(),
+		"unlocked": _unlocked.keys(), "talents": talents.keys(), "items": items.keys(),
 		"equipped": equipped.duplicate(), "heroes": heroes.keys(), "selected_hero": selected_hero,
 	}
 
@@ -206,34 +235,93 @@ func record_result(level: Dictionary, victory: bool, seconds: float, camps_clear
 
 
 # ---------------------------------------------------------------------------
-# 天赋、装备和英雄
+# 天赋树、开局带的装备和英雄（V3-15）
 # ---------------------------------------------------------------------------
 
-func talent_level(talent_key: String) -> int:
-	var maximum: int = int(DataRegistry.talents.get(talent_key, {}).get("max_level", 0))
-	return _read_integer(talents.get(talent_key, 0), maximum)
+## 一格天赋买没买
+func has_talent(talent_key: String) -> bool:
+	return talents.has(talent_key)
 
 
-## 已经满级或没有这项天赋时返回 -1。
+## 一格天赋现在的价钱（跟着调数值页面的改动走）。不认识的格子返回 -1
 func talent_cost(talent_key: String) -> int:
-	var data: Dictionary = DataRegistry.talents.get(talent_key, {})
-	var level := talent_level(talent_key)
-	var costs: Array = data.get("costs", [])
-	return int(costs[level]) if level < int(data.get("max_level", 0)) and level < costs.size() else -1
+	if not DataRegistry.talent_nodes.has(talent_key):
+		return -1
+	return DataRegistry.talent_node_price(DataRegistry.talent_nodes[talent_key])
 
 
+## 这一格所在的行开了没有：第 0 行永远开着；第 r 行（r ≥ 1）开着 = 第 r−1 行里买着的
+## 格子数够 row_unlock_count；只有一行的树（通用）不限
+func is_row_unlocked(talent_key: String) -> bool:
+	var node: Dictionary = DataRegistry.talent_nodes.get(talent_key, {})
+	if node.is_empty():
+		return false
+	var row := int(node.get("row", 0))
+	var tree_key := String(node.get("tree", ""))
+	if row <= 0 or _tree_row_count(tree_key) <= 1:
+		return true
+	return _row_bought_count(tree_key, row - 1) >= _row_unlock_count()
+
+
+## 买一格天赋。行没开、已经买着、功勋不够都返回 false
 func buy_talent(talent_key: String) -> bool:
 	var cost := talent_cost(talent_key)
-	if cost < 0 or merits < cost:
+	if cost < 0 or merits < cost or has_talent(talent_key) or not is_row_unlocked(talent_key):
 		return false
 	var next := _snapshot()
 	next["merits"] = merits - cost
-	next["talents"][talent_key] = talent_level(talent_key) + 1
+	next["talents"].append(talent_key)
 	return _commit(next)
 
 
-func equip_slot_count() -> int:
-	return int(DataRegistry.meta.get("equip_slots", 2))
+## 退回一格买了的天赋行不行。没买的不行；下一行是靠它才开着的（退掉它以后这一行的
+## 已买数不够 row_unlock_count，而下一行还有买着的格子）也不行——要先退下一行
+func can_refund_talent(talent_key: String) -> bool:
+	if not has_talent(talent_key):
+		return false
+	var node: Dictionary = DataRegistry.talent_nodes.get(talent_key, {})
+	if node.is_empty():
+		return false
+	var tree_key := String(node.get("tree", ""))
+	var row := int(node.get("row", 0))
+	if _tree_row_count(tree_key) > 1 and _row_bought_count(tree_key, row + 1) > 0 \
+			and _row_bought_count(tree_key, row) - 1 < _row_unlock_count():
+		return false
+	return true
+
+
+## 退回一格天赋，功勋按现在的价钱还给你
+func refund_talent(talent_key: String) -> bool:
+	if not can_refund_talent(talent_key):
+		return false
+	var next := _snapshot()
+	next["merits"] = mini(merits + talent_cost(talent_key), MAX_EXACT_INTEGER)
+	next["talents"].erase(talent_key)
+	return _commit(next)
+
+
+## 树里一共花了多少功勋（养成画面"已花 X"用，按现在的价钱算）
+func talents_spent() -> int:
+	var total := 0
+	for key in talents:
+		total += talent_cost(String(key))
+	return total
+
+
+## 换开局带的那一件过渡装备。gen_1 没买、或不认识的装备返回 false
+func set_start_item(item_key: String) -> bool:
+	if not has_talent("gen_1") or not DataRegistry.items.has(item_key):
+		return false
+	var next := _snapshot()
+	next["equipped"] = [item_key]
+	return _commit(next)
+
+
+## 不带装备了
+func clear_start_item() -> void:
+	var next := _snapshot()
+	next["equipped"] = []
+	_commit(next)
 
 
 func owns_item(item_key: String) -> bool:
@@ -241,32 +329,37 @@ func owns_item(item_key: String) -> bool:
 
 
 func is_equipped(item_key: String) -> bool:
-	return owns_item(item_key) and equipped.has(item_key)
+	return equipped.has(item_key)
 
 
-func buy_item(item_key: String) -> bool:
-	if not DataRegistry.items.has(item_key) or owns_item(item_key):
-		return false
-	var cost := int(DataRegistry.get_item(item_key).get("cost", 0))
-	if merits < cost:
-		return false
-	var next := _snapshot()
-	next["merits"] = merits - cost
-	next["items"].append(item_key)
-	return _commit(next)
+## rules.row_unlock_count：上一行要买满几格下一行才开
+func _row_unlock_count() -> int:
+	var rules: Dictionary = DataRegistry.talent_trees.get("rules", {})
+	return int(rules.get("row_unlock_count", 1))
 
 
-func toggle_equip(item_key: String) -> bool:
-	if not owns_item(item_key):
-		return false
-	var next := _snapshot()
-	if is_equipped(item_key):
-		next["equipped"].erase(item_key)
-	elif equipped.size() < equip_slot_count():
-		next["equipped"].append(item_key)
-	else:
-		return false
-	return _commit(next)
+## 一棵树的定义（meta.json 的 talent_trees.trees 里的一项）。key 不存在返回 {}
+func _tree_def(tree_key: String) -> Dictionary:
+	for tree in DataRegistry.talent_trees.get("trees", []):
+		if tree is Dictionary and String(tree.get("key", "")) == tree_key:
+			return tree
+	return {}
+
+
+## 一棵树有几行
+func _tree_row_count(tree_key: String) -> int:
+	var rows: Array = _tree_def(tree_key).get("rows", [])
+	return rows.size() if rows is Array else 0
+
+
+## 一棵树某一行的格子里买着的个数
+func _row_bought_count(tree_key: String, row: int) -> int:
+	var count := 0
+	for key in DataRegistry.talent_nodes:
+		var node: Dictionary = DataRegistry.talent_nodes[key]
+		if String(node.get("tree", "")) == tree_key and int(node.get("row", -1)) == row and talents.has(key):
+			count += 1
+	return count
 
 
 func is_hero_unlocked(hero_key: String) -> bool:

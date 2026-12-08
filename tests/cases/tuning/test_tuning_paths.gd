@@ -69,8 +69,8 @@ func test_catalog_expands_and_every_path_resolves() -> void:
 		"constants.economy.gold_per_trip", "constants.upgrades.attack.levels[1].damage_bonus",
 		"constants.unit.acquire_range_px", "constants.ai.target_workers", "constants.ai.reserve_food", "constants.ai.army.retreat_ratio",
 		"constants.sustain.hero_cooldown", "constants.hero.xp_table[9]", "constants.hero.xp_bounty_by_level[8]",
-		"meta.heroes[hu_mountain_king].cost", "meta.talents[might].costs[2]", "meta.talents[resilience].effect.respawn",
-		"meta.items[ring].hp", "meta.items[amulet].stats[0]", "meta.equip_slots", "damage_table.table.spell.hero",
+		"meta.heroes[hu_mountain_king].cost",
+		"meta.items[ring].hp", "meta.items[amulet].stats[0]", "damage_table.table.spell.hero",
 		"equipment.items[ring].hp", "equipment.items[summon_amulet].skill_mods.water_elemental.summon_hp_mult",
 		"equipment.drop_chance_by_type.mine", "equipment.drop_weights.heavy.school",
 		"skill_upgrades.cards.blizzard_widen.mods.blizzard.radius_mult", "skill_upgrades.odds[4].gold",
@@ -110,16 +110,13 @@ func test_effect_is_inherited_from_section() -> void:
 	eq(effects.get("camps.camps.camp_normal_heavy.xp"), "live", "营地小节里没标的条目沿用分组")
 	eq(effects.get("camps.camps.camp_normal_heavy.radius"), "restart", "营地半径开局就定了：条目自己标了重开本局")
 	eq(effects.get("camps.camps.camp_normal_heavy.elite_action.damage"), "restart", "通配展开出来的每一项跟着条目走")
-	# 开局时一次性算进去的：天赋和装备的效果、开局技能点、人口。对局中间改了场上的不会变
+	# 开局时一次性算进去的：装备的效果、开局技能点、人口。对局中间改了场上的不会变
 	for path in [
-		"meta.talents[might].effect.stats", "meta.talents[logistics].effect.income", "meta.talents[resilience].effect.respawn",
 		"meta.items[ring].hp", "meta.items[amulet].stats[0]", "heroes.rules.start_skill_points",
 		"wc3_units_buildings.units.hu_footman.food", "wc3_units_buildings.buildings.hu_farm.provides_food",
 	]:
 		eq(effects.get(path), "restart", "开局时定下的要重开本局：%s" % path)
 	# 价格、解锁价是养成画面里用到时才读的
-	eq(effects.get("meta.items[amulet].cost"), "live", "装备价格在养成画面里马上生效")
-	eq(effects.get("meta.talents[might].costs[1]"), "live", "天赋价格马上生效")
 	eq(effects.get("meta.heroes[hu_archmage].cost"), "live", "英雄解锁价格马上生效")
 	# 完工时一次性加上的三选一效果靠 refresh_from_data 重加，仍然是立刻生效
 	eq(effects.get("ally_blueprints.blueprints.armory.effect.attack_flat"), "live", "三选一建筑的效果")
@@ -130,13 +127,13 @@ func test_split_and_join_path() -> void:
 	var segs := Tuning.split_path("skills.skills.blizzard.levels[0].wave_damage")
 	eq(Array(segs), ["skills", "skills", "blizzard", "levels", "#0", "wave_damage"], "拆段：下标")
 	eq(Tuning.join_path(segs), "skills.skills.blizzard.levels[0].wave_damage", "拼回去")
-	segs = Tuning.split_path("meta.talents[might].costs[1]")
-	eq(Array(segs), ["meta", "talents", "#might", "costs", "#1"], "拆段：按 key 找")
+	segs = Tuning.split_path("meta.heroes[hu_mountain_king].cost")
+	eq(Array(segs), ["meta", "heroes", "#hu_mountain_king", "cost"], "拆段：按 key 找")
 	segs = Tuning.split_path("levels.levels.tutorial.enemy_layout.waves[id=mid_03].units[].count")
 	eq(Array(segs), ["levels", "levels", "tutorial", "enemy_layout", "waves", "#id=mid_03", "units", "#", "count"], "拆段：按字段找、通配")
 	eq(Tuning.join_path(segs), "levels.levels.tutorial.enemy_layout.waves[id=mid_03].units[].count", "拼回去")
 	eq(Array(Tuning.split_path("camps.camps.camp_normal_heavy.elite_action.*")), ["camps", "camps", "camp_normal_heavy", "elite_action", "*"], "拆段：字典通配")
-	eq(Array(Tuning.split_path("meta.equip_slots")), ["meta", "equip_slots"], "拆段：没有方括号")
+	eq(Array(Tuning.split_path("meta.rules.first_clear_bonus")), ["meta", "rules", "first_clear_bonus"], "拆段：没有方括号")
 
 
 func test_set_writes_live_data_of_each_kind() -> void:
@@ -158,10 +155,8 @@ func test_set_writes_live_data_of_each_kind() -> void:
 		["ally_blueprints.blueprints.armory.effect.attack_flat", 9.0, func() -> float: return float(DataRegistry.blueprints["armory"]["effect"]["attack_flat"])],
 		["levels.levels.boss.sides.enemy.start_gold", 1234.0, func() -> float: return float(DataRegistry.levels["boss"]["sides"]["enemy"]["start_gold"])],
 		["levels.levels.tutorial.enemy_layout.waves[id=w_0530].launch_at", 333.0, func() -> float: return float(DataRegistry.levels["tutorial"]["enemy_layout"]["waves"][1]["launch_at"])],
-		["meta.talents[might].costs[0]", 55.0, func() -> float: return float(DataRegistry.talents["might"]["costs"][0])],
 		["meta.items[ring].hp", 250.0, func() -> float: return float(DataRegistry.items["ring"]["hp"])],
 		["meta.heroes[hu_mountain_king].cost", 400.0, func() -> float: return float(DataRegistry.meta_heroes["hu_mountain_king"]["cost"])],
-		["meta.equip_slots", 3.0, func() -> float: return float(DataRegistry.meta["equip_slots"])],
 		["equipment.items[ring].hp", 300.0, func() -> float: return float(DataRegistry.equipment["ring"]["hp"])],
 		["equipment.drop_weights.heavy.school", 0.5, func() -> float: return float(DataRegistry.equipment_rules["drop_weights"]["heavy"]["school"])],
 		["constants.economy.gold_per_trip", 77.0, func() -> float: return float(DataRegistry.constants["economy"]["gold_per_trip"])],
@@ -179,8 +174,8 @@ func test_set_writes_live_data_of_each_kind() -> void:
 	# 原来是整数的字段保持整数（UnitStats.hp 是 int）
 	eq(typeof(DataRegistry.get_unit("hu_footman").hp), TYPE_INT, "单位血量还是整数")
 	eq(typeof(DataRegistry.get_building("hu_town_hall").hp), TYPE_INT, "建筑血量还是整数")
-	# 天赋表和整份 meta 指的是同一份字典
-	near(float(DataRegistry.meta["talents"][0]["costs"][0]), 55.0, 0.0001, "meta.json 整份里的也变了")
+	# 英雄解锁价和整份 meta 指的是同一份字典
+	near(float(DataRegistry.meta["heroes"][1]["cost"]), 400.0, 0.0001, "meta.json 整份里的也变了")
 	# 三选一的共用属性落到每一种三选一建筑上
 	ok(bool(_tuning.set_value("ally_blueprints.building_common.hp", 800.0, false)["ok"]), "改三选一共用血量")
 	for id in DataRegistry.blueprints:
@@ -218,7 +213,6 @@ func test_validation_rejects_bad_input() -> void:
 	eq(_tuning.set_value("constants.hero.max_level", 12.0, false)["ok"], true, "最高等级设成 12 能通过（上限现在是 20）")
 	eq(_tuning.set_value("wc3_units_buildings.units.hu_footman.hp", 500.6, false)["ok"], true, "整数项接受小数输入")
 	eq(DataRegistry.get_unit("hu_footman").hp, 501, "整数项四舍五入")
-	eq(_tuning.set_value("meta.equip_slots", 2.0, false)["ok"], true, "装备格可以改成 2")
 	eq(_tuning.default_value(BLIZZARD), 40.0, "被拒的修改没有碰到底表")
 	eq(_tuning.unsaved_count(), 3, "成功的里面只有三项真的变了（装备格本来就是 2，不算）")
 

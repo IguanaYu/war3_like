@@ -17,7 +17,8 @@ var blueprints: Dictionary = {}   # key -> ally_blueprints.json 里的蓝图目�
 var maps: Dictionary = {}         # key -> levels.json 里的地图（原始字典）
 var levels: Dictionary = {}       # key -> levels.json 里的关卡（原始字典）
 var meta: Dictionary = {}         # meta.json 整份
-var talents: Dictionary = {}      # key -> 天赋定义
+var talent_trees: Dictionary = {}     # meta.json 里 talent_trees 整段（规则 + 树的名单，V3-15）
+var talent_nodes: Dictionary = {}     # key -> 一格天赋（原字典 + tree / row 两项，V3-15）
 var items: Dictionary = {}        # key -> 装备定义
 var meta_heroes: Dictionary = {}  # key -> 英雄在养成里的定义（价钱、介绍）
 var equipment: Dictionary = {}    # key -> equipment.json 里的一件局内装备（原始字典，V3-04）
@@ -64,7 +65,8 @@ func reload_all() -> void:
 	maps.clear()
 	levels.clear()
 	meta.clear()
-	talents.clear()
+	talent_trees.clear()
+	talent_nodes.clear()
 	items.clear()
 	equipment.clear()
 	equipment_rules.clear()
@@ -144,6 +146,9 @@ func reload_all() -> void:
 	skill_upgrade_rules = skill_upgrade_doc.duplicate(true)
 	skill_upgrade_rules.erase("cards")
 	load_errors.append_array(validate_skill_upgrade_table(skill_upgrade_doc))
+	# 天赋树的检查（V3-15）：要对着已读进来的卡和队友科技查（加卡的格子、加科技的格子），
+	# 880 的账还要英雄解锁价，所以放在最后
+	load_errors.append_array(validate_talent_trees(meta))
 
 
 ## 英雄相关三份数据的交叉检查（V3-01）。GDScript 不支持同名重载，"无参"和"带参"两种调用
@@ -988,6 +993,175 @@ func validate_ally_tech_table(doc: Dictionary) -> PackedStringArray:
 	return problems
 
 
+## 天赋树数据的检查（V3-15）。doc 是 meta.json 整份（reload_all 用），测试可以传改过的拷贝
+## 进来检查改坏的数据。对 talent_trees 和它用到的引用检查，不满足就返回一行点名的中文：
+##   1. rules.row_unlock_count 是正整数；
+##   2. 每棵树 rows 非空、加起来等于 nodes 的个数、prices 的个数等于 rows 的个数、价钱是正整数；
+##   3. 每一格的 key 全树唯一、name_cn 最多 8 个字、desc 最多 20 个字；
+##   4. effect.type 在名单里，字段对得上：stat 的 stat 是 max_hp/max_mana/armor 之一；
+##      card / tech 要是存在的卡 / 队友科技，并且它的 talent 就是这一格的 key；
+##      summon / train_rate / unit_stat / start_units / start_building 的兵和建筑要存在；
+##   5. 有 hero 的树，hero 是已登记的英雄；
+##   6. 多行的树每一行的格子数都不少于 row_unlock_count（不然下一行永远开不了）；
+##      只有一行的树没有下一行，不查；
+##   7. 全树的价钱加起来 + 山丘之王的解锁价 = 880（对不上就报错，免得改了价钱忘了改这句话；
+##      只在启动读底表时查，调数值页面改价不触发）。
+## 查卡、科技、兵、建筑、英雄要用注册表的几张表（reload_all 里已先读进来），所以是实例函数，
+## 不做规格里写的 static（V3-01、03、04、05、06 的检查函数也是这么处理的）
+func validate_talent_trees(doc: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var effect_types := ["stat", "attributes", "card", "tech", "book", "summon", "skill_point",
+		"supply", "train_rate", "unit_stat", "start_units", "start_building", "income",
+		"expansion_discount", "start_item", "gold", "shop_discount", "first_draw_blue", "respawn"]
+	var stat_names := ["max_hp", "max_mana", "armor"]
+	var trees = doc.get("talent_trees", {})
+	if not trees is Dictionary:
+		problems.append("meta.json 的 talent_trees 必须是字典，现在是 %s" % str(trees))
+		return problems
+	var rules = trees.get("rules", {})
+	var row_unlock_count := 0
+	if not rules is Dictionary or not _is_number(rules.get("row_unlock_count")) \
+			or float(rules.get("row_unlock_count", 0)) < 1.0 \
+			or float(rules.get("row_unlock_count", 0)) != floorf(float(rules.get("row_unlock_count", 0))):
+		problems.append("meta.json 的 talent_trees.rules.row_unlock_count 必须是正整数，现在是 %s"
+			% str(rules.get("row_unlock_count", "") if rules is Dictionary else rules))
+	else:
+		row_unlock_count = int(rules["row_unlock_count"])
+	var seen_keys := {}
+	var total_price := 0
+	for tree in trees.get("trees", []):
+		if not tree is Dictionary:
+			problems.append("meta.json 的 talent_trees.trees 里有一项不是字典，现在是 %s" % str(tree))
+			continue
+		var tree_key := String(tree.get("key", ""))
+		var rows = tree.get("rows")
+		var nodes = tree.get("nodes")
+		var prices = tree.get("prices")
+		if not rows is Array or rows.is_empty():
+			problems.append("meta.json 的天赋树 %s 的 rows 必须是非空数组，现在是 %s" % [tree_key, str(rows)])
+			continue
+		var row_counts: Array = []
+		for r in rows:
+			if not _is_number(r) or float(r) < 1.0 or float(r) != floorf(float(r)):
+				problems.append("meta.json 的天赋树 %s 的 rows 里有一项不是正整数，现在是 %s" % [tree_key, str(r)])
+				row_counts.append(0)
+			else:
+				row_counts.append(int(r))
+		var row_total := 0
+		for count in row_counts:
+			row_total += count
+		if not nodes is Array:
+			problems.append("meta.json 的天赋树 %s 的 nodes 必须是数组，现在是 %s" % [tree_key, str(nodes)])
+			continue
+		if row_total != nodes.size():
+			problems.append("meta.json 的天赋树 %s 的 rows 加起来是 %d，和 nodes 的个数 %d 不一致" % [tree_key, row_total, nodes.size()])
+		if not prices is Array or prices.size() != rows.size():
+			problems.append("meta.json 的天赋树 %s 的 prices 要给每一行一个价钱（%d 行），现在是 %s" % [tree_key, rows.size(), str(prices)])
+		else:
+			for r in prices.size():
+				var price = prices[r]
+				if not _is_number(price) or float(price) < 1.0 or float(price) != floorf(float(price)):
+					problems.append("meta.json 的天赋树 %s 的 prices 第 %d 项必须是正整数，现在是 %s" % [tree_key, r + 1, str(price)])
+				elif r < row_counts.size() and row_counts[r] > 0:
+					total_price += int(price) * row_counts[r]
+		# 多行的树：每一行的格子数都要够 row_unlock_count，否则下一行永远开不了
+		if row_counts.size() > 1 and row_unlock_count > 0:
+			for r in row_counts.size():
+				if row_counts[r] < row_unlock_count:
+					problems.append("meta.json 的天赋树 %s 的第 %d 行只有 %d 格，少于 row_unlock_count 的 %d 格，下一行永远开不了" % [tree_key, r + 1, row_counts[r], row_unlock_count])
+		var hero := String(tree.get("hero", ""))
+		if not hero.is_empty() and not meta_heroes.has(hero):
+			problems.append("meta.json 的天赋树 %s 的 hero 写的是 %s，不是已登记的英雄" % [tree_key, hero])
+		for node in nodes:
+			if not node is Dictionary:
+				problems.append("meta.json 的天赋树 %s 的 nodes 里有一项不是字典，现在是 %s" % [tree_key, str(node)])
+				continue
+			var key := String(node.get("key", ""))
+			if key.is_empty():
+				problems.append("meta.json 的天赋树 %s 的 nodes 里有一格没有 key" % tree_key)
+			elif seen_keys.has(key):
+				problems.append("meta.json 的天赋树的 key 重复了：%s" % key)
+			else:
+				seen_keys[key] = true
+			var name_cn := String(node.get("name_cn", ""))
+			# 长度不算空格：数据里"初始生命 +100"这类带空格的写法是准的
+			if name_cn.replace(" ", "").length() > 8:
+				problems.append("meta.json 的天赋格 %s 的 name_cn 最多 8 个字（不算空格，格子上放得下），现在是 %d 个字（%s）" % [key, name_cn.replace(" ", "").length(), name_cn])
+			var desc := String(node.get("desc", ""))
+			if desc.length() > 20:
+				problems.append("meta.json 的天赋格 %s 的 desc 最多 20 个字（提示里放得下），现在是 %d 个字" % [key, desc.length()])
+			var effect = node.get("effect")
+			if not effect is Dictionary:
+				problems.append("meta.json 的天赋格 %s 没有 effect，买到它也没有效果" % key)
+				continue
+			var effect_type := String(effect.get("type", ""))
+			if not effect_types.has(effect_type):
+				problems.append("meta.json 的天赋格 %s 的 effect.type 必须是 %s 之一，现在是 %s" % [key, "/".join(effect_types), effect_type])
+				continue
+			match effect_type:
+				"stat":
+					if not stat_names.has(String(effect.get("stat", ""))):
+						problems.append("meta.json 的天赋格 %s 的 effect.stat 必须是 max_hp/max_mana/armor 之一，现在是 %s" % [key, str(effect.get("stat", ""))])
+					if not _is_number(effect.get("add")):
+						problems.append("meta.json 的天赋格 %s 的 effect.add 必须是数，现在是 %s" % [key, str(effect.get("add", ""))])
+				"attributes", "income", "gold", "respawn":
+					var add = effect.get("add", effect.get("addition"))
+					if not _is_number(add):
+						problems.append("meta.json 的天赋格 %s 的 effect 数值必须是数，现在是 %s" % [key, str(add)])
+				"card":
+					var card_key := String(effect.get("card", ""))
+					if not skill_upgrades.has(card_key):
+						problems.append("meta.json 的天赋格 %s 的 effect.card 写的是 %s，不是已登记的技能卡" % [key, card_key])
+					elif String(skill_upgrades[card_key].get("talent", "")) != key:
+						problems.append("meta.json 的天赋格 %s 指向卡 %s，但那张卡的 talent 写的是 %s，要和格子一致" % [key, card_key, str(skill_upgrades[card_key].get("talent", ""))])
+				"tech":
+					var tech_key := String(effect.get("tech", ""))
+					if not ally_techs.has(tech_key):
+						problems.append("meta.json 的天赋格 %s 的 effect.tech 写的是 %s，不是已登记的队友科技" % [key, tech_key])
+					elif String(ally_techs[tech_key].get("talent", "")) != key:
+						problems.append("meta.json 的天赋格 %s 指向科技 %s，但那条科技的 talent 写的是 %s，要和格子一致" % [key, tech_key, str(ally_techs[tech_key].get("talent", ""))])
+				"summon", "train_rate", "unit_stat":
+					var unit_key := String(effect.get("unit", ""))
+					if not units.has(unit_key):
+						problems.append("meta.json 的天赋格 %s 的 effect.unit 写的是 %s，不是已登记的单位" % [key, unit_key])
+					if effect_type != "summon":
+						var mult = effect.get("mult", effect.get("hp_mult"))
+						if not _is_number(mult) or float(mult) <= 0.0:
+							problems.append("meta.json 的天赋格 %s 的 effect 倍率必须是正数，现在是 %s" % [key, str(mult)])
+				"start_units":
+					var list = effect.get("units")
+					if not list is Array or list.is_empty():
+						problems.append("meta.json 的天赋格 %s 的 effect.units 必须是非空数组，现在是 %s" % [key, str(list)])
+					else:
+						for item in list:
+							if not item is Dictionary:
+								problems.append("meta.json 的天赋格 %s 的 effect.units 里有一项不是字典，现在是 %s" % [key, str(item)])
+								continue
+							if not units.has(String(item.get("key", ""))):
+								problems.append("meta.json 的天赋格 %s 的 effect.units 里的兵 %s 不是已登记的单位" % [key, str(item.get("key", ""))])
+							var count = item.get("count")
+							if not _is_number(count) or float(count) < 1.0 or float(count) != floorf(float(count)):
+								problems.append("meta.json 的天赋格 %s 的 effect.units 里 %s 的 count 必须是正整数，现在是 %s" % [key, str(item.get("key", "")), str(count)])
+				"start_building":
+					if not buildings.has(String(effect.get("building", ""))):
+						problems.append("meta.json 的天赋格 %s 的 effect.building 写的是 %s，不是已登记的建筑" % [key, str(effect.get("building", ""))])
+				"expansion_discount", "shop_discount":
+					if not _is_number(effect.get("mult")) or float(effect.get("mult", 0)) <= 0.0:
+						problems.append("meta.json 的天赋格 %s 的 effect.mult 必须是正数，现在是 %s" % [key, str(effect.get("mult", ""))])
+	# 880 的账（V3-15）：两棵英雄树 480 + 山丘之王解锁 100 + 两支队友树 240 + 通用树 60
+	var mk_cost := -1
+	for hero_entry in doc.get("heroes", []):
+		if hero_entry is Dictionary and String(hero_entry.get("key", "")) == "hu_mountain_king":
+			mk_cost = int(hero_entry.get("cost", -1))
+	if mk_cost < 0:
+		problems.append("meta.json 的 heroes 里找不到山丘之王的解锁价，880 的账算不了")
+	else:
+		total_price += mk_cost
+		if total_price != 880:
+			problems.append("meta.json 的天赋树全部价钱加山丘之王解锁价是 %d，不是 880——改了价钱要一起对账" % total_price)
+	return problems
+
+
 ## 全部营地的 key，按 key 排序
 func camp_keys() -> Array:
 	var result: Array = _data_keys(camps)
@@ -1027,12 +1201,30 @@ func level_keys() -> Array:
 # 局外养成（meta.json）
 # ---------------------------------------------------------------------------
 
-## 一条天赋的定义。key 不存在返回 {}
-func get_talent(talent_key: String) -> Dictionary:
-	var data: Dictionary = talents.get(talent_key, {})
-	if data.is_empty():
-		push_error("DataRegistry: 未知的天赋 key: %s" % talent_key)
-	return data
+## 一格天赋的定义（V3-15）。key 不存在返回 {}。返回的是带 price 的拷贝：
+## 价钱从树的 prices 里按行现算，调数值页面改了价钱马上生效
+func get_talent_node(talent_key: String) -> Dictionary:
+	var node: Dictionary = talent_nodes.get(talent_key, {})
+	if node.is_empty():
+		return {}
+	var result := node.duplicate()
+	result["price"] = talent_node_price(node)
+	return result
+
+
+## 一格天赋现在的价钱（V3-15）：它那棵树的 prices 按行取。不认识的格子返回 0
+func talent_node_price(node: Dictionary) -> int:
+	var prices: Array = _talent_tree_def(String(node.get("tree", ""))).get("prices", [])
+	var row := int(node.get("row", -1))
+	return int(prices[row]) if row >= 0 and row < prices.size() else 0
+
+
+## 一棵天赋树的定义（talent_trees.trees 里的一项）。key 不存在返回 {}
+func _talent_tree_def(tree_key: String) -> Dictionary:
+	for tree in talent_trees.get("trees", []):
+		if tree is Dictionary and String(tree.get("key", "")) == tree_key:
+			return tree
+	return {}
 
 
 ## 一件装备的定义。key 不存在返回 {}
@@ -1071,9 +1263,34 @@ func get_hero_meta(hero_key: String) -> Dictionary:
 	return data
 
 
-## 把 meta.json 的三个列表整理成 key -> 定义
+## 把 meta.json 的列表整理成 key -> 定义。天赋树展开成一格一格的平表：
+## 每个格子的原字典里补上 tree（树的 key）和 row（第几行），价钱不抄进来——
+## talent_node_price 按行现算，调数值页面改了价钱才不用重新读表
 func _index_meta() -> void:
-	talents = _index_by_key(meta.get("talents", []))
+	var trees = meta.get("talent_trees", {})
+	talent_trees = trees if trees is Dictionary else {}
+	talent_nodes = {}
+	for tree in talent_trees.get("trees", []):
+		if not tree is Dictionary:
+			continue
+		var tree_key := String(tree.get("key", ""))
+		var rows: Array = tree.get("rows", []) if tree.get("rows", []) is Array else []
+		var nodes: Array = tree.get("nodes", []) if tree.get("nodes", []) is Array else []
+		var cursor := 0
+		for row in rows.size():
+			var count := int(rows[row]) if _is_number(rows[row]) else 0
+			for i in count:
+				if cursor >= nodes.size():
+					break
+				var node = nodes[cursor]
+				cursor += 1
+				if not node is Dictionary or not (node.get("key") is String) or String(node["key"]).is_empty():
+					continue
+				if talent_nodes.has(String(node["key"])):
+					continue
+				node["tree"] = tree_key
+				node["row"] = row
+				talent_nodes[String(node["key"])] = node
 	items = _index_by_key(meta.get("items", []))
 	meta_heroes = _index_by_key(meta.get("heroes", []))
 

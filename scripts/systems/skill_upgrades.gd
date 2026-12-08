@@ -15,10 +15,13 @@ const RARITY_KEYS := ["white", "blue", "gold"]
 
 var game: Node = null
 var round_seed: int = 0
+var first_draw_guaranteed := false  # 天赋"首抽保底"（gen_4）：这一局第一次三选一保底有一张蓝卡或金卡
 var _pending: Array = []           # 待选列表，按先后排；每项 {"skill", "cards", "source"}
 var _owned: Array = []             # 本局拿到的卡的 key，按拿到先后
 var _draw_counts: Dictionary = {}  # 技能 key -> 这个技能第几次抽（从 0 起，算子种子用）
 var _book_count := 0               # 本局用过几本升级书（从 0 起，算子种子用）
+var _rolls := 0                    # 本局第几次三选一（从 0 起；0 = 还没抽过，保底只看这个）
+var _owed_books := 0               # 欠着的升级书（天赋"出门带书"）：英雄学技能时用掉
 var _finished := false
 
 
@@ -95,6 +98,17 @@ func roll(skill_key: String, source: String = "learn") -> Dictionary:
 		if card != "":
 			chosen.append(card)
 	_fill_cards(pool, chosen, level, draw)
+	# 首抽保底（V3-15 gen_4）：只管这一局第一次三选一；三张全是白卡时把第一张换成
+	# 池子里随机一张还没出现的蓝卡，池子里没有蓝卡就算了
+	var first_draw := _rolls == 0
+	_rolls += 1
+	if first_draw and first_draw_guaranteed and not _has_blue_or_better(chosen):
+		var blues: Array = []
+		for key in pool:
+			if not chosen.has(String(key)) and String(DataRegistry.get_skill_upgrade(String(key)).get("rarity", "")) == "blue":
+				blues.append(String(key))
+		if not blues.is_empty():
+			chosen[0] = blues[draw.randi() % blues.size()]
 	_shuffle_cards(draw, chosen)
 	var entry := {"skill": skill_key, "cards": chosen, "source": source}
 	_pending.append(entry)
@@ -200,10 +214,27 @@ func refresh_from_data() -> void:
 # 内部
 # ---------------------------------------------------------------------------
 
+## 三张里有没有蓝卡或金卡（首抽保底用）
+func _has_blue_or_better(cards: Array) -> bool:
+	for key in cards:
+		if String(DataRegistry.get_skill_upgrade(String(key)).get("rarity", "")) != "white":
+			return true
+	return false
+
+
+## 天赋"出门带书"（am_7，V3-15）：记一笔欠的书。开局英雄还没学技能，随机书没东西可抽，
+## 所以不马上用；英雄第一次学技能时在 _on_skill_learned 里用掉（战报由 main.use_book 发）
+func owe_book() -> void:
+	_owed_books += 1
+
+
 func _on_skill_learned(index: int) -> void:
 	if _finished or game == null or game.hero == null or not is_instance_valid(game.hero):
 		return
 	roll(String(game.hero.skill_data(index).key))
+	if _owed_books > 0:
+		_owed_books -= 1
+		game.use_book("book_random")
 
 
 func _hero_level() -> int:

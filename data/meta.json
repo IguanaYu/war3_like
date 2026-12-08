@@ -1,43 +1,71 @@
 {
- "_note": "局外养成（PR8）：用功勋买的天赋、装备，以及英雄解锁。数值是自己定的，PR10 校准。存在 user:// 的存档里，跨关卡保留",
+ "_note": "局外养成（V3-15）：功勋是唯一的货币，买天赋树的格子、解锁英雄。天赋树见 talent_trees，装备只在 equipment.json 里（这里是开局可以带的 6 件过渡装备的名单）。存在 user:// 的存档里，跨关卡保留",
  "heroes": [
   {
    "key": "hu_archmage", "cost": 0, "name_cn": "大法师",
    "desc": "远程法系：暴风雪、召唤水元素、辉煌光环、群体传送"
   },
   {
-   "key": "hu_mountain_king", "cost": 300, "name_cn": "山丘之王",
+   "key": "hu_mountain_king", "cost": 100, "name_cn": "山丘之王",
    "desc": "近战坦克：风暴之锤、雷霆一击、重击、天神下凡"
   }
  ],
- "talents": [
-  {
-   "key": "might", "name_cn": "勇武", "max_level": 3, "costs": [80, 160, 280],
-   "effect": {"stats": 2},
-   "desc": "英雄的力量、敏捷、智力各 +2（每级）"
-  },
-  {
-   "key": "logistics", "name_cn": "统御", "max_level": 3, "costs": [80, 160, 280],
-   "effect": {"income": 0.1},
-   "desc": "AI 队友的采集收入 +10%（每级）"
-  },
-  {
-   "key": "resilience", "name_cn": "坚韧", "max_level": 3, "costs": [60, 120, 200],
-   "effect": {"respawn": -3},
-   "desc": "英雄的复活时间 -3 秒（每级）"
-  }
- ],
- "_talent_note": "每系三级。costs 是升到第 1、2、3 级各要多少功勋；effect 是每一级的效果，main.gd 的 apply_meta 按它加到英雄或队友身上",
  "items": [
-  {"key": "amulet", "name_cn": "力量护符", "cost": 60, "stats": [6, 0, 0], "desc": "力量 +6"},
-  {"key": "tome", "name_cn": "智慧之书", "cost": 60, "stats": [0, 0, 6], "desc": "智力 +6"},
-  {"key": "boots", "name_cn": "敏捷之靴", "cost": 60, "stats": [0, 6, 0], "desc": "敏捷 +6"},
-  {"key": "ring", "name_cn": "生命戒指", "cost": 60, "hp": 150, "desc": "血上限 +150"},
-  {"key": "sapphire", "name_cn": "蓝宝石", "cost": 60, "mana": 150, "desc": "法力上限 +150"},
-  {"key": "blade", "name_cn": "淬毒之刃", "cost": 80, "damage": 6, "desc": "攻击 +6"}
+  {"key": "amulet", "name_cn": "力量护符", "stats": [6, 0, 0], "desc": "力量 +6"},
+  {"key": "tome", "name_cn": "智慧之书", "stats": [0, 0, 6], "desc": "智力 +6"},
+  {"key": "boots", "name_cn": "敏捷之靴", "stats": [0, 6, 0], "desc": "敏捷 +6"},
+  {"key": "ring", "name_cn": "生命戒指", "hp": 150, "desc": "血上限 +150"},
+  {"key": "sapphire", "name_cn": "蓝宝石", "mana": 150, "desc": "法力上限 +150"},
+  {"key": "blade", "name_cn": "淬毒之刃", "damage": 6, "desc": "攻击 +6"}
  ],
- "equip_slots": 2,
- "_item_note": "装备用功勋买一次就永久拥有；每局最多带 equip_slots 件，开局就生效。stats 是 [力量, 敏捷, 智力]",
+ "_item_note": "这 6 件是开局可以带的过渡装备，数值在 equipment.json 里",
+ "talent_trees": {
+  "_note": "天赋树（V3-15）。功勋是唯一的货币，买了的格子可以随时退回。rows 是每一行几格，nodes 按行的先后排。prices 是每一行每格的价钱。上一行买满 rules.row_unlock_count 格，下一行才开；只有一行的树（通用）不限。hero 是这棵树属于哪个英雄，没有的是所有英雄共用",
+  "rules": {"row_unlock_count": 2},
+  "trees": [
+   {"key": "archmage", "name_cn": "大法师树", "hero": "hu_archmage", "rows": [3, 3, 3], "prices": [20, 25, 35], "nodes": [
+    {"key": "am_1", "name_cn": "初始法力 +60", "desc": "开局时法力上限 +60。", "effect": {"type": "stat", "stat": "max_mana", "add": 60}},
+    {"key": "am_2", "name_cn": "初始生命 +100", "desc": "开局时生命上限 +100。", "effect": {"type": "stat", "stat": "max_hp", "add": 100}},
+    {"key": "am_3", "name_cn": "勇武", "desc": "力量、敏捷、智力各 +2。", "effect": {"type": "attributes", "add": 2}},
+    {"key": "am_4", "name_cn": "深度冰冻", "desc": "暴风雪的卡池里多一张金卡。", "effect": {"type": "card", "card": "blizzard_deepfreeze"}},
+    {"key": "am_5", "name_cn": "分裂", "desc": "水元素的卡池里多一张金卡。", "effect": {"type": "card", "card": "water_split"}},
+    {"key": "am_6", "name_cn": "聚力", "desc": "辉煌光环的卡池里多一张蓝卡。", "effect": {"type": "card", "card": "aura_focus"}},
+    {"key": "am_7", "name_cn": "出门带书", "desc": "开局自带一本随机升级书。", "effect": {"type": "book"}},
+    {"key": "am_8", "name_cn": "自带水元素", "desc": "开局自带一个水元素。", "effect": {"type": "summon", "unit": "hu_water_elemental"}},
+    {"key": "am_9", "name_cn": "多点一点", "desc": "开局多一个技能点。", "effect": {"type": "skill_point"}}]},
+   {"key": "mountain_king", "name_cn": "山丘之王树", "hero": "hu_mountain_king", "rows": [3, 3, 3], "prices": [20, 25, 35], "nodes": [
+    {"key": "mk_1", "name_cn": "初始生命 +150", "desc": "开局时生命上限 +150。", "effect": {"type": "stat", "stat": "max_hp", "add": 150}},
+    {"key": "mk_2", "name_cn": "厚甲", "desc": "护甲 +1。", "effect": {"type": "stat", "stat": "armor", "add": 1}},
+    {"key": "mk_3", "name_cn": "勇武", "desc": "力量、敏捷、智力各 +2。", "effect": {"type": "attributes", "add": 2}},
+    {"key": "mk_4", "name_cn": "震地锤", "desc": "风暴之锤的卡池里多一张金卡。", "effect": {"type": "card", "card": "bolt_quake"}},
+    {"key": "mk_5", "name_cn": "二次震击", "desc": "雷霆一击的卡池里多一张金卡。", "effect": {"type": "card", "card": "clap_double"}},
+    {"key": "mk_6", "name_cn": "快速化身", "desc": "天神下凡的卡池里多一张蓝卡。", "effect": {"type": "card", "card": "avatar_quick"}},
+    {"key": "mk_7", "name_cn": "出门带书", "desc": "开局自带一本随机升级书。", "effect": {"type": "book"}},
+    {"key": "mk_8", "name_cn": "自带补给", "desc": "开局自带一瓶野外补给。", "effect": {"type": "supply"}},
+    {"key": "mk_9", "name_cn": "多点一点", "desc": "开局多一个技能点。", "effect": {"type": "skill_point"}}]},
+   {"key": "army", "name_cn": "队友·部队树", "rows": [2, 2, 2], "prices": [15, 20, 25], "nodes": [
+    {"key": "army_1", "name_cn": "步兵操练", "desc": "友军步兵训练快一成。", "effect": {"type": "train_rate", "unit": "hu_footman", "mult": 1.10}},
+    {"key": "army_2", "name_cn": "步兵体格", "desc": "友军步兵血量 +5%。", "effect": {"type": "unit_stat", "unit": "hu_footman", "hp_mult": 1.05}},
+    {"key": "army_3", "name_cn": "举盾研究", "desc": "让\"步兵举盾\"进研究池。", "effect": {"type": "tech", "tech": "footman_shield"}},
+    {"key": "army_4", "name_cn": "英雄工坊", "desc": "让\"英雄工坊\"进强化池。", "effect": {"type": "tech", "tech": "hero_workshop"}},
+    {"key": "army_5", "name_cn": "开局多 2 个步兵", "desc": "开局友军多 2 个步兵。", "effect": {"type": "start_units", "units": [{"key": "hu_footman", "count": 2}]}},
+    {"key": "army_6", "name_cn": "开局多一座塔", "desc": "开局友军多一座防御塔。", "effect": {"type": "start_building", "building": "hu_guard_tower"}}]},
+   {"key": "economy", "name_cn": "队友·经济树", "rows": [2, 2, 2], "prices": [15, 20, 25], "nodes": [
+    {"key": "eco_1", "name_cn": "统御", "desc": "友军的采集收入 +5%。", "effect": {"type": "income", "addition": 0.05}},
+    {"key": "eco_2", "name_cn": "民兵制度", "desc": "友军农民训练快一成。", "effect": {"type": "train_rate", "unit": "hu_peasant", "mult": 1.10}},
+    {"key": "eco_3", "name_cn": "征募", "desc": "让\"多造 3 个农民\"进经济池。", "effect": {"type": "tech", "tech": "extra_workers_3"}},
+    {"key": "eco_4", "name_cn": "集约采集", "desc": "让\"采集 +20%\"进经济池。", "effect": {"type": "tech", "tech": "gather_20"}},
+    {"key": "eco_5", "name_cn": "开局多 2 个农民", "desc": "开局友军多 2 个农民。", "effect": {"type": "start_units", "units": [{"key": "hu_peasant", "count": 2}]}},
+    {"key": "eco_6", "name_cn": "开矿便宜", "desc": "队友开分矿的建造费少一成半。", "effect": {"type": "expansion_discount", "mult": 0.85}}]},
+   {"key": "general", "name_cn": "通用树", "rows": [6], "prices": [10], "nodes": [
+    {"key": "gen_1", "name_cn": "带件装备", "desc": "开局自带一件过渡装备，进关前自选。", "effect": {"type": "start_item"}},
+    {"key": "gen_2", "name_cn": "初始金钱 +100", "desc": "开局钱包里多 100 金。", "effect": {"type": "gold", "add": 100}},
+    {"key": "gen_3", "name_cn": "商店便宜一成", "desc": "三家商店的价钱都打九折。", "effect": {"type": "shop_discount", "mult": 0.9}},
+    {"key": "gen_4", "name_cn": "首抽保底", "desc": "每局第一次升级三选一保底有一张蓝卡。", "effect": {"type": "first_draw_blue"}},
+    {"key": "gen_5", "name_cn": "坚韧", "desc": "英雄的复活等待少 3 秒。", "effect": {"type": "respawn", "add": -3}},
+    {"key": "gen_6", "name_cn": "自带补给", "desc": "开局自带一瓶野外补给。", "effect": {"type": "supply"}}]}
+  ]
+ },
  "rules": {
   "first_clear_bonus": 50,
   "defeat_consolation": 20,
