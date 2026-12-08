@@ -108,6 +108,8 @@ func setup(game: Node) -> void:
 	if game.sustain != null and is_instance_valid(game.sustain):
 		sustain_strip.setup(game.sustain, game.hero_command)
 	inspect_panel.setup(game.hero_command, game)
+	if game.expansions != null and is_instance_valid(game.expansions):
+		game.expansions.state_changed.connect(_on_expansions_changed)
 	game.hero_command.command_hint_changed.connect(_on_command_hint_changed)
 	if game.skill_upgrades != null and is_instance_valid(game.skill_upgrades):
 		game.skill_upgrades.state_changed.connect(_refresh_hero_pending)
@@ -158,6 +160,7 @@ func refresh() -> void:
 	_refresh_shop_row()
 	_refresh_hero_pending()
 	_refresh_ally_pending()
+	_refresh_inspect_action()
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
 		alert_label.text = ""
@@ -484,6 +487,41 @@ func _refresh_hero(hero) -> void:
 		b.refresh()
 
 
+## 查看卡的动作按钮（V3-16）：选中的是分矿营地时按分矿系统的状态设；别的对象不显示。
+## 每帧设一次（lost 的倒计时秒数要跟着走），文字由 expansions.status_text() 给
+func _refresh_inspect_action() -> void:
+	var expansions = main.expansions if is_instance_valid(main) else null
+	var target = main.hero_command.get_inspected_target() if is_instance_valid(main.hero_command) else null
+	if not is_instance_valid(expansions) or not is_instance_valid(target) \
+			or target.get("camp_type") != "mine":
+		inspect_panel.set_action("", true, "")
+		return
+	var status: String = expansions.status()
+	if status in ["none", "locked"]:
+		inspect_panel.set_action("", true, "")
+		return
+	var enabled: bool = status == "ready" and expansions.can_request()
+	inspect_panel.set_action(expansions.status_text(), enabled,
+		"队友出钱出人，在这里盖大厅采矿" if enabled else "")
+
+
+## 按下了查看卡上的"开矿"：没开成（状态刚变）给一句提示
+func _on_inspect_action() -> void:
+	if main == null or not is_instance_valid(main) or main.ended:
+		return
+	var target = main.hero_command.get_inspected_target()
+	if not main.expansions.request_build():
+		EventBus.alert.emit("现在不能开矿", target.global_position if is_instance_valid(target) else _hero_pos_or_zero())
+
+
+## 分矿的状态变了（清营解锁、下令、完工、被拆、可重开）：马上刷新这一张查看卡和按钮
+func _on_expansions_changed() -> void:
+	if not is_instance_valid(inspect_panel):
+		return
+	inspect_panel.refresh_now()
+	_refresh_inspect_action()
+
+
 ## 友方清掉的据点按类型汇总，没清返回"还没清"
 func _camp_types_text(ally: PlayerState) -> String:
 	var got := {}
@@ -795,6 +833,8 @@ func _build() -> void:
 	inspect_panel = InspectPanel.new()
 	inspect_panel.name = "InspectPanel"
 	root.add_child(inspect_panel)
+	# 查看卡最下面的动作按钮（V3-16）：分矿营地的"开矿"，按下转给分矿系统
+	inspect_panel.action_pressed.connect(_on_inspect_action)
 
 	# 右上抽屉（V3-05）：打开时盖住战报卡和查看卡的位置，暂停菜单还在它上面。
 	# 直接挂在 Root 下：界面越界检查要能如实查它和别的控件重不重叠（宽 328，不压英雄面板）

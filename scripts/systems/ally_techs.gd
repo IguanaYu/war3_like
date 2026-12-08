@@ -221,12 +221,20 @@ func effect_rows() -> Array:
 	return rows
 
 
-## 开分矿的建造费倍率（V3-09）：拿过"开矿更便宜"且队友付了钱，返回表里的倍率，否则 1.0。
+## 开分矿的建造费倍率（V3-09，V3-16 改按效果类型走）：拿过、并且队友已经付清钱的、
+## effect.type 是 expansion_discount 的卡全部乘起来（以后加减这一类卡不用改代码），没有是 1.0。
 ## 每次都读表（16 的分矿建造时才用），调数值不用专门重算
 func expansion_cost_mult() -> float:
-	if not _owned.has("expansion_discount") or _funding_ids.has("expansion_discount"):
-		return 1.0
-	return float(DataRegistry.get_ally_tech("expansion_discount").get("effect", {}).get("mult", 1.0))
+	var mult := 1.0
+	for key in _owned:
+		var tech_key := String(key)
+		if _funding_ids.has(tech_key):
+			continue
+		var tech: Dictionary = DataRegistry.get_ally_tech(tech_key)
+		if String(tech.get("effect", {}).get("type", "")) != "expansion_discount":
+			continue
+		mult *= float(tech.get("effect", {}).get("mult", 1.0))
+	return mult
 
 
 ## 调数值页面改了数据以后按现在的数据重套一遍（main._on_tuning_changed 调）。

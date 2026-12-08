@@ -11,6 +11,7 @@ const SupplyOverlay := preload("res://scripts/systems/supply_overlay.gd")
 const CommandOverlay := preload("res://scripts/systems/command_overlay.gd")
 const AllyBlueprints := preload("res://scripts/systems/ally_blueprints.gd")
 const AllyTechsScript := preload("res://scripts/systems/ally_techs.gd")
+const ExpansionsScript := preload("res://scripts/systems/expansions.gd")
 const WalletScript := preload("res://scripts/systems/player_wallet.gd")
 const ItemLootScript := preload("res://scripts/systems/item_loot.gd")
 const ShopsScript := preload("res://scripts/systems/shops.gd")
@@ -36,6 +37,7 @@ var hero: HeroScript
 var sustain: Node = null           # 补给系统（V2-02）
 var blueprints: Node = null        # 队友建筑的预留工地与建筑收益（V2-03；V3-08 起只管建筑）
 var ally_techs: Node = null        # 队友科技（V3-08）：每个据点清掉时给一次三选一
+var expansions: Node = null        # 分矿（V3-16）：清掉分矿营地以后玩家决定开不开，队友出钱出人
 var wallet: Node = null            # 玩家的钱包（V3-02）
 var item_loot: Node = null         # 掉落系统（V3-04）
 var shops: Node = null             # 商店（V3-05）
@@ -101,6 +103,11 @@ func _ready() -> void:
 	ally_techs.name = "AllyTechs"
 	add_child(ally_techs)
 	ally_techs.configure(self, _bases["ally"]["ai"], round_seed)
+	# 分矿（V3-16）：清掉废弃金矿以后玩家点营地下令开矿，队友出钱、出人、出时间
+	expansions = ExpansionsScript.new()
+	expansions.name = "Expansions"
+	add_child(expansions)
+	expansions.configure(self, _bases["ally"]["ai"])
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)
@@ -451,6 +458,8 @@ func _end(result: String) -> void:
 		skill_upgrades.finish_match()
 	if ally_techs != null and is_instance_valid(ally_techs):
 		ally_techs.finish_match()
+	if expansions != null and is_instance_valid(expansions):
+		expansions.finish_match()
 	hud.close_rail()
 	EventBus.level_ended.emit(result)
 

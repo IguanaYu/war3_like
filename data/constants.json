@@ -50,6 +50,14 @@
   "projectile_speed_px": 600.0,
   "corpse_seconds": 0.6
  },
+ "expansion": {
+  "hall_key": "hu_town_hall",
+  "workers": 5,
+  "reopen_seconds": 180,
+  "income_estimate_gold_per_second": 8.0,
+  "near_px": 600.0,
+  "_note": "分矿（V3-16）。大厅的价钱取 hall_key 自己的造价，不在这里写。workers 是分矿专用的农民数（队友会多养这么多农民）。reopen_seconds：分矿丢了以后多久能重开。income_estimate_gold_per_second：开局头 30 秒还没数时，估'出兵会慢多久'用的每秒采金数。near_px：离敌方据点不到这么多像素算'近'。都是起步数"
+ },
  "ai": {
   "think_interval": 2.0,
   "target_workers": 12,

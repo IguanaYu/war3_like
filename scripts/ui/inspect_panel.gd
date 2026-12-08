@@ -5,11 +5,14 @@ extends Control
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 const REFRESH_SECONDS := 0.2
 
+signal action_pressed            # 最下面的动作按钮被按下（V3-16，hud 接）
+
 var command: Node = null
 var main: Node = null
 
 var _title: Label
 var _body: Label
+var _action_button: Button
 var _timer: float = 0.0
 
 
@@ -61,6 +64,20 @@ func _ready() -> void:
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	scroll.add_child(_body)
+	# 动作按钮行（V3-16）：所有行的最下面，平时藏着。查看卡的高度不变：正文在滚动容器里，
+	# 按钮行固定在最下面（32 高，样式和右上角那几行按钮一样压内边距才装得下）
+	_action_button = UITheme.button("", UITheme.FONT_BODY)
+	_action_button.name = "ActionButton"
+	_action_button.custom_minimum_size = Vector2(0.0, 32.0)
+	_action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for style_name in ["normal", "hover", "pressed", "disabled"]:
+		var button_box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
+		button_box.content_margin_top = 4.0
+		button_box.content_margin_bottom = 4.0
+		_action_button.add_theme_stylebox_override(style_name, button_box)
+	_action_button.visible = false
+	_action_button.pressed.connect(func() -> void: action_pressed.emit())
+	box.add_child(_action_button)
 
 
 func _process(delta: float) -> void:
@@ -68,6 +85,19 @@ func _process(delta: float) -> void:
 	if _timer <= 0.0:
 		_timer = REFRESH_SECONDS
 		_refresh()
+
+
+## 可选的动作按钮行（V3-16）：label 空串隐藏；enabled 是 false 时灰着
+func set_action(label: String, enabled: bool, tooltip: String) -> void:
+	_action_button.visible = label != ""
+	_action_button.text = label
+	_action_button.disabled = not enabled
+	_action_button.tooltip_text = tooltip
+
+
+## 立刻刷一遍（状态变化的信号来了用；平时每 0.2 秒自己刷）
+func refresh_now() -> void:
+	_refresh()
 
 
 func _refresh() -> void:
@@ -197,6 +227,13 @@ func _describe_camp(target) -> String:
 	elif String(details.get("status", "")) == "ally":
 		if _unlock_shown(camp_type):
 			lines.append(String(details.get("unlock_text", "")))
+	# 分矿营地（V3-16）：解锁以后把"开矿前列清楚的三样"也列在卡里（守卫没清、这一关
+	# 没有分矿时不列；按钮和它的文字归 hud 管）
+	var expansions = main.get("expansions") if is_instance_valid(main) else null
+	if is_instance_valid(expansions) and camp_type == "mine" \
+			and String(expansions.status()) not in ["none", "locked"]:
+		for row in expansions.info_rows():
+			lines.append("%s：%s" % [String(row.get("label", "")), String(row.get("text", ""))])
 	if is_instance_valid(main) and is_instance_valid(main.sustain):
 		if main.sustain.get_field_pickup_state(target.feedback_source_id()) == "pending":
 			lines.append("有一份野外补给可领取")

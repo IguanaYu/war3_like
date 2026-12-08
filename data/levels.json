@@ -156,6 +156,7 @@
    ],
    "ally_blueprint_slots": [[14, 44, 2, 2], [14, 48, 2, 2], [14, 40, 2, 2], [4, 48, 2, 2], [8, 50, 2, 2], [17, 44, 2, 2]],
    "extra_gold_mines": [[25, 53, 3, 3]],
+   "expansion_site": [30, 53, 4, 4],
    "enemy_layout": {
     "mode": "hybrid_pve",
     "main_id": "orc_main",
@@ -252,6 +253,7 @@
    ],
    "ally_blueprint_slots": [[14, 44, 2, 2], [14, 48, 2, 2], [14, 40, 2, 2], [4, 48, 2, 2], [8, 50, 2, 2], [17, 44, 2, 2]],
    "extra_gold_mines": [[25, 53, 3, 3]],
+   "expansion_site": [30, 53, 4, 4],
    "enemy_layout": {
     "mode": "hybrid_pve",
     "main_id": "orc_main",

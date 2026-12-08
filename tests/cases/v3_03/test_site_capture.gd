@@ -331,8 +331,8 @@ func test_inspect_card_format_and_no_recommendation() -> void:
 # ---------------------------------------------------------------------------
 
 ## 解锁提示按功能做没做来显示（V3-03 的门控在 inspect_panel._unlock_shown）：
-## 普通营地（V3-04 掉落）、英雄商店（V3-05 买卖）、雇佣兵营地和实验室（V3-13 买卖）
-## 都做出来了，查看卡显示各自这一行；分矿还没做，不显示。
+## 普通营地（V3-04 掉落）、英雄商店（V3-05 买卖）、雇佣兵营地和实验室（V3-13 买卖）、
+## 分矿（V3-16 开矿）都做出来了，查看卡显示各自这一行。
 ## 普通营地和商店清掉以后（友军占领）仍然显示
 func test_unlock_line_shown_only_for_finished_features() -> void:
 	var game = await _open_game()
@@ -353,15 +353,10 @@ func test_unlock_line_shown_only_for_finished_features() -> void:
 		game.hero_command.inspect_target(camp)
 		ok(panel.is_visible_panel(), "%s 的查看卡打开了" % camp_key)
 		var text := String(panel._body.text)
-		if camp_type == "mine":
-			# 分矿：功能还没做，哪一句解锁提示都不显示
-			for unlock in UNLOCK_BY_TYPE.values():
-				ok(not text.contains(unlock), "%s 的查看卡没有解锁行：%s" % [camp_key, unlock])
-		else:
-			ok(text.contains(String(UNLOCK_BY_TYPE[camp_type])),
-				"%s 的查看卡显示解锁行：%s" % [camp_key, UNLOCK_BY_TYPE[camp_type]])
-			shown += 1
-	eq(shown, 7, "七个据点显示了各自的解锁行（三家普通营地、两家英雄商店、雇佣兵和实验室），分矿没有")
+		ok(text.contains(String(UNLOCK_BY_TYPE[camp_type])),
+			"%s 的查看卡显示解锁行：%s" % [camp_key, UNLOCK_BY_TYPE[camp_type]])
+		shown += 1
+	eq(shown, 8, "八个据点都显示了各自的解锁行（V3-16 起分矿也做出来了）")
 	# 清掉以后（友军占领）：普通营地和商店营都仍然显示
 	var light = camps[0][1]
 	var shop = camps[3][1]
