@@ -12,10 +12,13 @@ var _structures: Dictionary
 var _ally_hall: Node
 var _main_id: String
 var _rules: Dictionary
+var _round_seed: int = 20261128
 var _garrisons: Dictionary = {}
 var _routes: Dictionary = {}
 var _waves: Array[Dictionary] = []
 var _lost_sources: Dictionary = {}
+var _target_query: Callable = Callable()   # "分矿大厅在哪"的查询（main.gd 注入，V3-17）
+var _target_hall: Node = null       # 查询最后一次给出的、活着的分矿大厅（大厅死了以后 is_targeting() 用）
 var _peak_active := 0
 var _closed := false
 
@@ -27,6 +30,7 @@ func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Nod
 	_ally_hall = ally_hall
 	_main_id = cfg["main_id"]
 	_rules = cfg["wave_rules"].duplicate()
+	_round_seed = round_seed
 	for source_cfg: Dictionary in cfg["garrisons"]:
 		var source_id: String = source_cfg["structure_id"]
 		var source := source_cfg.duplicate(true)
@@ -49,6 +53,7 @@ func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Nod
 		wave["big"] = bool(data.get("big", false))
 		wave["fallback_route_id"] = String(data.get("fallback_route_id", ""))
 		wave["rerouted"] = false
+		wave["target"] = "main"   # 冲哪儿去（V3-17）：预警那一刻定一次，之前都当 main
 		wave["state"] = "scheduled"
 		wave["warn_at"] = float(data["launch_at"]) - float(_rules["warn_seconds"])
 		wave["departed_at"] = -1.0
@@ -63,6 +68,25 @@ func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Nod
 func _ready() -> void:
 	World.building_died.connect(_on_building_died)
 	World.unit_died.connect(_on_unit_died)
+
+
+## 注入"分矿大厅在哪"的查询（main.gd 在建好分矿系统以后调，V3-17）。
+## 查询返回分矿大厅（没有 / 没开矿返回 null）；不注入时每一波都是打主基地
+func set_target_query(query: Callable) -> void:
+	_target_query = query
+
+
+## 有没有正在路上、目标正是这座建筑的一波（expansions.gd 发"分矿被拆了"时问的）。
+## 问的时候大厅已经死了（_alive 是假），所以这里不看它活不活：_target_hall 记的是查询最后一次
+## 给出的活着的分矿大厅，对得上、又有活着的一波目标是分矿，就算。
+## 成员改去主基地不在这里做：大厅一死查询就给 null，_advance_wave() 下一拍自己会改
+func is_targeting(hall: Node) -> bool:
+	if hall == null or hall != _target_hall:
+		return false
+	for wave in _waves:
+		if wave["state"] == "active" and String(wave["target"]) == "expansion":
+			return true
+	return false
 
 
 func _physics_process(_delta: float) -> void:
@@ -85,9 +109,11 @@ func _step(now: float) -> void:
 			_handle_source_lost(source_id, now)
 			continue
 		if wave["state"] == "scheduled" and now >= float(wave["warn_at"]):
+			_pick_target(wave)
 			_set_wave_state(wave, "warned", now)
+			var goal_name := "分矿" if String(wave["target"]) == "expansion" else "主基地"
 			_publish_wave(wave, "wave_warning", "敌军即将从%s出击" % _structures[source_id].stats.name_cn,
-				"%d 秒后进攻友军主基地 · %s" % [ceili(float(wave["launch_at"]) - now), _formation_text(wave)])
+				"%d 秒后进攻友军%s · %s" % [ceili(float(wave["launch_at"]) - now), goal_name, _formation_text(wave)])
 			Audio.play("alert")
 		if now < float(wave["launch_at"]):
 			continue
@@ -169,7 +195,18 @@ func _launch(wave: Dictionary, route: Dictionary, now: float) -> String:
 func _advance_wave(wave: Dictionary, now: float) -> void:
 	var route: Dictionary = _routes[wave["route_id"]]
 	var waypoints: Array = route["waypoints"]
-	var attack_goal: Vector2 = _ally_hall.approach_point(_point(waypoints.back()), 22.0)
+	# 这一波冲哪儿去（V3-17）：预警那一刻定了打分矿的，分矿还活着就去打它；
+	# 半路上被拆了就改回 main，还活着的成员调去主基地。
+	# 走不走得到在 _pick_target() 里查过一次，不在这里每拍查（那要找一次路）
+	var target_hall: Node = _ally_hall
+	if String(wave["target"]) == "expansion":
+		var hall = _query_hall()
+		if hall == null:
+			wave["target"] = "main"
+			_redirect_members(wave, waypoints)
+		else:
+			target_hall = hall
+	var attack_goal: Vector2 = target_hall.approach_point(_point(waypoints.back()), 22.0)
 	if wave["state"] == "active" and now >= float(wave["departed_at"]) + float(_rules["attack_limit_seconds"]):
 		_set_wave_state(wave, "retreating", now)
 	var members: Array = wave["members"]
@@ -196,8 +233,8 @@ func _advance_wave(wave: Dictionary, now: float) -> void:
 			unit.issue_attack_move(goal)
 			member["probe_at"] = now
 			member["probe_pos"] = unit.global_position
-		if step >= waypoints.size() and unit.global_position.distance_to(_ally_hall.hit_point(unit.global_position)) <= unit.stats.attack_range_px:
-			unit.issue_attack(_ally_hall)
+		if step >= waypoints.size() and unit.global_position.distance_to(target_hall.hit_point(unit.global_position)) <= unit.stats.attack_range_px:
+			unit.issue_attack(target_hall)
 			continue
 		var probe_pos: Vector2 = member["probe_pos"]
 		if unit.global_position.distance_to(probe_pos) >= MIN_PROGRESS:
@@ -225,6 +262,51 @@ func _advance_wave(wave: Dictionary, now: float) -> void:
 		if wave["state"] == "active":
 			EventBus.wave_cleared.emit(wave["id"], bool(wave["big"]))
 		_set_wave_state(wave, "resolved", now)
+
+
+## 查询给出的分矿大厅（V3-17）：没注入、关卡没有分矿、没开矿或已经死了，都返回 null。
+## 活着的那一个记在 _target_hall 里：它死了以后 is_targeting() 还认得出"就是这一座"
+func _query_hall() -> Node:
+	if not _target_query.is_valid() or _target_query.is_null():
+		return null
+	var hall = _target_query.call()
+	if _alive(hall):
+		_target_hall = hall
+		return hall
+	return null
+
+
+## 每一波从 scheduled 变 warned 的那一刻定一次冲哪儿去（V3-17），以后不改：
+## 查询给出活着的大厅、最后一个路点走得到它、并且按子种子抽中了 enemy_target_chance 才打分矿，否则 main。
+## 没有分矿的关卡（教学关）和分矿没开的时候查询是 null，永远是 main，行为和现在一字不差。
+## 子种子按波定（总览 3.1）：同一局重放结果一样
+func _pick_target(wave: Dictionary) -> void:
+	wave["target"] = "main"
+	var chance := float(DataRegistry.const_value("expansion.enemy_target_chance", 0.5))
+	if chance <= 0.0:
+		return
+	var hall = _query_hall()
+	if hall == null:
+		return
+	# 最后一个路点走不到分矿大厅门口：当 main
+	var last: Vector2 = _point(_routes[wave["route_id"]]["waypoints"].back())
+	if not strict_path(last, hall.approach_point(last, 22.0)):
+		return
+	var draw := RandomNumberGenerator.new()
+	draw.seed = _round_seed ^ ("target:" + String(wave["id"])).hash()
+	if draw.randf() < chance:
+		wave["target"] = "expansion"
+
+
+## 半路分矿没了（或最后一个路点走不到它）：还活着、还没接到撤退令的成员，
+## 各下一次攻击移动去主基地那边的目标
+func _redirect_members(wave: Dictionary, waypoints: Array) -> void:
+	var goal: Vector2 = _ally_hall.approach_point(_point(waypoints.back()), 22.0)
+	for member: Dictionary in wave["members"]:
+		var unit = member["unit"]
+		if not _alive(unit) or wave["state"] == "retreating" or float(member["return_at"]) >= 0.0:
+			continue
+		unit.issue_attack_move(goal)
 
 
 func _advance_retreat(member: Dictionary, route: Dictionary, now: float) -> bool:
@@ -462,7 +544,7 @@ func snapshot() -> Dictionary:
 			"departed_at": wave["departed_at"], "departed_count": wave["departed_count"], "retry_reason": wave["retry_reason"],
 			"last_phase_at": wave["last_phase_at"], "source_id": _routes[wave["route_id"]]["source_id"],
 			"planned_count": _planned_count(wave), "big": wave["big"], "rerouted": wave["rerouted"],
-			"units": _units_brief(wave)}
+			"target": wave["target"], "units": _units_brief(wave)}
 		launched += 1 if float(wave["departed_at"]) >= 0.0 else 0
 		canceled += 1 if wave["state"] == "canceled" else 0
 		if not _closed and forecast.is_empty() and (wave["state"] in ["warned", "waiting"] \
@@ -507,11 +589,17 @@ func _forecast(wave: Dictionary) -> Dictionary:
 	var source = _structures.get(route["source_id"])
 	if not _alive(_ally_hall) or not is_instance_valid(source):
 		return {}
+	# 这一波冲哪儿去（V3-17）：目标是分矿且活着就画到分矿，否则主基地
+	var target_hall: Node = _ally_hall
+	if String(wave["target"]) == "expansion":
+		var hall = _query_hall()
+		if hall != null:
+			target_hall = hall
 	var points := PackedVector2Array([source.center(), _point(route["entry"][0])])
 	var destinations: Array[Vector2] = []
 	for waypoint in route["waypoints"]:
 		destinations.append(_point(waypoint))
-	destinations.append(_ally_hall.approach_point(destinations[-1], 22.0))
+	destinations.append(target_hall.approach_point(destinations[-1], 22.0))
 	for destination in destinations:
 		var path := PathGrid.find_path(points[-1], destination)
 		if path.is_empty():
@@ -519,8 +607,8 @@ func _forecast(wave: Dictionary) -> Dictionary:
 		else:
 			points.append_array(path)
 	return {"wave_id": wave["id"], "source_id": route["source_id"], "source_name": source.stats.name_cn,
-		"source_pos": source.center(), "target_pos": _ally_hall.center(), "route_points": points,
-		"state": wave["state"], "launch_at": float(wave["launch_at"]),
+		"source_pos": source.center(), "target": String(wave["target"]), "target_pos": target_hall.center(),
+		"route_points": points, "state": wave["state"], "launch_at": float(wave["launch_at"]),
 		"seconds_left": maxf(0.0, float(wave["launch_at"]) - GameClock.now), "units": _units_brief(wave)}
 
 

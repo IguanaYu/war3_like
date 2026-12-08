@@ -163,6 +163,28 @@ func _run() -> void:
 			await physics_frame
 			problems += await _check(validator, "expansion inspect %s" % viewport_size)
 		root.size = Vector2i(1280, 720)
+		# 敌军先打分矿的预警（V3-17）：把分矿开起来（工期直接补满），机会临时改成 1（只改内存），
+		# 时钟拨到第一波预警——预警框第二行是红字“→ 友军分矿”，小地图的路线指向分矿；两个尺寸各查一遍
+		if shell.game.expansions.request_build():
+			shell.game.ally_player().gold = 5000
+			shell.game.ally_player().lumber = 2000
+			for i in 240:
+				await physics_frame
+				if String(shell.game.expansions.status()) == "building":
+					break
+			var hall: Node = shell.game.expansions.hall()
+			if hall != null and is_instance_valid(hall):
+				hall.add_build_progress(float(hall.stats.build_time))
+				root.get_node("Tuning").set_value("constants.expansion.enemy_target_chance", 1.0, false)
+				var controller: Node = shell.game.enemy_wave_controller()
+				clock.now = float(controller.snapshot()["waves"]["w_0300"]["warn_at"])
+				for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+					root.size = viewport_size
+					await physics_frame
+					await physics_frame
+					problems += await _check(validator, "enemy wave to expansion %s" % viewport_size)
+				root.get_node("Tuning").reset_all()
+				root.size = Vector2i(1280, 720)
 	# 收尾：别把暂停状态留给下一次运行
 	paused = false
 	world.reset()

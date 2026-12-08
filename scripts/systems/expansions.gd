@@ -4,6 +4,8 @@ extends Node
 ## 盖一座大厅、派农民过去，建好以后再养 workers 个农民专门采这座矿。不花玩家的钱。
 ## 大厅被拆了等 reopen_seconds 秒能重开；分矿被拆不算输，胜负只看主基地。
 ## 开矿前列清楚三样（花费 / 出兵会慢多久 / 离敌方多近），都在 info_rows() 里。
+## 分矿运转时每隔 account_seconds 对一次账（V3-17）：矿的余量少了多少就是采走的量，
+## 按 player_share 分一份进玩家的钱包（钱包自己攒战报，不在这里刷屏）。
 
 signal state_changed
 
@@ -18,6 +20,8 @@ var _funding_cost := {}          # 下令那刻算出的花费（退钱、战报
 var _workers_before := 0         # 下令前队友要养的农民数（分矿丢了以后减回去）
 var _workers_used := 0           # 这次开矿给队友加的农民数
 var _income_log: Array = []      # 队友最近交付的金子 [{at, amount}]，估"出兵会慢多久"用
+var _mine_amount := -1.0         # 上次对账时分矿金矿的余量；-1 = 还没有基准（大厅刚完工）
+var _next_account_at := 0.0      # 下一次对账的时间
 var _finished := false
 
 
@@ -112,6 +116,21 @@ func worker_count() -> int:
 	return int(DataRegistry.const_value("expansion.workers", 5))
 
 
+## 分矿的金矿（对账用，V3-17）。找法和半径都要和 faction_ai.gd 的 _tick_workers 一致
+## （480.0），两边找的必须是同一座矿——农民采的就是这一座
+func mine() -> Node:
+	var hall_node := hall()
+	if hall_node == null or not hall_node.is_constructed:
+		return null
+	return World.find_resource("gold", hall_node.center(), 480.0)
+
+
+## 给波次导演问的"分矿大厅在哪"（V3-17，main.gd 注入）：只有运转中的大厅才算目标，
+## 施工中的工地不算；没有返回 null
+func target_hall() -> Node:
+	return hall() if _status == "active" else null
+
+
 func finish_match() -> void:
 	set_physics_process(false)
 	_finished = true
@@ -131,12 +150,39 @@ func finish_match() -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	if _finished or _status != "lost":
+	if _finished:
 		return
-	if GameClock.now >= _reopen_at:
+	if _status == "active":
+		_account_share()
+	if _status == "lost" and GameClock.now >= _reopen_at:
 		_status = "ready"
 		EventBus.alert.emit("分矿可以重开", site_center())
 		state_changed.emit()
+
+
+## 分成对账（V3-17）：分矿金矿的余量比上次少了多少，就是这段时间采走的量，
+## 按 队友的 income_mult × player_share 分成进玩家的钱包（钱包自己攒着合并发战报）。
+## 矿采空了不再进账、不报错，分矿照常是个交付点。
+## 为什么对矿的余量、不去听交付信号：World.resource_delivered 不带"从哪座矿来"，
+## 加参数要改所有听它的地方；看余量不用动任何现有的代码
+func _account_share() -> void:
+	if GameClock.now < _next_account_at:
+		return
+	_next_account_at = GameClock.now + float(DataRegistry.const_value("expansion.account_seconds", 1.0))
+	var mine_node := mine()
+	# 矿采空以后余量是 0（或者矿已经被收走、找不到）：都按 0 算，最后一笔分成照样记
+	var amount := float(mine_node.amount_left) if mine_node != null else 0.0
+	var mined := _mine_amount - amount
+	_mine_amount = amount
+	if mined <= 0.0:
+		return
+	var income_mult := 1.0
+	if game != null and is_instance_valid(game) and game.ally_player() != null:
+		income_mult = float(game.ally_player().income_mult)
+	var share := int(round(mined * income_mult * float(DataRegistry.const_value("expansion.player_share", 0.3))))
+	if share > 0 and game.wallet != null and is_instance_valid(game.wallet):
+		# 战报卡落在分矿大厅上（走到这里 _hall 一定有效：mine() 就是从它找出去的）
+		game.wallet.add_expansion_share(share, _hall.center())
 
 
 # ---------------------------------------------------------------------------
@@ -247,11 +293,14 @@ func _on_funded() -> void:
 	state_changed.emit()
 
 
-## 工地完工：状态变 active，把大厅和分矿农民的数目交给势力 AI，发战报
+## 工地完工：状态变 active，把大厅和分矿农民的数目交给势力 AI，发战报。
+## 对账的基准从这一刻起算（矿在这之前可能已经被别人采过）
 func _on_building_completed(building: Node) -> void:
 	if _finished or building == null or building != _hall:
 		return
 	_status = "active"
+	_mine_amount = -1.0
+	_next_account_at = 0.0
 	var workers := worker_count()
 	if is_instance_valid(ally_ai) and ally_ai.has_method("set_expansion"):
 		ally_ai.set_expansion(building, workers)
@@ -260,31 +309,45 @@ func _on_building_completed(building: Node) -> void:
 		"title": "分矿开始运转",
 		"source_id": _source_id(),
 		"world_pos": building.center(),
-		"lines": [{"audience": "ally", "label": "农民", "text": "%d 个农民去采分矿" % workers}],
+		"lines": [
+			{"audience": "ally", "label": "农民", "text": "%d 个农民去采分矿" % workers},
+			{"audience": "hero", "label": "分成", "text": "这座矿采到的金子有三成归你"},
+		],
 	})
 	state_changed.emit()
 
 
 ## 大厅被拆：状态变 lost，农民交还给主基地，过 reopen_seconds 能重开。
-## 分矿被拆不算输，胜负只看主基地（main._check_end 不看这里）
+## 分矿被拆不算输，胜负只看主基地（main._check_end 不看这里）。
+## 正有一波冲着分矿来时多说一句：剩下的敌人会转向主基地（没有就不说，免得讲假话）
 func _on_building_died(building: Node, _killer: Node) -> void:
 	if _finished or building == null or building != _hall:
 		return
 	_hall = null
 	_status = "lost"
+	_mine_amount = -1.0
 	_reopen_at = GameClock.now + float(DataRegistry.const_value("expansion.reopen_seconds", 180.0))
 	if is_instance_valid(ally_ai) and ally_ai.has_method("set_expansion"):
 		ally_ai.set_expansion(null, 0)
 		ally_ai.target_workers = maxi(_workers_before, int(ally_ai.target_workers) - _workers_used)
+	var lines: Array = [{"audience": "ally", "label": "状态", "text": "%d 秒后可以重开" % roundi(float(DataRegistry.const_value("expansion.reopen_seconds", 180.0)))}]
+	if _wave_is_targeting(building):
+		lines.append({"audience": "ally", "label": "敌情", "text": "这一波剩下的敌人会转向主基地"})
 	EventBus.battle_feedback.emit({
 		"kind": "expansion_lost",
 		"title": "分矿被拆了",
 		"source_id": _source_id(),
 		"world_pos": site_center(),
 		"priority": 2,
-		"lines": [{"audience": "ally", "label": "状态", "text": "%d 秒后可以重开" % roundi(float(DataRegistry.const_value("expansion.reopen_seconds", 180.0)))}],
+		"lines": lines,
 	})
 	state_changed.emit()
+
+
+## 波次导演里有没有正在路上、目标正是这座分矿的一波（V3-17）；导演不在就不用问
+func _wave_is_targeting(hall: Node) -> bool:
+	var controller = game.enemy_wave_controller() if game != null and is_instance_valid(game) else null
+	return controller != null and is_instance_valid(controller) and controller.is_targeting(hall)
 
 
 ## 记队友交付的金子（估"出兵会慢多久"用），只留最近 30 秒的

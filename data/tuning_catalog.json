@@ -605,7 +605,10 @@
       {"path": "constants.expansion.workers", "name_cn": "分矿用几个农民", "int": true, "min": 0},
       {"path": "constants.expansion.reopen_seconds", "name_cn": "分矿丢了多久能重开", "unit": "秒", "min": 0},
       {"path": "constants.expansion.income_estimate_gold_per_second", "name_cn": "估计出兵变慢时用的每秒采金", "min": 0.1},
-      {"path": "constants.expansion.near_px", "name_cn": "离敌方多近算“近”", "unit": "像素", "min": 0}
+      {"path": "constants.expansion.near_px", "name_cn": "离敌方多近算“近”", "unit": "像素", "min": 0},
+      {"path": "constants.expansion.player_share", "name_cn": "分矿的收入分给玩家多少（0.3 = 三成）", "min": 0, "max": 1},
+      {"path": "constants.expansion.enemy_target_chance", "name_cn": "每一波先打分矿的机会（0.5 = 一半）", "min": 0, "max": 1},
+      {"path": "constants.expansion.account_seconds", "name_cn": "多久对一次账", "unit": "秒", "min": 0.2}
      ]
     }
    ]
@@ -624,6 +627,7 @@
       {"path": "constants.wallet.hero_kill_xp", "name_cn": "打死敌方英雄另给多少经验", "int": true, "min": 0},
       {"path": "constants.wallet.camp_gold_by_tier.*", "name_cn": "清掉据点得到的金币", "int": true, "min": 0, "names": {"light": "清掉轻档据点", "medium": "清掉中档据点", "heavy": "清掉重档据点"}},
       {"path": "constants.wallet.bounty_report_seconds", "name_cn": "赏金战报最少隔多久出一张", "unit": "秒", "min": 0.5},
+      {"path": "constants.wallet.share_report_seconds", "name_cn": "分矿分成战报隔多久出一张", "unit": "秒", "min": 0.5},
       {"path": "constants.wallet.gain_text_seconds", "name_cn": "金币变化的提示保留多久", "unit": "秒", "min": 0.5}
      ]
     }

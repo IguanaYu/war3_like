@@ -108,6 +108,10 @@ func _ready() -> void:
 	expansions.name = "Expansions"
 	add_child(expansions)
 	expansions.configure(self, _bases["ally"]["ai"])
+	# 敌军可能先打分矿（V3-17）：波次导演在每一波预警那一刻问一句"分矿大厅在哪"
+	var wave_controller: Node = enemy_wave_controller()
+	if wave_controller != null and wave_controller.has_method("set_target_query"):
+		wave_controller.set_target_query(expansions.target_hall)
 	hero_command.bind_hero(hero)
 	camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)

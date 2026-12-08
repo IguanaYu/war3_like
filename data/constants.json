@@ -56,7 +56,10 @@
   "reopen_seconds": 180,
   "income_estimate_gold_per_second": 8.0,
   "near_px": 600.0,
-  "_note": "分矿（V3-16）。大厅的价钱取 hall_key 自己的造价，不在这里写。workers 是分矿专用的农民数（队友会多养这么多农民）。reopen_seconds：分矿丢了以后多久能重开。income_estimate_gold_per_second：开局头 30 秒还没数时，估'出兵会慢多久'用的每秒采金数。near_px：离敌方据点不到这么多像素算'近'。都是起步数"
+  "player_share": 0.3,
+  "enemy_target_chance": 0.5,
+  "account_seconds": 1.0,
+  "_note": "分矿（V3-16）。大厅的价钱取 hall_key 自己的造价，不在这里写。workers 是分矿专用的农民数（队友会多养这么多农民）。reopen_seconds：分矿丢了以后多久能重开。income_estimate_gold_per_second：开局头 30 秒还没数时，估'出兵会慢多久'用的每秒采金数。near_px：离敌方据点不到这么多像素算'近'。player_share：分矿采到的金子分给玩家多少（0.3 = 三成，17）。enemy_target_chance：分矿开着时每一波先打分矿的机会（0.5 = 一半，17）。account_seconds：多久对一次账把分成进玩家钱包（17）。都是起步数"
  },
  "ai": {
   "think_interval": 2.0,
@@ -107,7 +110,7 @@
   "float_text_interval": 3.0
  },
  "wallet": {
-  "_note": "玩家自己的钱（V3-02），和队友的金木各归各的。gold_bounty_by_level 按被杀单位的等级查杀它得多少金币；camp_gold_by_tier 按据点档位查清掉它得多少",
+  "_note": "玩家自己的钱（V3-02），和队友的金木各归各的。gold_bounty_by_level 按被杀单位的等级查杀它得多少金币；camp_gold_by_tier 按据点档位查清掉它得多少。share_report_seconds：分矿分成的战报隔多久合并成一张（17）",
   "start_gold": 0,
   "gold_bounty_by_level": [0, 4, 7, 10, 14, 18, 24, 32, 42, 55, 70],
   "hero_kill_gold": 45,
@@ -115,6 +118,7 @@
   "hero_kill_xp": 300,
   "camp_gold_by_tier": {"light": 50, "medium": 110, "heavy": 200},
   "bounty_report_seconds": 3.0,
+  "share_report_seconds": 10.0,
   "gain_text_seconds": 1.5
  }
 }
