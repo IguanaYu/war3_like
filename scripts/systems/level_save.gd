@@ -202,7 +202,21 @@ func capture(game: Node) -> Dictionary:
 	# 主场景自己的计数
 	state["main"] = {"kills_by_hero": game._kills_by_hero, "wave_clear_owed": game._wave_clear_owed,
 		"books_used": game._books_used, "blademasters_fallen": game._blademasters_fallen}
-	# 第 3 小块在这里接着攒：两个势力 AI、两个军队大脑、波次导演
+	# 第 3 小块：电脑——两个势力 AI、两个军队大脑、波次导演（教学关的敌侧没有 AI 和大脑，跳过）
+	var faction_ai := {}
+	var army_brain := {}
+	for side_name in ["ally", "enemy"]:
+		var ai = game.side(side_name).get("ai")
+		if is_instance_valid(ai) and ai.has_method("snapshot"):
+			faction_ai[side_name] = ai.snapshot()
+		var brain = game.side(side_name).get("army")
+		if is_instance_valid(brain) and brain.has_method("snapshot"):
+			army_brain[side_name] = brain.snapshot()
+	state["faction_ai"] = faction_ai
+	state["army_brain"] = army_brain
+	var controller = game.enemy_wave_controller()
+	state["waves"] = controller.save_state() if is_instance_valid(controller) \
+		and controller.has_method("save_state") else {}
 	return state
 
 
@@ -226,7 +240,10 @@ func apply(game: Node, state: Dictionary) -> void:
 	_apply_sustain(game, state)
 	_apply_shops(game, state)
 	_apply_main(game, state)
-	# 第 3 小块在这里接着放：两个势力 AI、两个军队大脑、波次导演
+	# 第 3 小块：电脑（顺序照规格 4.3 末尾：势力 AI → 军队大脑 → 波次导演 → 镜头）
+	_apply_faction_ais(game, state)
+	_apply_army_brains(game, state)
+	_apply_waves(game, state)
 	_apply_camera(game, state)
 
 
@@ -726,6 +743,34 @@ func _apply_main(game: Node, state: Dictionary) -> void:
 	game._wave_clear_owed = int(saved.get("wave_clear_owed", 0))
 	game._books_used = int(saved.get("books_used", 0))
 	game._blademasters_fallen = int(saved.get("blademasters_fallen", 0))
+
+
+# ---------------------------------------------------------------------------
+# 放：电脑（势力 AI、军队大脑、波次导演）
+# ---------------------------------------------------------------------------
+
+func _apply_faction_ais(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("faction_ai", {})
+	for side_name in ["ally", "enemy"]:
+		var ai = game.side(side_name).get("ai")
+		if is_instance_valid(ai) and saved.has(side_name) and ai.has_method("restore"):
+			ai.restore(saved[side_name])
+
+
+func _apply_army_brains(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("army_brain", {})
+	for side_name in ["ally", "enemy"]:
+		var brain = game.side(side_name).get("army")
+		if is_instance_valid(brain) and saved.has(side_name) and brain.has_method("restore"):
+			brain.restore(saved[side_name])
+
+
+func _apply_waves(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("waves", {})
+	var controller = game.enemy_wave_controller()
+	if saved.is_empty() or not is_instance_valid(controller) or not controller.has_method("restore"):
+		return
+	controller.restore(saved)
 
 
 # ---------------------------------------------------------------------------

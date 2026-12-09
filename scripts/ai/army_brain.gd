@@ -680,3 +680,105 @@ func status_line() -> String:
 		_:
 			extra = ""
 	return "军队 %s%d 人%s" % [state_name(), _army().size(), extra]
+
+
+## 存档（V3-19B）：状态、进攻次数、各个截止时刻、进攻点 / 防守点 / 集结点、
+## 信号小队（写出生号）、点名的营地（写实例 ID）、主基地的占地。
+## 截止时刻都按"开局算起的游戏时钟读数"存（读档时时钟先被设成存档时刻，直接放回去就对）；
+## 里面的 -INF 存成哨兵值 -1e30（JSON 写不了无穷大）
+func snapshot() -> Dictionary:
+	var squad := []
+	for unit in _signal_squad:
+		if is_instance_valid(unit) and not unit.dead:
+			squad.append(int(unit.spawn_index))
+	var data := {
+		"state": state, "attack_count": attack_count, "attack_origin": _attack_origin,
+		"attack_point": [_attack_point.x, _attack_point.y],
+		"attack_point_is_signal": _attack_point_is_signal,
+		"defend_point": [defend_point.x, defend_point.y],
+		"rally_point": [rally_point.x, rally_point.y],
+		"signal_squad": squad,
+		"signal_camp": String(_signal_camp.camp_instance_id) if is_instance_valid(_signal_camp) else "",
+		"attack_deadline": _save_time(_attack_deadline), "attack_hard_stop": _save_time(_attack_hard_stop),
+		"signal_reached_at": _save_time(_signal_reached_at), "signal_expires_at": _save_time(_signal_expires_at),
+		"defend_until": _save_time(_defend_until), "no_attack_before": _save_time(_no_attack_before),
+		"retreat_started_at": _save_time(_retreat_started_at), "last_signal_at": _save_time(_last_signal_at),
+		"last_base_hit_at": _save_time(_last_base_hit_at),
+		"last_base_hit_pos": [_last_base_hit_pos.x, _last_base_hit_pos.y],
+	}
+	if is_instance_valid(hall):
+		data["hall_cells"] = [hall.cells.position.x, hall.cells.position.y,
+			hall.cells.size.x, hall.cells.size.y]
+	return data
+
+
+## 读档照着放回去。直接写状态（不走 _set_state：那会发信号、写战报）。
+## 主基地换成放回来的新建筑（搭关卡的那座已经撤了）。状态是进攻 / 防守 / 响应信号的，
+## 给部队重新下一次命令（读档后它们都是刚放回来的、手上没有活）
+func restore(data: Dictionary) -> void:
+	if data.is_empty() or player == null:
+		return
+	state = int(data.get("state", State.GATHER))
+	attack_count = int(data.get("attack_count", 0))
+	_attack_origin = int(data.get("attack_origin", 0))
+	_attack_point = _load_vec(data.get("attack_point"))
+	_attack_point_is_signal = bool(data.get("attack_point_is_signal", false))
+	defend_point = _load_vec(data.get("defend_point"))
+	rally_point = _load_vec(data.get("rally_point"))
+	_signal_squad = []
+	for index in data.get("signal_squad", []):
+		var unit = World.unit_by_index(int(index))
+		if unit != null:
+			_signal_squad.append(unit)
+	_signal_camp = null
+	var camp_id := String(data.get("signal_camp", ""))
+	if camp_id != "":
+		for camp in World.camps:
+			if is_instance_valid(camp) and String(camp.camp_instance_id) == camp_id:
+				_signal_camp = camp
+				break
+	_attack_deadline = _load_time(data.get("attack_deadline"))
+	_attack_hard_stop = _load_time(data.get("attack_hard_stop"))
+	_signal_reached_at = _load_time(data.get("signal_reached_at"))
+	_signal_expires_at = _load_time(data.get("signal_expires_at"))
+	_defend_until = _load_time(data.get("defend_until"))
+	_no_attack_before = _load_time(data.get("no_attack_before"))
+	_retreat_started_at = _load_time(data.get("retreat_started_at"))
+	_last_signal_at = _load_time(data.get("last_signal_at"))
+	_last_base_hit_at = _load_time(data.get("last_base_hit_at"))
+	_last_base_hit_pos = _load_vec(data.get("last_base_hit_pos"))
+	var cells: Array = data.get("hall_cells", [])
+	if cells.size() == 4:
+		for b in World.buildings:
+			if is_instance_valid(b) and not b.dead \
+					and b.cells == Rect2i(int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3])):
+				hall = b
+				break
+	match state:
+		State.ATTACK:
+			var attackers := _live_signal_squad(_army()) if _attack_point_is_signal else _army()
+			for u in attackers:
+				u.issue_attack_move(_attack_point)
+		State.DEFEND:
+			var squad := _live_signal_squad(_army()) if not _signal_squad.is_empty() else _army()
+			for u in squad:
+				u.issue_attack_move(defend_point)
+		State.RETREAT:
+			for u in _army():
+				u.issue_move(rally_point)
+
+
+## -INF 存成哨兵值（JSON 写不了无穷大）；比它还小（或相等）的读回来就是 -INF
+func _save_time(value: float) -> float:
+	return -1.0e30 if not is_finite(value) else value
+
+
+func _load_time(value) -> float:
+	var v := float(value)
+	return -INF if v <= -1.0e29 else v
+
+
+func _load_vec(raw) -> Vector2:
+	if not (raw is Array) or (raw as Array).size() < 2:
+		return Vector2.ZERO
+	return Vector2(float(raw[0]), float(raw[1]))

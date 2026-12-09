@@ -142,6 +142,36 @@ func set_difficulty(income_mult: float, interval: float) -> void:
 	think_interval = interval
 
 
+## 存档（V3-19B）：只存它自己的几样——要养几个农民、采金采木的分工数、
+## 它自己攒钱要买的东西、主基地的占地。攒钱队列不在这里：那些预约是队友科技和分矿
+## 发起的，读档时由它们重新预约（号是新的），这里碰了会把刚挂好的预约冲掉。
+## 思考计时器不存（几秒后自然到点）
+func snapshot() -> Dictionary:
+	var data := {"target_workers": target_workers, "gold_workers": gold_workers,
+		"saving_for": String(_saving_for)}
+	if is_instance_valid(hall):
+		data["hall_cells"] = [hall.cells.position.x, hall.cells.position.y,
+			hall.cells.size.x, hall.cells.size.y]
+	return data
+
+
+## 读档照着放回去。主基地换成放回来的新建筑（搭关卡的那座已经撤了）；
+## 分矿大厅和农民数由分矿那一行交接，保留的工地由队友建筑那一行交接，这里都不碰
+func restore(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	target_workers = int(data.get("target_workers", target_workers))
+	gold_workers = int(data.get("gold_workers", gold_workers))
+	_saving_for = String(data.get("saving_for", ""))
+	var cells: Array = data.get("hall_cells", [])
+	if cells.size() == 4:
+		for b in World.buildings:
+			if is_instance_valid(b) and not b.dead \
+					and b.cells == Rect2i(int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3])):
+				hall = b
+				break
+
+
 # ---------------------------------------------------------------------------
 # 思考
 # ---------------------------------------------------------------------------

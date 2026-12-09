@@ -11,7 +11,8 @@ const SIDES := ["ally", "enemy"]
 
 ## 块的固定顺序（diff 和 text 都按这个排）
 const BLOCKS := ["clock", "sides", "resources", "camps", "buildings", "units", "hero",
-	"wallet", "cards", "techs", "blueprints", "expansion", "loot", "sustain", "shops", "main"]
+	"wallet", "cards", "techs", "blueprints", "expansion", "loot", "sustain", "shops", "main",
+	"faction_ai", "army_brain", "waves"]
 
 
 ## 分块的快照：块名 -> 文字。哪一块不一样，就是那个系统漏了东西
@@ -33,6 +34,9 @@ static func capture(game: Node) -> Dictionary:
 	dump["sustain"] = _sustain(game)
 	dump["shops"] = _shops(game)
 	dump["main"] = _main(game)
+	dump["faction_ai"] = _faction_ai(game)
+	dump["army_brain"] = _army_brain(game)
+	dump["waves"] = _waves(game)
 	return dump
 
 
@@ -366,3 +370,107 @@ static func _string_array(value) -> Array:
 
 static func _rect_text(cells) -> String:
 	return "%d,%d %dx%d" % [int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3])]
+
+
+# ---------------------------------------------------------------------------
+# 最后一段的块（第 3 小块）：电脑——势力 AI、军队大脑、波次导演
+# ---------------------------------------------------------------------------
+
+## 势力 AI：要养几个农民、采金采木的分工数、它自己攒钱要买什么、攒钱队列（号 / 花费 / 名字）、
+## 分矿大厅（按占地）和归它的农民数。教学关的敌侧没有势力 AI
+static func _faction_ai(game: Node) -> String:
+	var lines := PackedStringArray()
+	for side_name in ["ally", "enemy"]:
+		var ai = game.side(side_name).get("ai")
+		if not is_instance_valid(ai) or not ai.has_method("snapshot"):
+			lines.append("%s （无势力 AI）" % side_name)
+			continue
+		var data: Dictionary = ai.snapshot()
+		lines.append("%s target=%d gold=%d saving=%s" % [side_name, int(data.get("target_workers", 0)),
+			int(data.get("gold_workers", 0)), String(data.get("saving_for", ""))])
+		for entry in ai.funding_queue():
+			var cost: Dictionary = entry["cost"]
+			# 预约号不写进快照：读档时由队友科技和分矿重新预约，号本来就会不一样
+			lines.append("%s funding %d,%d %s" % [side_name,
+				int(cost.get("gold", 0)), int(cost.get("lumber", 0)), String(entry["label"])])
+		var hall = ai.expansion_hall
+		var hall_text := "（无）"
+		if is_instance_valid(hall):
+			hall_text = "%d,%d %dx%d" % [hall.cells.position.x, hall.cells.position.y,
+				hall.cells.size.x, hall.cells.size.y]
+		lines.append("%s expansion_hall=%s workers=%d" % [side_name, hall_text,
+			int(ai.expansion_workers)])
+	return "
+".join(lines)
+
+
+## 军队大脑：状态、进攻次数、出发兵力、各个截止时刻、进攻点 / 防守点 / 集结点、
+## 信号小队（出生号）、点名的营地。教学关的敌侧没有军队大脑
+static func _army_brain(game: Node) -> String:
+	var lines := PackedStringArray()
+	for side_name in ["ally", "enemy"]:
+		var brain = game.side(side_name).get("army")
+		if not is_instance_valid(brain) or not brain.has_method("snapshot"):
+			lines.append("%s （无军队大脑）" % side_name)
+			continue
+		var data: Dictionary = brain.snapshot()
+		lines.append("%s state=%s attacks=%d origin=%d signal_point=%s" % [side_name,
+			brain.state_name(), int(data.get("attack_count", 0)), int(data.get("attack_origin", 0)),
+			str(bool(data.get("attack_point_is_signal", false)))])
+		var attack_point: Array = data.get("attack_point", [0, 0])
+		var defend_point: Array = data.get("defend_point", [0, 0])
+		var rally: Array = data.get("rally_point", [0, 0])
+		lines.append("%s attack_point=%.3f,%.3f defend_point=%.3f,%.3f rally=%.3f,%.3f" % [side_name,
+			float(attack_point[0]), float(attack_point[1]), float(defend_point[0]), float(defend_point[1]),
+			float(rally[0]), float(rally[1])])
+		lines.append("%s deadlines attack=%s hard=%s defend_until=%s signal_expires=%s no_attack=%s reached=%s retreat=%s last_signal=%s last_hit=%s" % [
+			side_name, _fmt_time(data.get("attack_deadline")), _fmt_time(data.get("attack_hard_stop")),
+			_fmt_time(data.get("defend_until")), _fmt_time(data.get("signal_expires_at")),
+			_fmt_time(data.get("no_attack_before")), _fmt_time(data.get("signal_reached_at")),
+			_fmt_time(data.get("retreat_started_at")), _fmt_time(data.get("last_signal_at")),
+			_fmt_time(data.get("last_base_hit_at"))])
+		var squad := PackedStringArray()
+		for index in data.get("signal_squad", []):
+			squad.append("#%d" % int(index))
+		lines.append("%s squad=%s" % [side_name, "、".join(squad) if not squad.is_empty() else "（无）"])
+		var last_hit: Array = data.get("last_base_hit_pos", [0, 0])
+		lines.append("%s camp=%s last_hit_pos=%.2f,%.2f" % [side_name,
+			String(data.get("signal_camp", "")) if String(data.get("signal_camp", "")) != "" else "（无）",
+			float(last_hit[0]), float(last_hit[1])])
+	return "
+".join(lines)
+
+
+## 波次导演：每一波的状态 / 出发时刻 / 路线 / 目标 / 活着的成员数，丢了哪些来源，
+## 每个来源驻军活着的数目，最大同时数
+static func _waves(game: Node) -> String:
+	var controller = game.enemy_wave_controller()
+	if not is_instance_valid(controller) or not controller.has_method("save_state"):
+		return "（无波次导演）"
+	var data: Dictionary = controller.save_state()
+	var lines := PackedStringArray()
+	for wave: Dictionary in data.get("waves", []):
+		lines.append("%s state=%s launch=%.3f route=%s target=%s members=%d" % [
+			String(wave.get("id", "")), String(wave.get("state", "")), float(wave.get("launch_at", 0.0)),
+			String(wave.get("route_id", "")), String(wave.get("target", "")),
+			(wave.get("members", []) as Array).size()])
+	var lost: Dictionary = data.get("lost_sources", {})
+	var lost_ids: Array = lost.keys()
+	lost_ids.sort()
+	for source_id in lost_ids:
+		lines.append("lost %s=%.3f" % [String(source_id), float(lost[source_id])])
+	for source: Dictionary in data.get("garrisons", []):
+		var alive := 0
+		for slot in source.get("slots", []):
+			if int(slot.get("index", -1)) >= 0:
+				alive += 1
+		lines.append("garrison %s alive=%d" % [String(source.get("source_id", "")), alive])
+	lines.append("peak=%d closed=%s" % [int(data.get("peak_active", 0)), str(bool(data.get("closed", false)))])
+	return "
+".join(lines)
+
+
+## 截止时刻：-1e30 的哨兵值写成 -INF
+static func _fmt_time(value) -> String:
+	var v := float(value)
+	return "-INF" if v <= -1.0e29 else "%.3f" % v

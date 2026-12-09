@@ -90,6 +90,28 @@ func _capture_cards() -> Array:
 		return String(payload.get("kind", "")) == "camp_capture")
 
 
+## 波次导演
+func _director(game):
+	return game.enemy_wave_controller()
+
+
+## 导演账上的某一波（内部的字典，看成员和出发时刻用）
+func _wave_internal(game, id: String) -> Dictionary:
+	for wave: Dictionary in _director(game)._waves:
+		if String(wave["id"]) == id:
+			return wave
+	return {}
+
+
+## 友方在干活的农民数（worker.job 不是 NONE）
+func _workers_with_jobs(game) -> int:
+	var count := 0
+	for u in World.alive_units_of(game.ally_player()):
+		if u.stats.kind == "worker" and int(u.get("job")) != 0:
+			count += 1
+	return count
+
+
 ## 存档 → 重开一局放回去 → 抄乙。返回 [乙快照, 用时毫秒]
 func _save_and_reopen(snapshot_a: Dictionary, state: Dictionary):
 	var save_started := Time.get_ticks_msec()
@@ -205,6 +227,7 @@ func test_play_then_restore() -> void:
 	eq(game.ally_techs.choose(picked), true, "选了它，进入攒钱")
 	ok(game.ally_techs._funding_ids.has(picked), "这张卡还没付清（在攒钱）")
 	# 9) 推到 150 秒，暂停住抄甲、capture、写档——中间不跑物理帧
+	var workers_at_save := _workers_with_jobs(game)
 	GameClock.now = 150.0
 	await frames(2)
 	tree.paused = true
@@ -235,6 +258,12 @@ func test_play_then_restore() -> void:
 	eq(_capture_cards().size(), 0, "读档那一下没有发清营的战报")
 	print("    重开一局放回去用了 %d 毫秒；这一条用例（含玩的 150 秒）用了 %d 毫秒" % [
 		restore_ms, Time.get_ticks_msec() - started])
+	# 头几秒的愣（规格 6.2）：读档后农民手上的活都丢了，电脑几秒内重新安排——打印给人看，不断言
+	tree.paused = false
+	var workers_at_reopen := _workers_with_jobs(game)
+	await frames(180)
+	print("    头几秒的愣：存档时 %d 个农民在干活，读档刚放回去 %d 个，3 秒后 %d 个" % [
+		workers_at_save, workers_at_reopen, _workers_with_jobs(game)])
 	game.free()
 	World.reset()
 	tree.paused = false
@@ -305,3 +334,242 @@ func _food_used_of(sides_text: String) -> int:
 			if String(part).begins_with("food_used="):
 				return int(String(part).trim_prefix("food_used="))
 	return -1
+
+
+## 波次进行中（规格 6.2）：标准关拨到 3:10（第一波在路上），存、放回去：
+## 这一波还是 active、成员数和每个成员的位置一样；读档以后 60 秒内成员走到友军主基地
+## 开始打（和一局没存过的对比）
+func test_wave_in_flight() -> void:
+	var started := Time.get_ticks_msec()
+	var game = await _open_game()
+	# 直接拨到出发时刻：宽限只有 8 秒，跳过了就真会取消（那是游戏本来就该有的行为）
+	GameClock.now = 175.0
+	await frames(2)
+	GameClock.now = 182.0
+	await frames(4)
+	var wave_id := "w_0300"
+	eq(String(_director(game).snapshot()["waves"][wave_id]["state"]), "active", "第一波在路上")
+	var members_at_save := 0
+	for member: Dictionary in _wave_internal(game, wave_id)["members"]:
+		if is_instance_valid(member["unit"]) and not member["unit"].dead:
+			members_at_save += 1
+	tree.paused = true
+	var snapshot_a: Dictionary = StateDump.capture(game)
+	var state: Dictionary = LevelSaveScript.new().capture(game)
+	_reports.clear()
+	_ended.clear()
+	var result: Array = await _save_and_reopen(snapshot_a, state)
+	var snapshot_b: Dictionary = result[0]
+	game = result[1]
+	var restore_ms: int = result[2]
+	var differing: PackedStringArray = StateDump.diff(snapshot_a, snapshot_b)
+	var relevant := PackedStringArray()
+	for block in differing:
+		if StateDump.BLOCKS.has(block):
+			relevant.append(block)
+	if not relevant.is_empty():
+		for block in relevant:
+			print("    块 %s 不一样。甲：\n%s\n    乙：\n%s" % [block,
+				String(snapshot_a[block]), String(snapshot_b[block])])
+	eq(relevant, PackedStringArray(), "波次进行中读档，状态逐块相同（不一样：%s）" % "、".join(relevant))
+	eq(String(_director(game).snapshot()["waves"][wave_id]["state"]), "active", "读档后这一波还是 active")
+	var members_after := 0
+	for member: Dictionary in _wave_internal(game, wave_id)["members"]:
+		if is_instance_valid(member["unit"]) and not member["unit"].dead:
+			members_after += 1
+	eq(members_after, members_at_save, "成员数一样（%d）" % members_at_save)
+	# 60 秒内成员走到友军主基地开始打（路上先接住友军的部队也算"到了主基地开始打"）
+	tree.paused = false
+	var ally_hall: Node = game.side("ally")["hall"]
+	ok(await wait_until(func() -> bool:
+		for member: Dictionary in _wave_internal(game, wave_id)["members"]:
+			var unit = member["unit"]
+			if is_instance_valid(unit) and not unit.dead and unit.attack_target != null \
+					and unit.global_position.distance_to(ally_hall.center()) < 600.0:
+				return true
+		return false
+	, 9000), "读档以后成员到了友军主基地附近开打")
+	# 和没存过的一局对比：同样拨进宽限窗口让第一波出发，再走同样的时间
+	print("    WAVE: restored phase done")
+	game.free()
+	World.reset()
+	print("    WAVE: old game freed")
+	var fresh = await _open_game()
+	GameClock.now = 175.0
+	await frames(2)
+	GameClock.now = 182.0
+	await frames(4)
+	var fresh_hall: Node = fresh.side("ally")["hall"]
+	ok(await wait_until(func() -> bool:
+		for member: Dictionary in _wave_internal(fresh, wave_id)["members"]:
+			var unit = member["unit"]
+			if is_instance_valid(unit) and not unit.dead and unit.attack_target != null \
+					and unit.global_position.distance_to(fresh_hall.center()) < 600.0:
+				return true
+		return false
+	, 9000), "没存过的一局同样走到主基地开始打")
+	print("    波次进行中：读档 %d 毫秒；用例共 %d 毫秒" % [restore_ms, Time.get_ticks_msec() - started])
+	fresh.free()
+	World.reset()
+	tree.paused = false
+
+
+## 打过的波次不再来：拨到 4:30（第一波已经出门打过了）存、放回去，再拨过 5:31：
+## 第一波没有再出发一遍，第二波照常出发
+func test_finished_waves_do_not_relaunch() -> void:
+	var started := Time.get_ticks_msec()
+	var game = await _open_game()
+	# 友军主基地加到打不穿；敌方 AI 不养兵（这一条只看波的账，别让人口和补兵搅局）
+	game.side("ally")["hall"].hp = 1000000.0
+	game.side("enemy")["ai"].army_cap = 0
+	# 分几步推到 4:30，让第一波出门、打过
+	for i in 9:
+		GameClock.now += 30.0
+		await frames(30)
+	ok(GameClock.now >= 270.0, "推到 4:30（%.1f 秒）" % GameClock.now)
+	var wave1: Dictionary = _wave_internal(game, "w_0300")
+	var saved_departed: float = float(wave1["departed_at"])
+	var saved_state := String(wave1["state"])
+	print("    4:30 时第一波：%s，出发时刻 %.1f" % [saved_state, saved_departed])
+	tree.paused = true
+	var snapshot_a: Dictionary = StateDump.capture(game)
+	var state: Dictionary = LevelSaveScript.new().capture(game)
+	_reports.clear()
+	_ended.clear()
+	var result: Array = await _save_and_reopen(snapshot_a, state)
+	game = result[1]
+	tree.paused = false
+	# 再拨过 5:31（最后一步落在宽限窗口里：330 到 338 之间得有帧，不然这一波真会取消）
+	GameClock.now += 21.0
+	await frames(30)
+	GameClock.now = 326.0
+	await frames(2)
+	GameClock.now = 333.0
+	await frames(3)
+	# 第一波没有再出发一遍：出发时刻还是存档时的那一次
+	eq(float(_wave_internal(game, "w_0300")["departed_at"]), saved_departed,
+		"第一波没有再出发（出发时刻 %.1f 不变）" % saved_departed)
+	# 第二波（5:30）照常出发
+	var wave2_state := String(_wave_internal(game, "w_0530")["state"])
+	var wave2_reason := String(_director(game).snapshot()["waves"].get("w_0530", {}).get("retry_reason", ""))
+	eq(wave2_state, "active", "第二波照常出发（状态 %s，原因 %s）" % [wave2_state, wave2_reason])
+	eq(_ended.size(), 0, "没有发 level_ended")
+	print("    打过的波不再来：用例共 %d 毫秒" % [Time.get_ticks_msec() - started])
+	game.free()
+	World.reset()
+	tree.paused = false
+
+
+## 读档以后还能接着玩（规格 6.2）：读档以后再推 60 秒：没有报错（记录器把关）；
+## 队友照常采矿、出兵；英雄能动、能打（下一道攻击移动去打一个营地的守卫）
+func test_playable_after_restore() -> void:
+	var started := Time.get_ticks_msec()
+	var game = await _open_game()
+	GameClock.now = 100.0
+	await frames(4)
+	tree.paused = true
+	var snapshot_a: Dictionary = StateDump.capture(game)
+	var state: Dictionary = LevelSaveScript.new().capture(game)
+	_reports.clear()
+	_ended.clear()
+	var result: Array = await _save_and_reopen(snapshot_a, state)
+	game = result[1]
+	tree.paused = false
+	# 闭包按值抓局部变量，计数要用数组装（照 16/17 的做法）
+	var delivered: Array = []
+	var trained: Array = []
+	listen(World.resource_delivered, func(_p, _k, _a): delivered.append(1))
+	listen(World.unit_trained, func(_b, _u): trained.append(1))
+	await frames(3600)
+	ok(delivered.size() > 0, "队友在采矿（60 秒里交付了 %d 趟）" % delivered.size())
+	ok(trained.size() > 0, "队友在出兵 / 补农民（这 60 秒里出生 %d 个）" % trained.size())
+	# 下一道攻击移动去打一个营地的守卫：把英雄放到营地旁边（别让路线穿过敌方驻军），再下令。
+	# 守卫会先朝英雄动手，英雄立刻还手（距离太近不会挪步，所以这里看的是"打"，不是"走"）
+	var near_camp = _camp_of("std_near")
+	ok(not bool(near_camp.is_captured), "东边的营地还没清")
+	game.hero.teleport_to(near_camp.global_position + Vector2(0.0, 72.0))
+	await frames(2)
+	game.hero.issue_attack_move(near_camp.global_position)
+	ok(await wait_until(func() -> bool:
+		return game.hero.is_attacking()
+	, 1200), "英雄照着命令开打了")
+	var guard_fell: bool = await wait_until(func() -> bool:
+		return int(near_camp.alive_guard_count()) < int(near_camp.guards_total())
+	, 3600)
+	if not guard_fell:
+		print("    DEBUG: 守卫剩 %d/%d，英雄 hp %.0f pos %.0f,%.0f state %d 打着 %s 走着 %s" % [
+			int(near_camp.alive_guard_count()), int(near_camp.guards_total()),
+			game.hero.hp, game.hero.global_position.x, game.hero.global_position.y,
+			int(game.hero.state), str(game.hero.attack_target), str(game.hero.is_moving())])
+	ok(guard_fell, "英雄把营地的守卫打掉了一个")
+	eq(_ended.size(), 0, "没有发 level_ended")
+	print("    读档后接着玩：用例共 %d 毫秒" % [Time.get_ticks_msec() - started])
+	game.free()
+	World.reset()
+	tree.paused = false
+
+
+## 信号：存之前让英雄发一次进攻信号，大脑进入响应信号的状态并存档；
+## 读档后状态和小队一样，小队继续朝信号点走
+func test_signal_squad_restored() -> void:
+	var started := Time.get_ticks_msec()
+	var game = await _open_game()
+	GameClock.now = 100.0
+	await frames(4)
+	var attack_state: int = game.side("ally")["army"].State.ATTACK
+	var ally_ai = game.side("ally")["ai"]
+	var rally: Vector2 = ally_ai.rally_point
+	# 给友军凑一支队伍：直接生成 4 个步兵站在集结点附近
+	for i in 4:
+		World.spawn_unit("hu_footman", game.ally_player(), rally + Vector2(float(i) * 40.0, 0.0))
+	await frames(3)
+	var brain = game.side("ally")["army"]
+	var west = _camp_of("std_west")
+	var result: Dictionary = brain.request_player_signal("attack", west.global_position)
+	eq(String(result.get("status", "")), "accepted", "信号被接受了（%s）" % String(result.get("message", "")))
+	eq(brain.state, attack_state, "大脑进入进攻（响应信号）")
+	eq(bool(brain._attack_point_is_signal), true, "进攻点就是信号点")
+	var saved_point: Vector2 = brain._attack_point
+	var saved_indices := PackedInt32Array()
+	for unit in brain._signal_squad:
+		saved_indices.append(int(unit.spawn_index))
+	ok(saved_indices.size() > 0, "信号小队有 %d 个兵" % saved_indices.size())
+	await frames(30)
+	tree.paused = true
+	var snapshot_a: Dictionary = StateDump.capture(game)
+	var state: Dictionary = LevelSaveScript.new().capture(game)
+	_reports.clear()
+	_ended.clear()
+	var reopened: Array = await _save_and_reopen(snapshot_a, state)
+	var snapshot_b: Dictionary = reopened[0]
+	game = reopened[1]
+	var brain2 = game.side("ally")["army"]
+	eq(brain2.state, attack_state, "读档后大脑还在进攻（响应信号）")
+	eq(bool(brain2._attack_point_is_signal), true, "进攻点还是信号点")
+	ok(brain2._attack_point.distance_to(saved_point) < 1.0, "进攻点没变")
+	var restored_indices := PackedInt32Array()
+	for unit in brain2._signal_squad:
+		restored_indices.append(int(unit.spawn_index))
+	eq(restored_indices, saved_indices, "小队还是同一批兵（%d 个）" % saved_indices.size())
+	# 小队继续朝信号点走：每个成员的目的地都在信号点上
+	var squad_walks := true
+	for unit in brain2._signal_squad:
+		if unit.move_dest.distance_to(brain2._attack_point) > 4.0:
+			squad_walks = false
+	ok(squad_walks, "小队继续朝信号点走")
+	# 状态快照也逐块相同
+	var differing: PackedStringArray = StateDump.diff(snapshot_a, snapshot_b)
+	var relevant := PackedStringArray()
+	for block in differing:
+		if StateDump.BLOCKS.has(block):
+			relevant.append(block)
+	if not relevant.is_empty():
+		for block in relevant:
+			print("    块 %s 不一样。甲：\n%s\n    乙：\n%s" % [block,
+				String(snapshot_a[block]), String(snapshot_b[block])])
+	eq(relevant, PackedStringArray(), "信号局读档，状态逐块相同（不一样：%s）" % "、".join(relevant))
+	eq(_ended.size(), 0, "没有发 level_ended")
+	print("    信号：用例共 %d 毫秒" % [Time.get_ticks_msec() - started])
+	game.free()
+	World.reset()
+	tree.paused = false
