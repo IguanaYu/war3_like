@@ -569,6 +569,175 @@ func snapshot() -> Dictionary:
 		"clear_reward": _rules.get("clear_reward", {}).duplicate()}
 
 
+## 存档（V3-19B）。上面那个 snapshot() 是给 HUD 和模拟看的只读视图；这份是要写进档的账：
+## 每一波的状态、当前用的路线、换没换路线、目标、出发时刻，活着成员的出生号和走到第几个
+## 路点（含撤退相关的时间和目的地）、丢了哪些来源、每个驻军槽位上是哪个单位（出生号，没有
+## 就是 -1）、补兵的账、最大同时数，还有各座敌方建筑和友军主基地的占地（读档后按它把导演
+## 手里已经空掉的引用指到新建筑上）。时刻都按"开局算起的游戏时钟读数"存
+func save_state() -> Dictionary:
+	var waves := []
+	for wave in _waves:
+		var members := []
+		for member: Dictionary in wave["members"]:
+			var unit = member["unit"]
+			if not _alive(unit):
+				continue
+			var m := {"index": int(unit.spawn_index), "entry": [member["entry"].x, member["entry"].y],
+				"waypoint": int(member["waypoint"]), "probe_at": float(member["probe_at"]),
+				"probe_pos": [member["probe_pos"].x, member["probe_pos"].y],
+				"return_at": float(member["return_at"]), "fallback": bool(member["fallback"])}
+			var return_goal: Vector2 = member["return_goal"]
+			if return_goal.is_finite():
+				m["return_goal"] = [return_goal.x, return_goal.y]
+			members.append(m)
+		waves.append({"id": String(wave["id"]), "state": String(wave["state"]),
+			"route_id": String(wave["route_id"]), "rerouted": bool(wave["rerouted"]),
+			"target": String(wave["target"]), "launch_at": float(wave["launch_at"]),
+			"warn_at": float(wave["warn_at"]), "departed_at": float(wave["departed_at"]),
+			"departed_count": int(wave["departed_count"]), "retry_reason": String(wave["retry_reason"]),
+			"last_phase_at": float(wave["last_phase_at"]), "retry_at": float(wave["retry_at"]),
+			"members": members})
+	var structures := {}
+	for source_id in _structures:
+		if _alive(_structures[source_id]):
+			var cells: Rect2i = (_structures[source_id] as Node2D).get("cells")
+			structures[String(source_id)] = [cells.position.x, cells.position.y, cells.size.x, cells.size.y]
+	var garrisons := []
+	for source_id: String in _garrisons:
+		var source: Dictionary = _garrisons[source_id]
+		var slots := []
+		for slot: Dictionary in source["slots"]:
+			var unit = slot["unit"]
+			# ready_at 的 INF（没有在等的补兵）写成 -1：JSON 表达不了无穷大
+			var ready_at: float = float(slot["ready_at"])
+			slots.append({"index": int(unit.spawn_index) if _alive(unit) else -1,
+				"ready_at": ready_at if is_finite(ready_at) else -1.0})
+		garrisons.append({"source_id": source_id, "refilled": int(source["refilled"]),
+			"next_at": float(source["next_at"]), "slots": slots})
+	var data := {"waves": waves, "structures": structures, "garrisons": garrisons,
+		"lost_sources": {}, "peak_active": _peak_active, "closed": _closed}
+	for source_id in _lost_sources:
+		data["lost_sources"][String(source_id)] = float(_lost_sources[source_id])
+	if _alive(_ally_hall):
+		var cells: Rect2i = (_ally_hall as Node2D).get("cells")
+		data["ally_hall_cells"] = [cells.position.x, cells.position.y, cells.size.x, cells.size.y]
+	if _alive(_target_hall):
+		var cells: Rect2i = (_target_hall as Node2D).get("cells")
+		data["target_hall_cells"] = [cells.position.x, cells.position.y, cells.size.x, cells.size.y]
+	return data
+
+
+## 读档照着放回去。三步：
+## 1. 先把 _structures、_ally_hall、目标分矿大厅按占地指到读档后新的建筑——这些引用还指着
+##    搭关卡时的旧建筑的话，_step() 第一拍就会把自己关掉；
+## 2. 把驻军按出生号重新挂回槽位，索敌范围和追击距离按来源重设（单位是照单位那一行回来的，
+##    手上的活已经丢了）；
+## 3. 把波次的状态和成员接回去，在路上的成员重新下一次命令（没撤的朝它该去的路点攻击移动，
+##    在撤的走回撤退点）。
+## 打过 / 取消的波照存档放回去，configure() 摆出来的 scheduled 会被盖掉，不会再出发一遍
+func restore(data: Dictionary) -> void:
+	if data.is_empty() or _player == null:
+		return
+	for source_id in data.get("structures", {}):
+		var building = _building_at((data["structures"][source_id] as Array))
+		if building != null:
+			_structures[String(source_id)] = building
+	if data.has("ally_hall_cells"):
+		_ally_hall = _building_at(data["ally_hall_cells"])
+	_target_hall = null
+	if data.has("target_hall_cells"):
+		_target_hall = _building_at(data["target_hall_cells"])
+	_peak_active = int(data.get("peak_active", 0))
+	_closed = bool(data.get("closed", false))
+	_lost_sources = {}
+	for source_id in data.get("lost_sources", {}):
+		_lost_sources[String(source_id)] = float(data["lost_sources"][source_id])
+	for saved: Dictionary in data.get("garrisons", []):
+		var source: Dictionary = _garrisons.get(String(saved.get("source_id", "")), {})
+		if source.is_empty():
+			continue
+		source["refilled"] = int(saved.get("refilled", 0))
+		source["next_at"] = float(saved.get("next_at", 0.0))
+		var saved_slots: Array = saved.get("slots", [])
+		for i in mini(saved_slots.size(), (source["slots"] as Array).size()):
+			var slot: Dictionary = source["slots"][i]
+			var saved_slot: Dictionary = saved_slots[i]
+			var unit = World.unit_by_index(int(saved_slot.get("index", -1)))
+			slot["unit"] = unit
+			var saved_ready := float(saved_slot.get("ready_at", -1.0))
+			slot["ready_at"] = INF if saved_ready < 0.0 else saved_ready
+			if unit != null:
+				# 照 _spawn_guard 的做法把驻军的账接上：归导演管、索敌和追击按来源、站岗点在脚下
+				unit.scripted = true
+				unit.acquire_range = float(source["acquire_px"])
+				unit.guard_leash = float(source["leash_px"])
+				unit.guard_pos = unit.global_position
+	for saved_wave: Dictionary in data.get("waves", []):
+		var wave := _wave_by_id(String(saved_wave.get("id", "")))
+		if wave.is_empty():
+			continue
+		wave["state"] = String(saved_wave.get("state", wave["state"]))
+		wave["route_id"] = String(saved_wave.get("route_id", wave["route_id"]))
+		wave["rerouted"] = bool(saved_wave.get("rerouted", false))
+		wave["target"] = String(saved_wave.get("target", "main"))
+		wave["departed_at"] = float(saved_wave.get("departed_at", -1.0))
+		wave["departed_count"] = int(saved_wave.get("departed_count", 0))
+		wave["retry_reason"] = String(saved_wave.get("retry_reason", ""))
+		wave["last_phase_at"] = float(saved_wave.get("last_phase_at", 0.0))
+		wave["retry_at"] = float(saved_wave.get("retry_at", 0.0))
+		var route: Dictionary = _routes[wave["route_id"]]
+		var waypoints: Array = route["waypoints"]
+		var members := []
+		for saved_member: Dictionary in saved_wave.get("members", []):
+			var unit = World.unit_by_index(int(saved_member.get("index", -1)))
+			if not _alive(unit):
+				continue
+			var member := {"unit": unit, "entry": _point(saved_member.get("entry", [0, 0])),
+				"waypoint": int(saved_member.get("waypoint", 0)),
+				"probe_at": float(saved_member.get("probe_at", 0.0)),
+				"probe_pos": _point(saved_member.get("probe_pos", [0, 0])),
+				"return_at": float(saved_member.get("return_at", -1.0)),
+				"return_goal": Vector2.INF, "fallback": bool(saved_member.get("fallback", false))}
+			if saved_member.has("return_goal"):
+				member["return_goal"] = _point(saved_member["return_goal"])
+			members.append(member)
+			# 在路上的重新下一次命令：在撤的走回撤退点，没撤的朝该去的路点（或目标）攻击移动
+			if wave["state"] == "retreating" or float(member["return_at"]) >= 0.0:
+				var retreat_goal := _retreat_goal(route, member["entry"])
+				member["return_goal"] = retreat_goal
+				unit.issue_move(retreat_goal)
+			else:
+				var target_hall: Node = _ally_hall
+				if String(wave["target"]) == "expansion":
+					var hall = _query_hall()
+					if hall != null:
+						target_hall = hall
+				var step := int(member["waypoint"])
+				var goal: Vector2 = _point(waypoints[step]) if step < waypoints.size() \
+					else target_hall.approach_point(_point(waypoints.back()), 22.0)
+				unit.issue_attack_move(goal)
+		wave["members"] = members
+
+
+## 按波 ID 找导演账上的那一波；没有返回空字典
+func _wave_by_id(wave_id: String) -> Dictionary:
+	for wave in _waves:
+		if String(wave["id"]) == wave_id:
+			return wave
+	return {}
+
+
+## 按占地格子找建筑（同一局没有两栋建筑占同一块地）
+func _building_at(cells) -> Node:
+	if not (cells is Array) or (cells as Array).size() < 4:
+		return null
+	var rect := Rect2i(int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3]))
+	for b in World.buildings:
+		if is_instance_valid(b) and not b.dead and b.cells == rect:
+			return b
+	return null
+
+
 func _planned_count(wave: Dictionary) -> int:
 	var count := 0
 	for group: Dictionary in wave["units"]:

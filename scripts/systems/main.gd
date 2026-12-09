@@ -17,10 +17,14 @@ const ItemLootScript := preload("res://scripts/systems/item_loot.gd")
 const ShopsScript := preload("res://scripts/systems/shops.gd")
 const SkillUpgradesScript := preload("res://scripts/systems/skill_upgrades.gd")
 const SkillEffects := preload("res://scripts/skills/skill_effects.gd")
+const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
 const END_CHECK_SECONDS := 0.5
+
+## 状态放回去以后发一次（V3-19B）：壳用它拿掉"正在读档…"的遮罩
+signal restored
 
 ## 要加载哪一关（data/levels.json 的 key）。空 = standard
 @export var level_key := ""
@@ -31,8 +35,21 @@ const END_CHECK_SECONDS := 0.5
 ## 本局随机种子覆盖（总览 3.1，测试用）。非负时使用给定种子，否则随机取一个
 @export var round_seed_override := -1
 
+## 读档放回去的状态（V3-19B）。空 = 正常开新局；非空 = 重开一局照着放回去
+var saved_state: Dictionary = {}
+## 为什么读档（V3-19B）："continue"（选关画面上的「继续」）或 "rollback"（回到存档点重打），
+## 决定放回去以后左上角提示哪一句
+var restore_reason := "continue"
+## 波前存档（V3-19B）：最近的一个存档点。内存里一份，本地文件也只有一个；每一波出发前
+## seconds_before_wave 秒换一次。读档进来的那一局把它一起带回来
+var checkpoint_state: Dictionary = {}
+var checkpoint_wave_id := ""
+## 正在等玩家选“回到存档点重打 / 放弃本局”（战场停着，这一局还没算输）
+var awaiting_retry := false
+
 var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
+var round_seed := -1               # 本局随机种子（总览 3.1）；读档时用存档里带来的那个
 var hero: HeroScript
 var sustain: Node = null           # 补给系统（V2-02）
 var blueprints: Node = null        # 队友建筑的预留工地与建筑收益（V2-03；V3-08 起只管建筑）
@@ -60,11 +77,14 @@ var _blademasters_fallen := 0         # 本局倒下的敌方剑圣数（V3-18�
 func _ready() -> void:
 	var key := level_key if level_key != "" else LevelBuilder.DEFAULT_LEVEL
 	_blademasters_fallen = 0
+	var restoring := not saved_state.is_empty()
 	# 本局随机种子（总览 3.1）：全工程只有这里 randomize()。覆盖值非负就用它（测试用），
-	# 否则随机取一个。这一局里所有"什么会变"的东西都由它决定
+	# 否则随机取一个。这一局里所有"什么会变"的东西都由它决定。读档用存档里带来的种子
 	var seed_rng := RandomNumberGenerator.new()
 	seed_rng.randomize()
-	var round_seed := round_seed_override if round_seed_override >= 0 else seed_rng.randi()
+	round_seed = round_seed_override if round_seed_override >= 0 else seed_rng.randi()
+	if restoring and saved_state.has("round_seed"):
+		round_seed = int(saved_state["round_seed"])
 	_bases = LevelBuilder.build_level(key, round_seed)
 	if _bases.has("error"):
 		load_error = String(_bases["error"])
@@ -73,8 +93,14 @@ func _ready() -> void:
 		return
 	# 战斗里的随机也跟着本局种子走（要在 build_level 之后设：搭建会 World.reset()）
 	World.rng.seed = round_seed
+	# 读档：搭完关卡立刻把时钟设成存档的时刻，后面各个系统建立时的计时（"现在 + 多少秒"）
+	# 才不会错（V3-19B）
+	if restoring:
+		GameClock.now = float(saved_state.get("time", 0.0))
 	level = _bases["level"]
 	var chosen_hero := hero_key if hero_key != "" else SaveData.selected_hero
+	if restoring and saved_state.has("hero_key"):
+		chosen_hero = String(saved_state["hero_key"])
 	if not SaveData.is_hero_unlocked(chosen_hero):
 		chosen_hero = SaveData.DEFAULT_HERO
 	hero = World.spawn_unit(chosen_hero, ally_player(), _bases["hero_spawn"])
@@ -113,7 +139,11 @@ func _ready() -> void:
 	if wave_controller != null and wave_controller.has_method("set_target_query"):
 		wave_controller.set_target_query(expansions.target_hall)
 	hero_command.bind_hero(hero)
-	camera.jump_to(hero.global_position)
+	# 读档：镜头先到存档里的位置，别闪一下出生点
+	if restoring:
+		camera.jump_to(LevelSaveScript._pos(saved_state.get("camera_center")))
+	else:
+		camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)
 	# 玩家的钱包（V3-02）：赏金、清营奖励、花销都记在这里
 	wallet = WalletScript.new()
@@ -136,8 +166,10 @@ func _ready() -> void:
 	add_child(skill_upgrades)
 	skill_upgrades.configure(self, round_seed)
 	# 天赋里要等系统建好的那几样（V3-15：欠书、自带补给、开局的钱、按兵种的修正和
-	# 训练速度、收入、首抽保底、开局多兵多塔）都在线了，补上；战报等 hud.setup 以后发
-	apply_meta_systems()
+	# 训练速度、收入、首抽保底、开局多兵多塔）都在线了，补上；战报等 hud.setup 以后发。
+	# 读档时整个跳过：这些的结果已经在存档里，再来一遍就重了（V3-19B）
+	if not restoring:
+		apply_meta_systems()
 	# 守住大波的奖励（V3-10）：全歼大波给英雄经验；英雄倒着就记一笔，复活那一帧再给
 	EventBus.wave_cleared.connect(_on_wave_cleared)
 	hero.respawned.connect(_on_hero_respawned)
@@ -152,7 +184,27 @@ func _ready() -> void:
 			return {"status": "rejected", "reason": "no_army", "requested": point, "actual": point, "assigned": 0, "message": "没有友军大脑"}
 	)
 	camera.set_input_blocked_query(func() -> bool: return hud.is_world_input_blocked())
-	_publish_loadout_report()
+	# 读档（V3-19B）：系统都建好了，把存档里的状态放回去；开局战报不发了，
+	# 左上角提示一句，最后发 restored（壳用它拿掉"正在读档…"的遮罩）
+	if restoring:
+		LevelSaveScript.new().apply(self, saved_state)
+		# 存档点跟着档一起回来（V3-19B）：读的就是波前的档，它自己就是当前的存档点；
+		# 读的是玩家自己存的档，用它存档时带着的那个（那时还没有存档点就是没有）
+		if String(saved_state.get("_kind", "")) == "checkpoint":
+			checkpoint_state = saved_state
+			checkpoint_wave_id = String(saved_state.get("_wave_id", ""))
+		else:
+			checkpoint_state = saved_state.get("checkpoint", {})
+			checkpoint_wave_id = String(saved_state.get("checkpoint_wave_id", ""))
+		# 左上角提示：回到存档点重打、和从「继续」读档，说的不是一句
+		if restore_reason == "rollback":
+			EventBus.alert.emit("上次这一波没守住，这次想怎么改", hero.global_position)
+		else:
+			EventBus.alert.emit("从存档继续（%s）" % GameClock.format(float(saved_state.get("time", 0.0))),
+				hero.global_position)
+		restored.emit()
+	else:
+		_publish_loadout_report()
 	World.unit_died.connect(_on_unit_died)
 	World.unit_damaged.connect(_on_unit_damaged)
 	EventBus.tuning_changed.connect(_on_tuning_changed)
@@ -174,6 +226,9 @@ func _exit_tree() -> void:
 ## 不在这里：那些系统自己看 has_talent()。英雄树的格子只对它 hero 那个英雄生效：
 ## 带着大法师进关，山丘之王树买了也不算（看场上英雄，测试用 hero_key 指定也成立）
 func apply_meta() -> void:
+	# 读档时只让"加英雄属性"的格子生效（stat、attributes、复活时间）：技能点、开局带的
+	# 装备、召唤物的结果已经在存档里，再来一遍就重了（V3-19B）
+	var restoring := not saved_state.is_empty()
 	_hero_bonus_sources = []
 	for key in SaveData.talents:
 		var node: Dictionary = DataRegistry.get_talent_node(String(key))
@@ -194,13 +249,13 @@ func apply_meta() -> void:
 				hero.add_bonus_stats(add, add, add)
 				_note_hero_bonus(key, node)
 			"summon":
-				if not _talent_applies(node):
+				if restoring or not _talent_applies(node):
 					continue
 				# 自带水元素：按 1 级在英雄出生点旁边生成一个（和技能共用一个入口）
 				SkillEffects.spawn_summon(hero, String(effect.get("unit", "hu_water_elemental")), 1,
 					hero.global_position + Vector2(64.0, 0.0))
 			"skill_point":
-				if not _talent_applies(node):
+				if restoring or not _talent_applies(node):
 					continue
 				hero.skill_points += 1
 			"respawn":
@@ -208,6 +263,8 @@ func apply_meta() -> void:
 					continue
 				hero.respawn_bonus_seconds = float(effect.get("add", 0.0))
 				_note_hero_bonus(key, node)
+	if restoring:
+		return
 	# 开局带的装备（gen_1 买了并选过）：它是真的进了物品栏，能卖（V3-15）。
 	# 数值走物品栏自己的 apply_all（equipment.json 的那件），不再手抄一遍属性
 	for key in SaveData.equipped:
@@ -394,12 +451,13 @@ func _process(_delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if ended or is_queued_for_deletion():
+	if ended or awaiting_retry or is_queued_for_deletion():
 		return
 	_end_timer -= delta
 	if _end_timer <= 0.0:
 		_end_timer = END_CHECK_SECONDS
 		_check_end()
+	_check_checkpoint()
 
 
 func ally_player() -> PlayerState:
@@ -430,12 +488,86 @@ func camps_cleared_by(team: PlayerState) -> int:
 # 胜负
 # ---------------------------------------------------------------------------
 
-## 敌方主基地没了算赢，友方主基地没了算输。两边同一帧都没了算输（守好自己的基地优先）
+## 敌方主基地没了算赢，友军主基地没了算输。两边同一帧都没了算输（守好自己的基地优先）。
+## 友军主基地倒下时先问一句（V3-19B）：有存档点、且那一波已经出发过，就不算输，弹面板
 func _check_end() -> void:
 	if _hall_gone("ally"):
+		if _offer_retry():
+			return
 		_end("defeat")
 	elif _hall_gone("enemy"):
 		_end("victory")
+
+
+## 波前存档（V3-19B）：最早的一波还没出发的，到“出发前 seconds_before_wave 秒”第一次成立时存一个档
+## （抄一份状态），同时写到本地。只留最近的一个：下一波的存档点到了就换掉。
+## 读档进来的那一局带着存档点，同一波的同一个时刻不会再存一遍
+func _check_checkpoint() -> void:
+	var waves := enemy_wave_controller()
+	if waves == null or not is_instance_valid(waves) or level.is_empty():
+		return
+	var all_waves: Dictionary = waves.snapshot().get("waves", {})
+	var earliest_id := ""
+	var earliest: Dictionary = {}
+	for id in all_waves:
+		var wave: Dictionary = all_waves[id]
+		if String(wave.get("state", "")) in ["active", "retreating", "resolved", "canceled"] \
+				or float(wave.get("departed_at", -1.0)) >= 0.0:
+			continue
+		if earliest.is_empty() or float(wave["launch_at"]) < float(earliest["launch_at"]):
+			earliest = wave
+			earliest_id = String(id)
+	if earliest.is_empty() or earliest_id == checkpoint_wave_id:
+		return
+	var seconds_before := float(DataRegistry.const_value("retry.seconds_before_wave", 50.0))
+	if GameClock.now < float(earliest["launch_at"]) - seconds_before:
+		return
+	checkpoint_wave_id = earliest_id
+	checkpoint_state = LevelSaveScript.new().capture(self)
+	# 波前的档自己就是当前的存档点：它里面带着的“上一个存档点”不再往下套
+	checkpoint_state.erase("checkpoint")
+	LevelSaveScript.write(String(level.get("key", "")), checkpoint_state, "checkpoint", earliest_id)
+
+
+## 友军主基地倒下时先问一句（V3-19B）：有存档点、并且存档点对应的那一波已经出发过（状态是
+## active / retreating），就不发 level_ended，停住战场、弹“这一波没守住”的面板，返回 true。
+## 没有存档点（第一波出发以前就倒了）、或者倒下和那一波无关（那一波已经打完），返回 false，照旧结算
+func _offer_retry() -> bool:
+	if checkpoint_state.is_empty() or checkpoint_wave_id.is_empty():
+		return false
+	var waves := enemy_wave_controller()
+	if waves == null or not is_instance_valid(waves):
+		return false
+	var wave: Dictionary = waves.snapshot()["waves"].get(checkpoint_wave_id, {})
+	if String(wave.get("state", "")) not in ["active", "retreating"]:
+		return false
+	awaiting_retry = true
+	hud.close_rail()
+	get_tree().paused = true
+	hud.show_retry_panel("友军主基地被拆了（%s%s）" % [GameClock.format(float(wave["launch_at"])),
+		" 的大波" if bool(wave.get("big", false)) else " 那一波"],
+		GameClock.format(float(checkpoint_state.get("time", 0.0))))
+	return true
+
+
+## 面板上点了「放弃本局」（V3-19B）：面板收掉、解除暂停，走原来的失败结算（功勋照 12 的规矩入账，存档删掉）
+func on_retry_give_up() -> void:
+	if not awaiting_retry:
+		return
+	awaiting_retry = false
+	get_tree().paused = false
+	_end("defeat")
+
+
+## 面板上点了「回到存档点重打」（V3-19B）：把存档点交给壳，壳用它重开一局；不结算功勋。
+## 解除暂停、清掉旧场景都是壳的事
+func on_retry_rollback() -> void:
+	if not awaiting_retry or checkpoint_state.is_empty():
+		return
+	awaiting_retry = false
+	# 这一局马上要被壳清掉了：从现在起不再看胜负、不再存档（免得清掉之前的那几拍又把自己判成输）
+	ended = true
+	EventBus.rollback_requested.emit(checkpoint_state.duplicate(true))
 
 
 func _hall_gone(side_name: String) -> bool:
@@ -445,6 +577,8 @@ func _hall_gone(side_name: String) -> bool:
 
 func _end(result: String) -> void:
 	ended = true
+	# 这一关结束了（赢了、放弃本局、或者没有存档点的失败）：删掉这一关的存档（V3-19B）
+	LevelSaveScript.erase(String(level.get("key", "")))
 	var waves := enemy_wave_controller()
 	if waves != null:
 		waves.shutdown()

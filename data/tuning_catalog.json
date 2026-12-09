@@ -610,7 +610,8 @@
       {"path": "constants.expansion.enemy_target_chance", "name_cn": "每一波先打分矿的机会（0.5 = 一半）", "min": 0, "max": 1},
       {"path": "constants.expansion.account_seconds", "name_cn": "多久对一次账", "unit": "秒", "min": 0.2}
      ]
-    }
+    },
+    {"name_cn": "波前存档", "items": [{"path": "constants.retry.seconds_before_wave", "name_cn": "每一波出发前多少秒存档", "unit": "秒", "min": 21, "max": 600, "effect": "restart"}]}
    ]
   },
   {

@@ -15,6 +15,7 @@ const SkillButton := preload("res://scripts/ui/skill_button.gd")
 const ItemSlotScript := preload("res://scripts/ui/item_slot.gd")
 const Minimap := preload("res://scripts/ui/minimap.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
+const RetryPanel := preload("res://scripts/ui/retry_panel.gd")
 const BattleFeedback := preload("res://scripts/ui/battle_feedback.gd")
 const SustainStrip := preload("res://scripts/ui/sustain_strip.gd")
 const InspectPanel := preload("res://scripts/ui/inspect_panel.gd")
@@ -51,6 +52,7 @@ var wallet_delta_label: Label        # 金币变化的"+N"提示
 var item_slots: Array = []           # 英雄面板第二行的 6 个物品格（V3-04）
 var minimap: Minimap
 var pause_menu: PauseMenu
+var retry_panel: RetryPanel = null      # “这一波没守住”的面板（V3-19B）：弹出来的时候才建，按钮按了它自己释放
 var battle_feedback: BattleFeedback
 var sustain_strip: SustainStrip
 var inspect_panel: InspectPanel
@@ -82,6 +84,7 @@ func _ready() -> void:
 	pause_menu.resumed.connect(func() -> void: pass)
 	pause_menu.restart_requested.connect(func() -> void: EventBus.restart_requested.emit())
 	pause_menu.quit_requested.connect(func() -> void: EventBus.return_to_menu_requested.emit())
+	pause_menu.save_requested.connect(func() -> void: EventBus.save_and_quit_requested.emit())
 
 
 ## 关卡场景生成英雄之后调用一次
@@ -556,11 +559,34 @@ func toggle_pause() -> void:
 		pause_menu.open()
 
 
+## 弹“这一波没守住”的面板（V3-19B）：友军主基地倒下、有存档点、且那一波已经出发过的时候，
+## 关卡（main._offer_retry）停住战场以后调。两个按钮分别交给关卡的 on_retry_rollback()、on_retry_give_up()
+func show_retry_panel(wave_text: String, checkpoint_text: String) -> void:
+	if is_retry_showing():
+		return
+	retry_panel = RetryPanel.new()
+	retry_panel.name = "RetryPanel"
+	# 挂在 Root 下（和暂停菜单同一个父节点）：界面越界检查要能如实查它
+	get_node("Root").add_child(retry_panel)
+	retry_panel.rollback_requested.connect(func() -> void: main.on_retry_rollback())
+	retry_panel.give_up_requested.connect(func() -> void: main.on_retry_give_up())
+	retry_panel.show_panel(wave_text, checkpoint_text)
+
+
+## “这一波没守住”的面板现在开着没有（V3-19B）
+func is_retry_showing() -> bool:
+	return retry_panel != null and is_instance_valid(retry_panel) and retry_panel.visible
+
+
 ## 选技能目标时按 Esc 是"取消"，不弹菜单。hero_command 排在场景树后面，会先收到这一下并吞掉。
 ## 已经分出胜负的两秒里也不弹：结算画面马上就来。
 ## 剩下的按层关：抽屉 → 战报详情 → 暂停菜单
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
+		# “这一波没守住”的面板开着的时候不弹暂停菜单（V3-19B）：先回答面板上的那一句
+		if is_retry_showing():
+			get_viewport().set_input_as_handled()
+			return
 		if main != null and is_instance_valid(main) and main.ended:
 			return
 		if rail != null and is_instance_valid(rail) and rail.is_open():

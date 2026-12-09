@@ -275,6 +275,82 @@ func finish_match() -> void:
 	state_changed.emit()
 
 
+## 存档（V3-19B）：拿到的卡（按拿到先后，援军、补给重复拿的会出现多次）、哪些还没付清
+## （在攒钱）、待选的卡、天赋按兵种的来源。预约号不存：读档重新预约，号是新的
+func snapshot() -> Dictionary:
+	var pending := []
+	for entry in _pending:
+		pending.append({"camp": String(entry["camp"]), "source_name": String(entry["source_name"]),
+			"options": Array(entry["options"])})
+	var unpaid := []
+	for key in _funding_ids:
+		unpaid.append(String(key))
+	unpaid.sort()
+	var talent_stats := {}
+	for source_id in _talent_stats:
+		var entry: Dictionary = _talent_stats[source_id]
+		talent_stats[String(source_id)] = {"units": Array(entry["units"]), "mods": entry["mods"].duplicate()}
+	return {"owned": Array(_owned), "pending": pending, "unpaid": unpaid, "talent_stats": talent_stats}
+
+
+## 读档照着放回去。付清了的卡里只有"给现役单位加属性 / 自动施法倍率"两类要补一遍
+## ——单位是在这之前放回去的，出生信号已经错过；同一来源再设一次就是覆盖，不会重。
+## 别的效果不补：采集加成、训练速度表、研究等级存在势力那一行里；多造的农民和援军是单位，
+## 照单位那一行回来了；建筑归队友建筑那一行。还没付清的向势力 AI 重新预约（号和原来不一样）
+func restore(data: Dictionary) -> void:
+	if data.is_empty() or game == null:
+		return
+	_owned = []
+	for key in data.get("owned", []):
+		_owned.append(String(key))
+	_pending = []
+	for entry in data.get("pending", []):
+		var options := []
+		for key in entry.get("options", []):
+			options.append(String(key))
+		_pending.append({"camp": String(entry.get("camp", "")), "source_name": String(entry.get("source_name", "")),
+			"options": options})
+	_funding_ids = {}
+	_talent_stats = {}
+	for source_id in data.get("talent_stats", {}):
+		var entry: Dictionary = data["talent_stats"][source_id]
+		var units := []
+		for unit_key in entry.get("units", []):
+			units.append(String(unit_key))
+		var mods := {}
+		for stat in entry.get("mods", {}):
+			mods[String(stat)] = entry["mods"][stat]
+		_talent_stats[String(source_id)] = {"units": units, "mods": mods}
+	for source_id in _talent_stats:
+		var entry: Dictionary = _talent_stats[source_id]
+		apply_unit_stat(String(source_id), entry["units"], entry["mods"])
+	var unpaid: Array = data.get("unpaid", [])
+	for key in _owned:
+		var tech_key := String(key)
+		var tech: Dictionary = DataRegistry.get_ally_tech(tech_key)
+		if tech.is_empty():
+			continue
+		if unpaid.has(tech_key):
+			_rearm_funding(tech_key, tech)
+			continue
+		match String(tech.get("effect", {}).get("type", "")):
+			"unit_stat":
+				_apply_unit_stat(tech_key)
+			"autocast_mult":
+				_apply_autocast_mult(tech_key)
+
+
+## 读档：还没付清的卡重新向势力 AI 预约。回调照 grant() 当初的接法：
+## 建筑卡付清请队友建筑开工，其余付清走 _apply_paid
+func _rearm_funding(key: String, tech: Dictionary) -> void:
+	if ally_ai == null or not is_instance_valid(ally_ai) or not ally_ai.has_method("request_funding"):
+		return
+	var on_funded := func() -> void: _apply_paid(key)
+	if String(tech.get("effect", {}).get("type", "")) == "building":
+		on_funded = func() -> void: _paid_building(key)
+	_request_funding(key, tech, on_funded)
+
+
 # ---------------------------------------------------------------------------
 # 内部
 # ---------------------------------------------------------------------------

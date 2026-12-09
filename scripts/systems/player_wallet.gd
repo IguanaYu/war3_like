@@ -90,6 +90,27 @@ func snapshot() -> Dictionary:
 	}
 
 
+## 读档（V3-19B）照着放回去：金币、按来源记的收入、花给自己和队友的数。
+## 攒着的赏金、分成战报由 level_save 在存档前先发掉（读档以后不会补发一张旧的）。
+## 不发 changed：界面每一帧自己会来读
+func restore(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	gold = int(data.get("gold", 0))
+	earned = {}
+	var saved_earned: Dictionary = data.get("earned", {})
+	for key in saved_earned:
+		earned[String(key)] = int(saved_earned[key])
+	spent_on_self = int(data.get("spent_on_self", 0))
+	spent_on_ally = int(data.get("spent_on_ally", 0))
+
+
+## 把攒着的赏金、分成战报马上发成卡（存档前调：这一局的收入记录都在了，别把旧战报留到读档以后）
+func flush_pending_reports() -> void:
+	_flush_bounty_report()
+	_flush_share_report()
+
+
 ## 关卡结束：停止处理；还有攒着的赏金、分成战报就立刻补发；之后 add / spend 都不再进钱花钱
 func finish_match() -> void:
 	set_physics_process(false)

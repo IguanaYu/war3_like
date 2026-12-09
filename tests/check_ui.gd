@@ -27,12 +27,34 @@ func _run() -> void:
 	var save: Node = root.get_node("SaveData")
 	var real_save_path: String = save.file_path
 	save.file_path = "user://ui_check_save.json"
+	# 局内存档（V3-19B）：关卡一到存档点就往本地写文件，界面检查里指到别的目录，不写玩家的真目录
+	var level_save_script: GDScript = load("res://scripts/systems/level_save.gd")
+	level_save_script.dir = "user://ui_check_level_save/"
+	for level_key in ["tutorial", "standard", "boss"]:
+		level_save_script.erase(level_key)
 	var shell: Node = (load("res://scenes/shell.tscn") as PackedScene).instantiate()
 	root.add_child(shell)
 	var problems := 0
 	problems += await _check(validator, "title")
 	shell._go_to_level_select()
 	problems += await _check(validator, "level select")
+	# 选关画面上的「继续」（V3-19B）：给两关各造一个存档（教学关是波前自动存的、标准关是玩家自己存的），
+	# 第三关没有；没解锁的关卡不显示「继续」，所以先把标准关解锁。查完把档删掉
+	save._unlocked["standard"] = true
+	level_save_script.write("tutorial", {"time": 550.0, "level_key": "tutorial"}, "checkpoint", "w_1000")
+	level_save_script.write("standard", {"time": 623.0, "level_key": "standard"}, "manual")
+	shell.select_screen.refresh()
+	await process_frame
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+		root.size = viewport_size
+		await process_frame
+		await process_frame
+		problems += await _check(validator, "level select with continue %s" % viewport_size)
+	root.size = Vector2i(1280, 720)
+	for level_key in ["tutorial", "standard"]:
+		level_save_script.erase(level_key)
+	shell.select_screen.refresh()
+	await process_frame
 	# 养成画面（V3-15）：给够功勋，大法师页签和通用页签（多"开局带"一行）各查一遍
 	save.merits = 2000
 	shell.show_meta(shell.select_screen)
@@ -112,7 +134,13 @@ func _run() -> void:
 	problems += await _check(validator, "feedback detail")
 	shell.game.hud.battle_feedback.close_detail()
 	shell.game.hud.toggle_pause()
-	problems += await _check(validator, "pause menu")
+	problems += await _check(validator, "pause menu with save (1280, 720)")
+	root.size = Vector2i(1024, 768)
+	await process_frame
+	await process_frame
+	problems += await _check(validator, "pause menu with save (1024, 768)")
+	root.size = Vector2i(1280, 720)
+	await process_frame
 	shell.game.hud.toggle_pause()
 	await physics_frame
 	bus.level_ended.emit("victory")
@@ -185,8 +213,34 @@ func _run() -> void:
 					problems += await _check(validator, "enemy wave to expansion %s" % viewport_size)
 				root.get_node("Tuning").reset_all()
 				root.size = Vector2i(1280, 720)
+	# “这一波没守住”的面板（V3-19B）：标准关走到 9:10 的存档点，10:00 的大波在场时拆掉友军主基地
+	clock.now = 550.0
+	for i in 3:
+		await physics_frame
+	clock.now = 601.0
+	for i in 3:
+		await physics_frame
+	clock.now = 620.0
+	shell.game.side("ally")["hall"].take_damage(100000.0, null, "normal", true)
+	var asked := false
+	for i in 120:
+		await physics_frame
+		if paused and shell.game.hud.is_retry_showing():
+			asked = true
+			break
+	if not asked:
+		print("  失败: 10:00 那波在场时拆掉友军主基地，没有弹“这一波没守住”的面板")
+		problems += 1
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+		root.size = viewport_size
+		await process_frame
+		await process_frame
+		problems += await _check(validator, "wave retry %s" % viewport_size)
+	root.size = Vector2i(1280, 720)
 	# 收尾：别把暂停状态留给下一次运行
 	paused = false
+	for level_key in ["tutorial", "standard", "boss"]:
+		level_save_script.erase(level_key)
 	world.reset()
 	shell.queue_free()
 	await process_frame

@@ -149,6 +149,64 @@ func finish_match() -> void:
 	state_changed.emit()
 
 
+## 存档（V3-19B）：状态、大厅（按占地格子记）、重开还剩几秒、这次多养的农民数、
+## 下令前的农民数、对账的基准、下次对账还剩几秒、攒钱的花费。预约号不存：读档重新预约
+func snapshot() -> Dictionary:
+	var data := {"status": _status, "workers_before": _workers_before, "workers_used": _workers_used,
+		"mine_amount": _mine_amount}
+	if _hall != null and is_instance_valid(_hall):
+		data["hall_cells"] = [(_hall.cells as Rect2i).position.x, (_hall.cells as Rect2i).position.y,
+			(_hall.cells as Rect2i).size.x, (_hall.cells as Rect2i).size.y]
+	if _status == "lost":
+		data["reopen_in"] = maxf(0.0, _reopen_at - GameClock.now)
+	if _status == "active":
+		data["account_in"] = maxf(0.0, _next_account_at - GameClock.now)
+	if _status == "saving":
+		data["funding_cost"] = {"gold": int(_funding_cost.get("gold", 0)), "lumber": int(_funding_cost.get("lumber", 0))}
+	return data
+
+
+## 读档照着放回去。大厅按占地找回来；状态是 saving 时向势力 AI 重新预约（号是新的），
+## active 时把大厅和农民数交给势力 AI。施工中的大厅不用管：建筑那一行放回来的是没建完的，
+## 完工信号照常发，_on_building_completed 自己会把状态推进到 active
+func restore(data: Dictionary) -> void:
+	if data.is_empty() or game == null:
+		return
+	_status = String(data.get("status", _status))
+	_workers_before = int(data.get("workers_before", 0))
+	_workers_used = int(data.get("workers_used", 0))
+	_mine_amount = float(data.get("mine_amount", -1.0))
+	_hall = null
+	if data.has("hall_cells"):
+		_hall = _building_at(_saved_rect(data["hall_cells"]))
+	if data.has("reopen_in"):
+		_reopen_at = GameClock.now + float(data["reopen_in"])
+	if data.has("account_in"):
+		_next_account_at = GameClock.now + float(data["account_in"])
+	if _status == "saving":
+		_funding_cost = {"gold": int((data.get("funding_cost", {}) as Dictionary).get("gold", 0)),
+			"lumber": int((data.get("funding_cost", {}) as Dictionary).get("lumber", 0))}
+		_funding_id = -1
+		if is_instance_valid(ally_ai) and ally_ai.has_method("request_funding"):
+			_funding_id = ally_ai.request_funding({"gold": int(_funding_cost["gold"]),
+				"lumber": int(_funding_cost["lumber"])}, "分矿大厅", _on_funded)
+	if _status == "active" and _hall != null and is_instance_valid(ally_ai) \
+			and ally_ai.has_method("set_expansion"):
+		ally_ai.set_expansion(_hall, worker_count())
+
+
+## 按占地格子找建筑（同一局没有两栋建筑占同一块地）
+func _building_at(cells: Rect2i) -> Node:
+	for b in World.buildings:
+		if is_instance_valid(b) and not b.dead and b.cells == cells:
+			return b
+	return null
+
+
+func _saved_rect(cells) -> Rect2i:
+	return Rect2i(int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3]))
+
+
 func _physics_process(_delta: float) -> void:
 	if _finished:
 		return

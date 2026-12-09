@@ -120,5 +120,14 @@
   "bounty_report_seconds": 3.0,
   "share_report_seconds": 10.0,
   "gain_text_seconds": 1.5
+ },
+ "save": {
+  "version": 1,
+  "_note": "局内存档（V3-19B）。每一关一个文件 user://war3_like_level_<关卡 key>.json，和功勋存档 war3_like_save.json 分开。version 改了以后老存档读不了，会提示并从头开始"
+ }
+,
+ "retry": {
+  "seconds_before_wave": 50,
+  "_note": "波前存档（V3-19B）：每一波出发前多少秒存档。预警在出发前 20 秒，所以存档比预警早 30 秒。重开本局生效"
  }
 }

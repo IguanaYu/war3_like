@@ -2,13 +2,16 @@ extends Control
 ## 选择关卡（PR7）：每个关卡一张卡片——关名、标签、通关情况、简介、开始按钮。
 ## 没解锁的关卡卡片变灰、按钮不能点。数据来自 data/levels.json，解锁情况来自 SaveData。
 ## 每次显示之前调 refresh()，刚通关解锁的下一关才会亮起来。
+## 局内存档（V3-19B）：本地有存档的关卡，卡片下面多一个「继续」；文件在但读不了的写一句小字。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
+const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
 
 signal level_chosen(level_key: String)
 signal back_requested
 signal meta_requested         # PR8：去养成画面
+signal continue_requested(level_key: String)   # 「继续」（V3-19B）：从本地存档接着玩，由 shell.gd 处理
 
 const CARD_WIDTH := 360.0
 const LOCKED := "未解锁"
@@ -122,9 +125,47 @@ func _make_card(level: Dictionary) -> Control:
 	start.disabled = not unlocked
 	start.pressed.connect(func() -> void: level_chosen.emit(key))
 	box.add_child(start)
+	if unlocked:
+		_add_save_row(box, key)
 	if not unlocked:
 		panel.modulate = Color(0.6, 0.6, 0.6)
 	return panel
+
+
+## 卡片最下面一行和存档有关（V3-19B）：本地有能读的存档 -> 「继续 · 10:23」（波前自动存的写“存档点 9:10”）；
+## 文件在但读不了 -> 一句红字说明原因，不给「继续」；没有文件 -> 什么都不加
+func _add_save_row(box: VBoxContainer, key: String) -> void:
+	var save: Dictionary = LevelSaveScript.summary(key)
+	if bool(save.get("exists", false)):
+		var resume := UITheme.button(_continue_text(save), UITheme.FONT_BODY, 0.0)
+		resume.name = "ContinueButton"
+		resume.pressed.connect(func() -> void: continue_requested.emit(key))
+		box.add_child(resume)
+	elif bool(save.get("present", false)):
+		var broken := UITheme.label("存档读不了：%s" % String(save.get("reason", "")), UITheme.FONT_SMALL, UITheme.COLOR_BAD)
+		broken.name = "BrokenSaveLine"
+		broken.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(broken)
+
+
+## 「继续」按钮上的字
+func _continue_text(save: Dictionary) -> String:
+	var when := UITheme.clock(float(save.get("time", 0.0)))
+	if String(save.get("kind", "")) == "checkpoint":
+		return "继续 · 存档点 %s" % when
+	return "继续 · %s" % when
+
+
+## 现在画面上每个「继续」按钮是哪一关、写的什么（测试和截图用）
+func continue_buttons() -> Array:
+	var result: Array = []
+	for child in _cards.get_children():
+		if child.is_queued_for_deletion():
+			continue
+		var button := child.find_child("ContinueButton", true, false)
+		if button != null:
+			result.append({"text": String((button as Button).text)})
+	return result
 
 
 ## 某一关卡片的"开始"按钮；测试和截图用

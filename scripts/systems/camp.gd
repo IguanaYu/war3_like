@@ -103,6 +103,9 @@ func _spawn_guards() -> void:
 				guard.bind_camp_guard(self, guard.global_position, elite_action)
 			else:
 				guard.bind_camp_guard(self, guard.global_position)
+			# 最初那一批里的序号（guard_offsets 的下标）：守卫死掉几个以后营地的 guards 数组
+			# 会缺号，存档按它对号（V3-19B）
+			guard.camp_guard_index = offset_index
 			guards.append(guard)
 			offset_index += 1
 
