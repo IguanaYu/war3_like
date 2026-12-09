@@ -7,6 +7,7 @@ const UITheme := preload("res://scripts/ui/ui_theme.gd")
 signal resumed
 signal restart_requested
 signal quit_requested
+signal save_requested       # “保存并退出”（V3-19B）：把这一局存到本地再回选关画面，由 shell.gd 处理
 
 var is_open: bool = false
 
@@ -41,6 +42,11 @@ func _ready() -> void:
 	var resume := UITheme.button("继续", UITheme.FONT_BODY, 256.0)
 	resume.pressed.connect(close)
 	box.add_child(resume)
+	# 保存并退出（V3-19B）：存档时树是暂停着的，capture() 只读状态，不依赖帧在走
+	var save_quit := UITheme.button("保存并退出", UITheme.FONT_BODY, 256.0)
+	save_quit.name = "SaveQuitButton"
+	save_quit.pressed.connect(func() -> void: save_requested.emit())
+	box.add_child(save_quit)
 	var restart := UITheme.button("重新开始", UITheme.FONT_BODY, 256.0)
 	restart.pressed.connect(func() -> void: restart_requested.emit())
 	box.add_child(restart)

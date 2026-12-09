@@ -33,7 +33,7 @@ static func has_file(level_key: String) -> bool:
 ## 给选关画面用：{"exists": bool, "time": float, "kind": String, "reason": String}。
 ## time 是存档那一刻的游戏时间（选关画面把它写成几分几秒）；读不了的时候 exists 是 false，reason 写原因
 static func summary(level_key: String) -> Dictionary:
-	var result := {"exists": false, "time": -1.0, "kind": "", "reason": ""}
+	var result := {"exists": false, "present": has_file(level_key), "time": -1.0, "kind": "", "reason": ""}
 	if not has_file(level_key):
 		result["reason"] = "没有存档"
 		return result

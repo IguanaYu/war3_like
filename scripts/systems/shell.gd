@@ -13,6 +13,7 @@ const MetaScreen := preload("res://scripts/ui/meta_screen.gd")
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const TuningServerScript := preload("res://scripts/dev/tuning_server.gd")
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
+const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
 
 ## 主基地倒下之后，让玩家看两秒再弹结算
 const RESULT_DELAY := 2.0
@@ -49,6 +50,7 @@ func _ready() -> void:
 	title_screen.start_requested.connect(_go_to_level_select)
 	title_screen.meta_requested.connect(show_meta.bind(title_screen))
 	select_screen.level_chosen.connect(start_level)
+	select_screen.continue_requested.connect(continue_level)
 	select_screen.back_requested.connect(func() -> void:
 		select_screen.show_load_error("")
 		_show(title_screen))
@@ -64,6 +66,7 @@ func _ready() -> void:
 	EventBus.restart_requested.connect(_restart)
 	EventBus.return_to_menu_requested.connect(_quit_to_menu)
 	EventBus.rollback_requested.connect(rollback_to)
+	EventBus.save_and_quit_requested.connect(save_and_quit)
 	_show(title_screen)
 	_start_tuning_server()
 
@@ -161,22 +164,54 @@ func start_level(level_key: String, saved_state: Dictionary = {}, reason: String
 
 
 ## 回到存档点重打（V3-19B）：关卡在“这一波没守住”的面板上收到了「回到存档点重打」。
-## 清掉旧场景，盖上“回到存档点…”的遮罩（先画一帧，不然看不见），再用存档点重开一局。不结算功勋
+## 用存档点重开一局。不结算功勋
 func rollback_to(state: Dictionary) -> void:
 	if state.is_empty() or not _pending_result.is_empty():
-		return
-	_clear_game()
-	get_tree().paused = false
-	_loading_label.text = "回到存档点…"
-	_loading_mask.visible = true
-	await get_tree().process_frame
-	if not is_instance_valid(self) or not _pending_result.is_empty():
 		return
 	# 这个档自己就是存档点：关卡按 _kind / _wave_id 认出来，回到存档点的那一波在同一时刻不会再存一遍
 	var saved: Dictionary = state.duplicate(true)
 	saved["_kind"] = "checkpoint"
 	saved["_wave_id"] = String(state.get("checkpoint_wave_id", ""))
-	start_level(String(saved.get("level_key", current_level_key)), saved, "rollback")
+	await _load_saved(String(saved.get("level_key", current_level_key)), saved, "rollback", "回到存档点…")
+
+
+## 选关画面上按了「继续」（V3-19B）：读本地的存档接着玩。读不了（旧版本的、文件坏的）就照常从头开始，
+## 并在选关画面上说明原因
+func continue_level(level_key: String) -> void:
+	var data: Dictionary = LevelSaveScript.read(level_key)
+	if not bool(data.get("ok", false)):
+		start_level(level_key)
+		select_screen.show_load_error("这一关的存档读不了（%s），已经从头开始。" % String(data.get("reason", "未知原因")))
+		return
+	var saved: Dictionary = data.get("state", {})
+	saved["_kind"] = String(data.get("kind", ""))
+	saved["_wave_id"] = String(data.get("wave_id", ""))
+	_load_saved(level_key, saved, "continue", "正在读档…")
+
+
+## 暂停菜单里按了「保存并退出」（V3-19B）：把这一局存到本地（玩家自己存的档），回选关画面。
+## 写不进去就不退出，提示一句（这一局还在，什么都没丢）
+func save_and_quit() -> void:
+	if not is_instance_valid(game) or game.ended or not _pending_result.is_empty():
+		return
+	var state: Dictionary = LevelSaveScript.new().capture(game)
+	if not LevelSaveScript.write(String(game.level.get("key", current_level_key)), state, "manual"):
+		EventBus.alert.emit("存档没写进去，这一局还没退出", Vector2.ZERO)
+		return
+	_quit_to_menu()
+
+
+## 读档的公共一段：清掉旧场景 -> 盖上遮罩（先画一帧，不然看不见）-> 用存档重开一局。
+## 遮罩在关卡放完状态、发 restored 的那一拍拿掉（start_level 里接的）
+func _load_saved(level_key: String, saved: Dictionary, reason: String, mask_text: String) -> void:
+	_clear_game()
+	get_tree().paused = false
+	_loading_label.text = mask_text
+	_loading_mask.visible = true
+	await get_tree().process_frame
+	if not is_instance_valid(self) or not _pending_result.is_empty():
+		return
+	start_level(level_key, saved, reason)
 
 
 ## 关卡结束了：记功勋和解锁，等两秒，停住战场，弹结算

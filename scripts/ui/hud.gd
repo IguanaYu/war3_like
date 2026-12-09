@@ -84,6 +84,7 @@ func _ready() -> void:
 	pause_menu.resumed.connect(func() -> void: pass)
 	pause_menu.restart_requested.connect(func() -> void: EventBus.restart_requested.emit())
 	pause_menu.quit_requested.connect(func() -> void: EventBus.return_to_menu_requested.emit())
+	pause_menu.save_requested.connect(func() -> void: EventBus.save_and_quit_requested.emit())
 
 
 ## 关卡场景生成英雄之后调用一次

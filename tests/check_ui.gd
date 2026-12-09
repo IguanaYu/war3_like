@@ -38,6 +38,23 @@ func _run() -> void:
 	problems += await _check(validator, "title")
 	shell._go_to_level_select()
 	problems += await _check(validator, "level select")
+	# 选关画面上的「继续」（V3-19B）：给两关各造一个存档（教学关是波前自动存的、标准关是玩家自己存的），
+	# 第三关没有；没解锁的关卡不显示「继续」，所以先把标准关解锁。查完把档删掉
+	save._unlocked["standard"] = true
+	level_save_script.write("tutorial", {"time": 550.0, "level_key": "tutorial"}, "checkpoint", "w_1000")
+	level_save_script.write("standard", {"time": 623.0, "level_key": "standard"}, "manual")
+	shell.select_screen.refresh()
+	await process_frame
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+		root.size = viewport_size
+		await process_frame
+		await process_frame
+		problems += await _check(validator, "level select with continue %s" % viewport_size)
+	root.size = Vector2i(1280, 720)
+	for level_key in ["tutorial", "standard"]:
+		level_save_script.erase(level_key)
+	shell.select_screen.refresh()
+	await process_frame
 	# 养成画面（V3-15）：给够功勋，大法师页签和通用页签（多"开局带"一行）各查一遍
 	save.merits = 2000
 	shell.show_meta(shell.select_screen)
@@ -117,7 +134,13 @@ func _run() -> void:
 	problems += await _check(validator, "feedback detail")
 	shell.game.hud.battle_feedback.close_detail()
 	shell.game.hud.toggle_pause()
-	problems += await _check(validator, "pause menu")
+	problems += await _check(validator, "pause menu with save (1280, 720)")
+	root.size = Vector2i(1024, 768)
+	await process_frame
+	await process_frame
+	problems += await _check(validator, "pause menu with save (1024, 768)")
+	root.size = Vector2i(1280, 720)
+	await process_frame
 	shell.game.hud.toggle_pause()
 	await physics_frame
 	bus.level_ended.emit("victory")
