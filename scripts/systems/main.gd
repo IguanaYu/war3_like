@@ -17,10 +17,14 @@ const ItemLootScript := preload("res://scripts/systems/item_loot.gd")
 const ShopsScript := preload("res://scripts/systems/shops.gd")
 const SkillUpgradesScript := preload("res://scripts/systems/skill_upgrades.gd")
 const SkillEffects := preload("res://scripts/skills/skill_effects.gd")
+const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 
 ## 多久看一次双方的主基地还在不在
 const END_CHECK_SECONDS := 0.5
+
+## 状态放回去以后发一次（V3-19B）：壳用它拿掉"正在读档…"的遮罩
+signal restored
 
 ## 要加载哪一关（data/levels.json 的 key）。空 = standard
 @export var level_key := ""
@@ -31,8 +35,12 @@ const END_CHECK_SECONDS := 0.5
 ## 本局随机种子覆盖（总览 3.1，测试用）。非负时使用给定种子，否则随机取一个
 @export var round_seed_override := -1
 
+## 读档放回去的状态（V3-19B）。空 = 正常开新局；非空 = 重开一局照着放回去
+var saved_state: Dictionary = {}
+
 var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
+var round_seed := -1               # 本局随机种子（总览 3.1）；读档时用存档里带来的那个
 var hero: HeroScript
 var sustain: Node = null           # 补给系统（V2-02）
 var blueprints: Node = null        # 队友建筑的预留工地与建筑收益（V2-03；V3-08 起只管建筑）
@@ -60,11 +68,14 @@ var _blademasters_fallen := 0         # 本局倒下的敌方剑圣数（V3-18�
 func _ready() -> void:
 	var key := level_key if level_key != "" else LevelBuilder.DEFAULT_LEVEL
 	_blademasters_fallen = 0
+	var restoring := not saved_state.is_empty()
 	# 本局随机种子（总览 3.1）：全工程只有这里 randomize()。覆盖值非负就用它（测试用），
-	# 否则随机取一个。这一局里所有"什么会变"的东西都由它决定
+	# 否则随机取一个。这一局里所有"什么会变"的东西都由它决定。读档用存档里带来的种子
 	var seed_rng := RandomNumberGenerator.new()
 	seed_rng.randomize()
-	var round_seed := round_seed_override if round_seed_override >= 0 else seed_rng.randi()
+	round_seed = round_seed_override if round_seed_override >= 0 else seed_rng.randi()
+	if restoring and saved_state.has("round_seed"):
+		round_seed = int(saved_state["round_seed"])
 	_bases = LevelBuilder.build_level(key, round_seed)
 	if _bases.has("error"):
 		load_error = String(_bases["error"])
@@ -73,8 +84,14 @@ func _ready() -> void:
 		return
 	# 战斗里的随机也跟着本局种子走（要在 build_level 之后设：搭建会 World.reset()）
 	World.rng.seed = round_seed
+	# 读档：搭完关卡立刻把时钟设成存档的时刻，后面各个系统建立时的计时（"现在 + 多少秒"）
+	# 才不会错（V3-19B）
+	if restoring:
+		GameClock.now = float(saved_state.get("time", 0.0))
 	level = _bases["level"]
 	var chosen_hero := hero_key if hero_key != "" else SaveData.selected_hero
+	if restoring and saved_state.has("hero_key"):
+		chosen_hero = String(saved_state["hero_key"])
 	if not SaveData.is_hero_unlocked(chosen_hero):
 		chosen_hero = SaveData.DEFAULT_HERO
 	hero = World.spawn_unit(chosen_hero, ally_player(), _bases["hero_spawn"])
@@ -113,7 +130,11 @@ func _ready() -> void:
 	if wave_controller != null and wave_controller.has_method("set_target_query"):
 		wave_controller.set_target_query(expansions.target_hall)
 	hero_command.bind_hero(hero)
-	camera.jump_to(hero.global_position)
+	# 读档：镜头先到存档里的位置，别闪一下出生点
+	if restoring:
+		camera.jump_to(LevelSaveScript._pos(saved_state.get("camera_center")))
+	else:
+		camera.jump_to(hero.global_position)
 	ground.configure_terrain(World.map_rect, level)
 	# 玩家的钱包（V3-02）：赏金、清营奖励、花销都记在这里
 	wallet = WalletScript.new()
@@ -136,8 +157,10 @@ func _ready() -> void:
 	add_child(skill_upgrades)
 	skill_upgrades.configure(self, round_seed)
 	# 天赋里要等系统建好的那几样（V3-15：欠书、自带补给、开局的钱、按兵种的修正和
-	# 训练速度、收入、首抽保底、开局多兵多塔）都在线了，补上；战报等 hud.setup 以后发
-	apply_meta_systems()
+	# 训练速度、收入、首抽保底、开局多兵多塔）都在线了，补上；战报等 hud.setup 以后发。
+	# 读档时整个跳过：这些的结果已经在存档里，再来一遍就重了（V3-19B）
+	if not restoring:
+		apply_meta_systems()
 	# 守住大波的奖励（V3-10）：全歼大波给英雄经验；英雄倒着就记一笔，复活那一帧再给
 	EventBus.wave_cleared.connect(_on_wave_cleared)
 	hero.respawned.connect(_on_hero_respawned)
@@ -152,7 +175,15 @@ func _ready() -> void:
 			return {"status": "rejected", "reason": "no_army", "requested": point, "actual": point, "assigned": 0, "message": "没有友军大脑"}
 	)
 	camera.set_input_blocked_query(func() -> bool: return hud.is_world_input_blocked())
-	_publish_loadout_report()
+	# 读档（V3-19B）：系统都建好了，把存档里的状态放回去；开局战报不发了，
+	# 左上角提示一句，最后发 restored（壳用它拿掉"正在读档…"的遮罩）
+	if restoring:
+		LevelSaveScript.new().apply(self, saved_state)
+		EventBus.alert.emit("从存档继续（%s）" % GameClock.format(float(saved_state.get("time", 0.0))),
+			hero.global_position)
+		restored.emit()
+	else:
+		_publish_loadout_report()
 	World.unit_died.connect(_on_unit_died)
 	World.unit_damaged.connect(_on_unit_damaged)
 	EventBus.tuning_changed.connect(_on_tuning_changed)
@@ -174,6 +205,9 @@ func _exit_tree() -> void:
 ## 不在这里：那些系统自己看 has_talent()。英雄树的格子只对它 hero 那个英雄生效：
 ## 带着大法师进关，山丘之王树买了也不算（看场上英雄，测试用 hero_key 指定也成立）
 func apply_meta() -> void:
+	# 读档时只让"加英雄属性"的格子生效（stat、attributes、复活时间）：技能点、开局带的
+	# 装备、召唤物的结果已经在存档里，再来一遍就重了（V3-19B）
+	var restoring := not saved_state.is_empty()
 	_hero_bonus_sources = []
 	for key in SaveData.talents:
 		var node: Dictionary = DataRegistry.get_talent_node(String(key))
@@ -194,13 +228,13 @@ func apply_meta() -> void:
 				hero.add_bonus_stats(add, add, add)
 				_note_hero_bonus(key, node)
 			"summon":
-				if not _talent_applies(node):
+				if restoring or not _talent_applies(node):
 					continue
 				# 自带水元素：按 1 级在英雄出生点旁边生成一个（和技能共用一个入口）
 				SkillEffects.spawn_summon(hero, String(effect.get("unit", "hu_water_elemental")), 1,
 					hero.global_position + Vector2(64.0, 0.0))
 			"skill_point":
-				if not _talent_applies(node):
+				if restoring or not _talent_applies(node):
 					continue
 				hero.skill_points += 1
 			"respawn":
@@ -208,6 +242,8 @@ func apply_meta() -> void:
 					continue
 				hero.respawn_bonus_seconds = float(effect.get("add", 0.0))
 				_note_hero_bonus(key, node)
+	if restoring:
+		return
 	# 开局带的装备（gen_1 买了并选过）：它是真的进了物品栏，能卖（V3-15）。
 	# 数值走物品栏自己的 apply_all（equipment.json 的那件），不再手抄一遍属性
 	for key in SaveData.equipped:

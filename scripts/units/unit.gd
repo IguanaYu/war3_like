@@ -70,11 +70,13 @@ var guard_pos := Vector2.ZERO      # 站岗点：自动索敌追出去超过 lea
 var attack_target: Node = null     # 正在攻击的单位或建筑
 var scripted: bool = false         # 归波次导演管的单位（驻军、波次的兵）：军队大脑不调度、势力 AI 不算进养兵名额（V3-11）
 var provoked: bool = false         # 野怪被玩家"点名"了（进攻信号点在营地上）：此后和谁都打（PR7）
+var spawn_index: int = -1          # 这一局里第几个出生的（World.register_unit() 里发号）；读档放回单位时用它对号（V3-19B）
 var last_combat_at: float = -INF   # 最近一次出手 / 受伤 / 施法的游戏时间（V2-02，脱战判定用）
 var distance_moved: float = 0.0     # 这一局一共走了多远（像素），个人记录用（V3-12）
 # 托管营地守卫（V2-05）：新营地（tier light/medium/heavy）的守卫不走旧自动索敌
 var camp_guard: Node = null
 var camp_guard_slot_pos := Vector2.ZERO
+var camp_guard_index: int = -1     # 在营地最初那一批守卫里的序号（camp.gd 摆人时写上）；存档按它对号（V3-19B）
 var camp_guard_returning := false
 var camp_guard_combat := false
 var camp_guard_engaged_team := -1

@@ -1,0 +1,635 @@
+extends RefCounted
+## 局内存档（V3-19B）：把一局的状态抄成能存成 JSON 的纯数据，读档时重开一局照着放回去。
+## 文件：user://war3_like_level_<关卡 key>.json，和功勋存档 war3_like_save.json 分开。
+## 引用一律写稳定的东西：单位用出生号，建筑和资源点用占地格子，营地用 camp_instance_id；
+## 时间一律写"还剩多少秒"，放回去时再加上当时的时钟（这里按 GameClock.now）。
+## 第 1 小块：文件的读写和校验，加上清单上面一半（本局、势力、资源、营地、建筑、单位、英雄）。
+## 钱包、技能卡、队友科技、队友建筑、分矿、掉落、补给、商店、主场景计数、两个势力 AI、
+## 两个军队大脑、波次导演在后面的小块里接着加（capture/apply 里留了口子）。
+
+const VERSION_KEY := "save.version"        # 在 data/constants.json 里，默认 1
+const DIR_DEFAULT := "user://"
+const FILE_PREFIX := "war3_like_level_"
+
+static var dir: String = DIR_DEFAULT       # 测试指到别的目录，不碰玩家的真存档
+
+
+# ---------------------------------------------------------------------------
+# 文件这一半（都是静态的）
+# ---------------------------------------------------------------------------
+
+static func _path(level_key: String) -> String:
+	return dir.path_join(FILE_PREFIX + level_key + ".json")
+
+
+static func _version() -> int:
+	return int(DataRegistry.const_value(VERSION_KEY, 1))
+
+
+static func has_file(level_key: String) -> bool:
+	return FileAccess.file_exists(_path(level_key))
+
+
+## 给选关画面用：{"exists": bool, "time": float, "kind": String, "reason": String}。
+## time 是存档那一刻的游戏时间（选关画面把它写成几分几秒）；读不了的时候 exists 是 false，reason 写原因
+static func summary(level_key: String) -> Dictionary:
+	var result := {"exists": false, "time": -1.0, "kind": "", "reason": ""}
+	if not has_file(level_key):
+		result["reason"] = "没有存档"
+		return result
+	var data := read(level_key)
+	if not bool(data["ok"]):
+		result["reason"] = String(data["reason"])
+		return result
+	result["exists"] = true
+	result["time"] = float(data["state"].get("time", -1.0))
+	result["kind"] = String(data["kind"])
+	return result
+
+
+## 读一个档。文件不在、不是合法的 JSON、version 对不上、关卡对不上、state 里有数据表
+## 不认识的 key：ok 是 false，reason 写原因
+static func read(level_key: String) -> Dictionary:
+	var result := {"ok": false, "reason": "", "kind": "", "wave_id": "", "saved_wall_time": "", "state": {}}
+	var path := _path(level_key)
+	if not FileAccess.file_exists(path):
+		result["reason"] = "没有存档文件"
+		return result
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK or not (json.data is Dictionary):
+		result["reason"] = "文件不是合法的 JSON"
+		return result
+	var data: Dictionary = json.data
+	var version := int(data.get("version", -1))
+	if version != _version():
+		result["reason"] = "存档版本不符（档 %d，游戏 %d）" % [version, _version()]
+		return result
+	var saved_key := String(data.get("level_key", ""))
+	if saved_key != level_key:
+		result["reason"] = "存档是关卡 %s 的，不是 %s 的" % [saved_key, level_key]
+		return result
+	var state: Dictionary = data.get("state", {})
+	if not (state is Dictionary):
+		result["reason"] = "state 不是字典"
+		return result
+	var unknown := unknown_keys(state)
+	if not unknown.is_empty():
+		result["reason"] = "数据表里没有这些 key：%s" % "、".join(unknown)
+		return result
+	result["ok"] = true
+	result["kind"] = String(data.get("kind", ""))
+	result["wave_id"] = String(data.get("wave_id", ""))
+	result["saved_wall_time"] = String(data.get("saved_wall_time", ""))
+	result["state"] = state
+	return result
+
+
+## 写一个档：先写临时文件再改名，写一半断电不留坏文件。写成功返回 true
+static func write(level_key: String, state: Dictionary, kind: String, wave_id: String = "") -> bool:
+	var payload := {
+		"version": _version(),
+		"level_key": level_key,
+		"kind": kind,
+		"wave_id": wave_id,
+		"saved_wall_time": Time.get_datetime_string_from_system(false),
+		"state": state,
+	}
+	var path := _path(level_key)
+	var tmp := path + ".tmp"
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(payload))
+	file.close()
+	if DirAccess.rename_absolute(tmp, path) != OK:
+		DirAccess.remove_absolute(tmp)
+		return false
+	return true
+
+
+static func erase(level_key: String) -> void:
+	var path := _path(level_key)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+
+
+## 校验：state 里出现的单位、建筑、物品（英雄装备）的 key 现在还在不在数据表里。
+## 技能卡、队友科技的 key 在那些块加进来的时候一起查。返回不认识的（前缀标着是哪一类）
+static func unknown_keys(state: Dictionary) -> PackedStringArray:
+	var unknown := PackedStringArray()
+	for entry in state.get("units", []):
+		var key := String(entry.get("key", "")) if entry is Dictionary else ""
+		if key != "" and not DataRegistry.units.has(key):
+			unknown.append("units:" + key)
+	for entry in state.get("buildings", []):
+		var key := String(entry.get("key", "")) if entry is Dictionary else ""
+		if key != "" and not DataRegistry.buildings.has(key):
+			unknown.append("buildings:" + key)
+	var hero: Dictionary = state.get("hero", {}) if state.get("hero", {}) is Dictionary else {}
+	if not hero.is_empty():
+		var key := String(hero.get("key", ""))
+		if key != "" and not DataRegistry.heroes.has(key):
+			unknown.append("hero:" + key)
+		for slot in hero.get("items", []):
+			var item := String(slot)
+			if item != "" and not DataRegistry.equipment.has(item):
+				unknown.append("items:" + item)
+	return unknown
+
+
+# ---------------------------------------------------------------------------
+# 抄和放（19B 4.3 的清单；放回去的顺序：势力 → 资源 → 营地 → 建筑 → 单位 → 英雄 → …）
+# ---------------------------------------------------------------------------
+
+## 把 state 攒齐。第 1 小块只做上半：本局、势力、资源、营地、建筑、单位、英雄
+func capture(game: Node) -> Dictionary:
+	var state := {}
+	# 本局：关卡、种子、英雄的 key、时钟、镜头中心。时钟和英雄在 main._ready 里就要用，
+	# 所以 main 单独读这几项（搭完关卡立刻设时钟、按存档的 key 生成英雄）
+	state["level_key"] = String(game.level.get("key", game.level_key))
+	state["round_seed"] = int(game.round_seed)
+	state["hero_key"] = String(game.hero.stats.key) if is_instance_valid(game.hero) else ""
+	state["time"] = GameClock.now
+	state["camera_center"] = _vec(game.camera.get_screen_center_position())
+	_capture_sides(game, state)
+	_capture_resources(state)
+	_capture_camps(game, state)
+	_capture_buildings(game, state)
+	_capture_units(game, state)
+	_capture_hero(game, state)
+	# 后面的小块在这里接着攒：钱包、技能卡、队友科技、队友建筑、分矿、掉落、补给、商店、
+	# 主场景自己的计数、两个势力 AI、两个军队大脑、波次导演
+	return state
+
+
+## 照着放回去。main._ready 在系统都建好以后调（hud.setup 之后），只管清单的上面一半；
+## 本局的时钟和英雄在 main._ready 里更早的时候已经按存档设好了
+func apply(game: Node, state: Dictionary) -> void:
+	_apply_sides(game, state)
+	_apply_resources(game, state)
+	_apply_camps(game, state)
+	_apply_buildings(game, state)
+	_apply_units(game, state)
+	_apply_hero(game, state)
+	_recount_food(game)
+	_apply_camera(game, state)
+	# 后面的小块在这里接着放：钱包、技能卡、队友科技、队友建筑、分矿、掉落、补给、商店、
+	# 主场景自己的计数、两个势力 AI、两个军队大脑、波次导演
+
+
+# ---------------------------------------------------------------------------
+# 攒：势力
+# ---------------------------------------------------------------------------
+
+func _capture_sides(game: Node, state: Dictionary) -> void:
+	var sides := {}
+	for side_name in ["ally", "enemy"]:
+		var p: PlayerState = game.side(side_name)["player"]
+		var sources := {}
+		for source_id in p.income_sources:
+			sources[String(source_id)] = {"title": String(p.income_sources[source_id].get("title", "")),
+				"addition": float(p.income_sources[source_id].get("addition", 0.0))}
+		var rates := {}
+		for key in p.training_rate_by_unit:
+			rates[String(key)] = float(p.training_rate_by_unit[key])
+		sides[side_name] = {
+			"gold": p.gold, "lumber": p.lumber, "tier": p.tier,
+			"upgrades": {"attack": p.upgrade_level("attack"), "armor": p.upgrade_level("armor")},
+			"income_mult": p.income_mult, "income_sources": sources,
+			"ally_blueprint_training_rate": p.ally_blueprint_training_rate,
+			"training_rate_by_unit": rates,
+			"ally_blueprint_vs_building_mult": p.ally_blueprint_vs_building_mult,
+		}
+	state["sides"] = sides
+
+
+# ---------------------------------------------------------------------------
+# 攒：资源
+# ---------------------------------------------------------------------------
+
+func _capture_resources(state: Dictionary) -> void:
+	var list := []
+	for node in World.resource_nodes:
+		if not is_instance_valid(node):
+			continue
+		list.append({"cells": _cell_list(node.cells), "kind": node.resource_kind(),
+			"amount": node.amount_left})
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _cell_key(a["cells"]) < _cell_key(b["cells"]))
+	state["resources"] = list
+
+
+# ---------------------------------------------------------------------------
+# 攒：营地
+# ---------------------------------------------------------------------------
+
+func _capture_camps(game: Node, state: Dictionary) -> void:
+	var list := []
+	for camp in World.camps:
+		if not is_instance_valid(camp):
+			continue
+		var by := "none"
+		if camp.captured_by != null:
+			by = _side_of_player(game, camp.captured_by)
+		var guards := []
+		for g in camp.guards:
+			if not is_instance_valid(g) or g.dead:
+				continue
+			guards.append({"index": int(g.camp_guard_index), "key": String(g.stats.key),
+				"hp": g.hp, "pos": _vec(g.global_position)})
+		guards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return int(a["index"]) < int(b["index"]))
+		list.append({"id": String(camp.camp_instance_id), "captured": bool(camp.is_captured),
+			"by": by, "guards": guards})
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return String(a["id"]) < String(b["id"]))
+	state["camps"] = list
+
+
+# ---------------------------------------------------------------------------
+# 攒：建筑
+# ---------------------------------------------------------------------------
+
+func _capture_buildings(game: Node, state: Dictionary) -> void:
+	var list := []
+	for b in World.buildings:
+		if not is_instance_valid(b) or b.dead:
+			continue
+		list.append({
+			"side": _side_of_player(game, b.player), "key": b.stats.key, "cells": _cell_list(b.cells),
+			"hp": b.hp, "progress": b.progress, "constructed": bool(b.is_constructed),
+			"queue": Array(b.queue),
+			"train_left": b._train_left if not b.queue.is_empty() else 0.0,
+			"researching": b.researching, "research_target": int(b._research_target_level),
+			"research_left": b._research_left if b.is_busy() else 0.0,
+			"upgrading_to": b.upgrading_to, "rally": _vec(b.rally_point),
+		})
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _cell_key(a["cells"]) < _cell_key(b["cells"]))
+	state["buildings"] = list
+
+
+# ---------------------------------------------------------------------------
+# 攒：单位（不含英雄、召唤物和营地守卫）
+# ---------------------------------------------------------------------------
+
+func _capture_units(game: Node, state: Dictionary) -> void:
+	var list := []
+	for u in World.units:
+		if not is_instance_valid(u) or u.dead or u.stats == null:
+			continue
+		# 英雄单独一行；召唤物不存；营地守卫跟着营地那一行走
+		if u.stats.kind in ["hero", "summon"]:
+			continue
+		if u.camp_guard != null and is_instance_valid(u.camp_guard):
+			continue
+		list.append({
+			"side": _side_of_player(game, u.player), "key": String(u.stats.key),
+			"index": int(u.spawn_index), "pos": _vec(u.global_position),
+			"hp": u.hp, "mana": u.mana, "scripted": bool(u.scripted),
+		})
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["index"]) < int(b["index"]))
+	state["units"] = list
+
+
+# ---------------------------------------------------------------------------
+# 攒：英雄
+# ---------------------------------------------------------------------------
+
+func _capture_hero(game: Node, state: Dictionary) -> void:
+	var hero = game.hero
+	if hero == null or not is_instance_valid(hero):
+		return
+	var levels := []
+	var cooldowns := []
+	for s in hero.skills:
+		levels.append(int(s.level))
+		cooldowns.append(float(s.cooldown_left))
+	state["hero"] = {
+		"key": String(hero.stats.key), "pos": _vec(hero.global_position),
+		"hp": hero.hp, "mana": hero.mana,
+		"level": hero.level, "xp": hero.xp, "skill_points": hero.skill_points,
+		"strength": hero.strength, "agility": hero.agility, "intelligence": hero.intelligence,
+		# 三围的组成（升级长出来的 / 额外加的）：调数值页面重算三围的时候靠它们，不存就会丢加成
+		"growth": {"str": float(hero._growth["str"]), "agi": float(hero._growth["agi"]), "int": float(hero._growth["int"])},
+		"bonus": {"str": float(hero._bonus["str"]), "agi": float(hero._bonus["agi"]), "int": float(hero._bonus["int"])},
+		"respawn_bonus_seconds": hero.respawn_bonus_seconds,
+		"skill_levels": levels, "cooldowns": cooldowns,
+		"items": Array(hero.items.slots),
+	}
+
+
+# ---------------------------------------------------------------------------
+# 放：势力（人口不直接放：建筑和单位放回去的时候各自加回来，放完要和存档一样）
+# ---------------------------------------------------------------------------
+
+func _apply_sides(game: Node, state: Dictionary) -> void:
+	var sides: Dictionary = state.get("sides", {})
+	for side_name in ["ally", "enemy"]:
+		var saved: Dictionary = sides.get(side_name, {})
+		if saved.is_empty():
+			continue
+		var p: PlayerState = game.side(side_name)["player"]
+		p.gold = int(saved.get("gold", 0))
+		p.lumber = int(saved.get("lumber", 0))
+		p.tier = int(saved.get("tier", 1))
+		p.upgrades = {}
+		var ups: Dictionary = saved.get("upgrades", {})
+		for key in ups:
+			p.upgrades[String(key)] = int(ups[key])
+		p.income_mult = float(saved.get("income_mult", 1.0))
+		p.income_sources = {}
+		for source_id in saved.get("income_sources", {}):
+			var src: Dictionary = saved["income_sources"][source_id]
+			p.income_sources[String(source_id)] = {"title": String(src.get("title", "")),
+				"addition": float(src.get("addition", 0.0))}
+		p.ally_blueprint_training_rate = float(saved.get("ally_blueprint_training_rate", 1.0))
+		p.training_rate_by_unit = {}
+		for key in saved.get("training_rate_by_unit", {}):
+			p.training_rate_by_unit[String(key)] = float(saved["training_rate_by_unit"][key])
+		p.ally_blueprint_vs_building_mult = float(saved.get("ally_blueprint_vs_building_mult", 1.0))
+
+
+## 人口不直接放：建筑和单位放回去的时候各自加回来。这里再按场上实有的重算一遍——
+## 英雄在 main._ready 里比这更早生成（人口已经记上了），全靠加加减减容易漏
+func _recount_food(game: Node) -> void:
+	for side_name in ["ally", "enemy"]:
+		var p: PlayerState = game.side(side_name)["player"]
+		var used := 0
+		for u in World.units:
+			if is_instance_valid(u) and not u.dead and u.player == p and u.stats != null:
+				used += u.stats.food
+		var cap := 0
+		for b in World.buildings:
+			if is_instance_valid(b) and not b.dead and b.is_constructed and b.player == p:
+				cap += b.stats.provides_food
+		p.food_used = used
+		p.food_cap = cap
+
+
+# ---------------------------------------------------------------------------
+# 放：资源
+# ---------------------------------------------------------------------------
+
+func _apply_resources(_game: Node, state: Dictionary) -> void:
+	var by_cells := {}
+	for saved in state.get("resources", []):
+		by_cells[_cell_key(saved["cells"])] = saved
+	for node in World.resource_nodes.duplicate():
+		if not is_instance_valid(node):
+			continue
+		var saved: Dictionary = by_cells.get(_cell_key(_cell_list(node.cells)), {})
+		match node.resource_kind():
+			"lumber":
+				if saved.is_empty():
+					# 树已经被砍掉（存档里没有它）：撤掉搭关卡时生成的那棵，让出格子。
+					# 不走 take()：那会发信号，这里悄悄摘掉
+					PathGrid.set_rect_solid(node.cells, false)
+					World.unregister_resource(node)
+					node.free()
+				else:
+					node.amount_left = float(saved.get("amount", node.amount_left))
+			"gold":
+				var amount := float(saved.get("amount", node.amount_left))
+				node.amount_left = amount
+				if amount <= 0.0 and not node.depleted:
+					node.depleted = true
+					node.queue_redraw()
+			# 岩石没有余量，不用动
+
+
+# ---------------------------------------------------------------------------
+# 放：营地
+# ---------------------------------------------------------------------------
+
+func _apply_camps(game: Node, state: Dictionary) -> void:
+	for saved in state.get("camps", []):
+		var camp = _camp_by_id(String(saved.get("id", "")))
+		if camp == null:
+			continue
+		if bool(saved.get("captured", false)):
+			# 清掉的营地：把还活着的守卫悄悄撤掉，再写上归属。清营的钱、经验、战报和
+			# 队友三选一不在这里发——那些是钱包、队友科技（后面的小块）的事
+			for g in camp.guards.duplicate():
+				if is_instance_valid(g):
+					_remove_unit_quietly(g)
+			camp.guards.clear()
+			camp.is_captured = true
+			camp.captured_by = _player_of_side(game, String(saved.get("by", "none")))
+			camp.queue_redraw()
+		else:
+			# 没清的营地：按最初那一批里的序号对号。守卫死掉几个以后 camp.guards 会缺号，
+			# 不能按数组下标对；同一局同一个种子搭出来的守卫顺序是一样的
+			var keep := {}
+			for g in saved.get("guards", []):
+				keep[int(g.get("index", -1))] = g
+			for g in camp.guards.duplicate():
+				if not is_instance_valid(g):
+					continue
+				var entry: Dictionary = keep.get(int(g.camp_guard_index), {})
+				if entry.is_empty():
+					_remove_unit_quietly(g)
+					continue
+				g.hp = float(entry.get("hp", g.max_hp()))
+				g.global_position = _pos(entry.get("pos"))
+				g.guard_pos = g.global_position
+				g.overlay.queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 放：建筑
+# ---------------------------------------------------------------------------
+
+func _apply_buildings(game: Node, state: Dictionary) -> void:
+	# 先把搭关卡时生成的建筑全撤掉：不发"被拆"的信号、不进胜负判定。
+	# 然后照存档重新生成（spawn_building 的 progress >= 1 时 _ready 里自己走完工那一步）
+	for b in World.buildings.duplicate():
+		if is_instance_valid(b):
+			_remove_building_quietly(b)
+	for saved in state.get("buildings", []):
+		var player := _player_of_side(game, String(saved.get("side", "")))
+		if player == null:
+			continue
+		var b = World.spawn_building(String(saved.get("key", "")), player,
+			_saved_rect(saved.get("cells")), float(saved.get("progress", 1.0)))
+		# 血量按存档放（建到一半的血、被打过的血都是存下来的数）
+		b.hp = maxf(1.0, float(saved.get("hp", b.max_hp())))
+		b.rally_point = _pos(saved.get("rally"))
+		var queue: Array = saved.get("queue", [])
+		b.queue.clear()
+		for key in queue:
+			b.queue.append(String(key))
+		if not b.queue.is_empty():
+			b._train_total = maxf(0.1, DataRegistry.get_unit(b.queue[0]).build_time)
+			b._train_left = maxf(0.0, float(saved.get("train_left", b._train_total)))
+		b.researching = String(saved.get("researching", ""))
+		b._research_target_level = int(saved.get("research_target", 0))
+		b.upgrading_to = String(saved.get("upgrading_to", ""))
+		if b.is_busy():
+			var info: Dictionary = {}
+			if b.researching != "":
+				info = DataRegistry.upgrade_level_info(b.researching, b._research_target_level)
+			elif b.upgrading_to != "":
+				info = {"time": DataRegistry.get_building(b.upgrading_to).build_time}
+			b._research_total = maxf(0.1, float(info.get("time", 60.0)))
+			b._research_left = maxf(0.0, float(saved.get("research_left", b._research_total)))
+		b.overlay.queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 放：单位（不含英雄：英雄在 main._ready 里已经按存档的 key 生成好了）
+# ---------------------------------------------------------------------------
+
+func _apply_units(game: Node, state: Dictionary) -> void:
+	# 先把搭关卡时生成的单位全撤掉（不发"死亡"的信号）。营地守卫不撤：它们跟着营地那一
+	# 行走（没清的营地留在原地，只把血量和位置改回存档里的）；波次导演的驻军、势力 AI
+	# 手里的引用会变成空引用：它们自己都用 is_instance_valid 查过，下一小块把导演的账重新挂上
+	for u in World.units.duplicate():
+		if not is_instance_valid(u) or u.dead:
+			continue
+		if u.stats != null and u.stats.kind == "hero":
+			continue
+		if u.camp_guard != null and is_instance_valid(u.camp_guard):
+			continue
+		_remove_unit_quietly(u)
+	# 放回单位要走平时出生的同一条路（World.spawn_unit）：队友科技的加成会自己套上
+	var max_index := -1
+	for saved in state.get("units", []):
+		var player := _player_of_side(game, String(saved.get("side", "")))
+		if player == null:
+			continue
+		var pos := _pos(saved.get("pos"))
+		var u = World.spawn_unit(String(saved.get("key", "")), player, pos)
+		# 存档里的位置原样放回去（spawn 时为了避开别的单位挪过的位置在这里改回来）
+		u.global_position = pos
+		u.guard_pos = pos
+		u.move_dest = pos
+		u.hp = float(saved.get("hp", u.max_hp()))
+		u.mana = float(saved.get("mana", u.mana))
+		u.scripted = bool(saved.get("scripted", false))
+		var index := int(saved.get("index", -1))
+		if index >= 0:
+			u.spawn_index = index
+			max_index = maxi(max_index, index)
+		u.overlay.queue_redraw()
+	# 出生号放完以后，next_unit_index 要比最大的大 1：后面新出生的单位接着往后发号
+	if max_index >= 0:
+		World.next_unit_index = maxi(World.next_unit_index, max_index + 1)
+
+
+# ---------------------------------------------------------------------------
+# 放：英雄（等级、经验、技能点、技能等级、物品先放，再放三围和血 / 蓝）
+# ---------------------------------------------------------------------------
+
+func _apply_hero(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("hero", {})
+	var hero = game.hero
+	if saved.is_empty() or hero == null or not is_instance_valid(hero):
+		return
+	hero.level = int(saved.get("level", 1))
+	hero.xp = float(saved.get("xp", 0.0))
+	hero.skill_points = int(saved.get("skill_points", 0))
+	# 技能等级直接写（不走 learn_skill：那会发信号，技能卡要重抽一遍就重了）
+	var levels: Array = saved.get("skill_levels", [])
+	for i in mini(levels.size(), hero.skills.size()):
+		hero.skills[i].level = int(levels[i])
+	var cooldowns: Array = saved.get("cooldowns", [])
+	for i in mini(cooldowns.size(), hero.skills.size()):
+		hero.skills[i].cooldown_left = float(cooldowns[i])
+	# 物品栏放回去要重新生效一遍（装备的加成走 apply_all，同一个来源只登记一次）
+	var slots: Array = saved.get("items", [])
+	for i in mini(slots.size(), hero.items.slots.size()):
+		hero.items.slots[i] = String(slots[i])
+	hero.items.apply_all()
+	# 三围最后放：天赋 / 装备的加成在上面都已经生效完了，这里用存档里的总数盖回去
+	hero.strength = float(saved.get("strength", hero.strength))
+	hero.agility = float(saved.get("agility", hero.agility))
+	hero.intelligence = float(saved.get("intelligence", hero.intelligence))
+	var growth: Dictionary = saved.get("growth", {})
+	hero._growth = {"str": float(growth.get("str", 0.0)), "agi": float(growth.get("agi", 0.0)),
+		"int": float(growth.get("int", 0.0))}
+	var bonus: Dictionary = saved.get("bonus", {})
+	hero._bonus = {"str": float(bonus.get("str", 0.0)), "agi": float(bonus.get("agi", 0.0)),
+		"int": float(bonus.get("int", 0.0))}
+	hero.respawn_bonus_seconds = float(saved.get("respawn_bonus_seconds", 0.0))
+	hero._refresh_bases()
+	hero.teleport_to(_pos(saved.get("pos")))
+	hero.hp = float(saved.get("hp", hero.max_hp()))
+	hero.mana = float(saved.get("mana", hero.mana))
+	hero.overlay.queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 放：镜头
+# ---------------------------------------------------------------------------
+
+func _apply_camera(game: Node, state: Dictionary) -> void:
+	game.camera.jump_to(_pos(state.get("camera_center")))
+
+
+# ---------------------------------------------------------------------------
+# 悄悄撤掉：不触发"死亡 / 被拆"那一串（信号、清营、胜负、战报、功勋都不动）
+# ---------------------------------------------------------------------------
+
+## 撤一个单位：先从营地的守卫名单里摘掉（清营是靠守卫的死亡信号判定的，摘掉就进不去），
+## 再从世界的登记表里注销（人口在注销时自动扣回），最后释放节点
+func _remove_unit_quietly(u: Node) -> void:
+	if u.camp_guard != null and is_instance_valid(u.camp_guard):
+		u.camp_guard.guards.erase(u)
+	World.unregister_unit(u)
+	u.free()
+
+
+## 撤一栋建筑：让出格子、从登记表里注销（人口在注销时自动扣回），不 destroyed、不 building_died
+func _remove_building_quietly(b: Node) -> void:
+	PathGrid.set_rect_solid(b.cells, false)
+	World.unregister_building(b)
+	b.free()
+
+
+# ---------------------------------------------------------------------------
+# 小工具
+# ---------------------------------------------------------------------------
+
+func _camp_by_id(instance_id: String) -> Node:
+	for camp in World.camps:
+		if is_instance_valid(camp) and String(camp.camp_instance_id) == instance_id:
+			return camp
+	return null
+
+
+func _side_of_player(game: Node, player: PlayerState) -> String:
+	for side_name in ["ally", "enemy"]:
+		if game.side(side_name)["player"] == player:
+			return side_name
+	return "other"
+
+
+func _player_of_side(game: Node, side_name: String) -> PlayerState:
+	match side_name:
+		"ally":
+			return game.side("ally")["player"]
+		"enemy":
+			return game.side("enemy")["player"]
+	return null
+
+
+static func _cell_list(cells: Rect2i) -> Array:
+	return [cells.position.x, cells.position.y, cells.size.x, cells.size.y]
+
+
+## 占地格子的排序键："x,y,w,h"；字典的键和排序都用它
+static func _cell_key(cells: Array) -> String:
+	return "%d,%d,%d,%d" % [int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3])]
+
+
+static func _saved_rect(cells) -> Rect2i:
+	return Rect2i(int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3]))
+
+
+static func _vec(v: Vector2) -> Array:
+	return [v.x, v.y]
+
+
+static func _pos(v) -> Vector2:
+	return Vector2(float(v[0]), float(v[1]))

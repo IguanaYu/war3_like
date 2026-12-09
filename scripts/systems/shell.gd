@@ -111,13 +111,15 @@ func _back_from_meta() -> void:
 	_show(target)
 
 
-## 开始一关：清掉上一关，摆新的，生成英雄。之后的胜负由 main.gd 监视并发 EventBus.level_ended
-func start_level(level_key: String) -> void:
+## 开始一关：清掉上一关，摆新的，生成英雄。之后的胜负由 main.gd 监视并发 EventBus.level_ended。
+## saved_state 非空 = 读档继续（V3-19B）：main 重开一局照着放回去，放完发 restored
+func start_level(level_key: String, saved_state: Dictionary = {}) -> void:
 	current_level_key = level_key
 	_clear_game()
 	get_tree().paused = false
 	game = load("res://scenes/main.tscn").instantiate()
 	game.level_key = level_key
+	game.saved_state = saved_state
 	game_host.add_child(game)
 	var load_error: String = game.load_error
 	select_screen.show_load_error(load_error)
