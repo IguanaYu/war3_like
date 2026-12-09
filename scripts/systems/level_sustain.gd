@@ -70,6 +70,35 @@ func finish_match() -> void:
 	_army_eligible.clear()
 
 
+## 存档（V3-19B）：野外补给的库存、每个补给点的状态、基地增益还要多久能再触发。
+## 正在喝的那一下不存（读档以后就是没有）；基地增益恢复到一半的也不存（单位身上的
+## 临时效果，规格定的不存），只把冷却接上。普通友军基地恢复的资格表每 0.25 秒重建，不存
+func snapshot() -> Dictionary:
+	var sources := {}
+	for sid in _field_sources:
+		var src: Dictionary = _field_sources[sid]
+		var pos: Vector2 = src["pos"]
+		sources[String(sid)] = {"name": String(src.get("name", "")), "pos": [pos.x, pos.y],
+			"claimed": bool(src.get("claimed", false))}
+	return {"field_count": _field_count, "sources": sources,
+		"buff_ready_in": _buff_ready_at - GameClock.now}
+
+
+## 读档照着放回去。引导中的那一下读档以后就是取消了（_field_channeling 保持 false）
+func restore(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	_field_count = int(data.get("field_count", 0))
+	_field_sources = {}
+	for sid in data.get("sources", {}):
+		var src: Dictionary = data["sources"][sid]
+		var pos: Array = src["pos"]
+		_field_sources[String(sid)] = {"name": String(src.get("name", "")),
+			"pos": Vector2(float(pos[0]), float(pos[1])), "claimed": bool(src.get("claimed", false))}
+	_buff_ready_at = GameClock.now + float(data.get("buff_ready_in", 0.0))
+	_field_channeling = false
+
+
 ## 天赋"自带补给"（gen_6 / mk_8，V3-15）：开局直接给英雄几份野外补给。
 ## 超过上限（field_stock_cap）的部分给不了，发一条说明
 func add_field_supply(count: int) -> void:

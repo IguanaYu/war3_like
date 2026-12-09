@@ -433,6 +433,28 @@ func finish_match() -> void:
 		EventBus.camp_capture_rewards.disconnect(_on_camp_capture_rewards)
 
 
+## 存档（V3-19B）：这一局已经开过门的是哪几家、买到卖到第几次（战报来源连号用）。
+## 开不开门本身每次都现数 World.camps，不用存。雇佣兵"每套买过几次"现在的代码里没有
+## 这本账（只有总次数），存不了——真要按套限量的时候再补
+func snapshot() -> Dictionary:
+	var opened := []
+	for shop_type in _opened:
+		opened.append(String(shop_type))
+	opened.sort()
+	return {"opened": opened, "buys": _buys, "sells": _sells}
+
+
+## 读档照着放回去
+func restore(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	_opened = {}
+	for shop_type in data.get("opened", []):
+		_opened[String(shop_type)] = true
+	_buys = int(data.get("buys", 0))
+	_sells = int(data.get("sells", 0))
+
+
 # ---------------------------------------------------------------------------
 # 内部
 # ---------------------------------------------------------------------------

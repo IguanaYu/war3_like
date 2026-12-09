@@ -113,8 +113,8 @@ static func erase(level_key: String) -> void:
 		DirAccess.remove_absolute(path)
 
 
-## 校验：state 里出现的单位、建筑、物品（英雄装备）的 key 现在还在不在数据表里。
-## 技能卡、队友科技的 key 在那些块加进来的时候一起查。返回不认识的（前缀标着是哪一类）
+## 校验：state 里出现的单位、建筑、物品（英雄装备和地上的装备）、技能卡、队友科技、
+## 英雄的 key 现在还在不在数据表里。返回不认识的（前缀标着是哪一类）
 static func unknown_keys(state: Dictionary) -> PackedStringArray:
 	var unknown := PackedStringArray()
 	for entry in state.get("units", []):
@@ -134,6 +134,36 @@ static func unknown_keys(state: Dictionary) -> PackedStringArray:
 			var item := String(slot)
 			if item != "" and not DataRegistry.equipment.has(item):
 				unknown.append("items:" + item)
+	var cards: Dictionary = state.get("cards", {}) if state.get("cards", {}) is Dictionary else {}
+	for key in cards.get("owned", []):
+		var card := String(key)
+		if card != "" and not DataRegistry.skill_upgrades.has(card):
+			unknown.append("cards:" + card)
+	for entry in cards.get("pending", []):
+		if not (entry is Dictionary):
+			continue
+		for key in entry.get("cards", []):
+			var card := String(key)
+			if card != "" and not DataRegistry.skill_upgrades.has(card):
+				unknown.append("cards:" + card)
+	var techs: Dictionary = state.get("techs", {}) if state.get("techs", {}) is Dictionary else {}
+	for key in techs.get("owned", []):
+		var tech := String(key)
+		if tech != "" and not DataRegistry.ally_techs.has(tech):
+			unknown.append("techs:" + tech)
+	for entry in techs.get("pending", []):
+		if not (entry is Dictionary):
+			continue
+		for key in entry.get("options", []):
+			var tech := String(key)
+			if tech != "" and not DataRegistry.ally_techs.has(tech):
+				unknown.append("techs:" + tech)
+	var loot: Dictionary = state.get("loot", {}) if state.get("loot", {}) is Dictionary else {}
+	for entry in loot.get("items", []):
+		var item := String(entry.get("key", "")) if entry is Dictionary else ""
+		# 地上的也可能是升级书（V3-14）：书不进装备表，按 key 前缀认
+		if item != "" and not DataRegistry.equipment.has(item) and not item.begins_with("book_"):
+			unknown.append("loot:" + item)
 	return unknown
 
 
@@ -141,7 +171,8 @@ static func unknown_keys(state: Dictionary) -> PackedStringArray:
 # 抄和放（19B 4.3 的清单；放回去的顺序：势力 → 资源 → 营地 → 建筑 → 单位 → 英雄 → …）
 # ---------------------------------------------------------------------------
 
-## 把 state 攒齐。第 1 小块只做上半：本局、势力、资源、营地、建筑、单位、英雄
+## 把 state 攒齐。第 1 小块做了上半（本局、势力、资源、营地、建筑、单位、英雄），
+## 第 2 小块加了中间一段（钱包、技能卡、队友科技、队友建筑、分矿、掉落、补给、商店、主场景计数）
 func capture(game: Node) -> Dictionary:
 	var state := {}
 	# 本局：关卡、种子、英雄的 key、时钟、镜头中心。时钟和英雄在 main._ready 里就要用，
@@ -157,12 +188,25 @@ func capture(game: Node) -> Dictionary:
 	_capture_buildings(game, state)
 	_capture_units(game, state)
 	_capture_hero(game, state)
-	# 后面的小块在这里接着攒：钱包、技能卡、队友科技、队友建筑、分矿、掉落、补给、商店、
-	# 主场景自己的计数、两个势力 AI、两个军队大脑、波次导演
+	# 存档前把攒着的赏金、分成战报先发掉：这一局的收入都在账上了，读档以后不补发旧战报
+	if is_instance_valid(game.wallet) and game.wallet.has_method("flush_pending_reports"):
+		game.wallet.flush_pending_reports()
+	state["wallet"] = game.wallet.snapshot() if is_instance_valid(game.wallet) else {}
+	state["cards"] = game.skill_upgrades.snapshot() if is_instance_valid(game.skill_upgrades) else {}
+	state["techs"] = game.ally_techs.snapshot() if is_instance_valid(game.ally_techs) else {}
+	state["blueprints"] = game.blueprints.snapshot() if is_instance_valid(game.blueprints) else {}
+	state["expansion"] = game.expansions.snapshot() if is_instance_valid(game.expansions) else {}
+	state["loot"] = game.item_loot.snapshot() if is_instance_valid(game.item_loot) else {}
+	state["sustain"] = game.sustain.snapshot() if is_instance_valid(game.sustain) else {}
+	state["shops"] = game.shops.snapshot() if is_instance_valid(game.shops) else {}
+	# 主场景自己的计数
+	state["main"] = {"kills_by_hero": game._kills_by_hero, "wave_clear_owed": game._wave_clear_owed,
+		"books_used": game._books_used, "blademasters_fallen": game._blademasters_fallen}
+	# 第 3 小块在这里接着攒：两个势力 AI、两个军队大脑、波次导演
 	return state
 
 
-## 照着放回去。main._ready 在系统都建好以后调（hud.setup 之后），只管清单的上面一半；
+## 照着放回去。main._ready 在系统都建好以后调（hud.setup 之后）；
 ## 本局的时钟和英雄在 main._ready 里更早的时候已经按存档设好了
 func apply(game: Node, state: Dictionary) -> void:
 	_apply_sides(game, state)
@@ -172,9 +216,18 @@ func apply(game: Node, state: Dictionary) -> void:
 	_apply_units(game, state)
 	_apply_hero(game, state)
 	_recount_food(game)
+	# 中间一段（顺序照规格 4.3 末尾：英雄之后、势力 AI 之前）
+	_apply_wallet(game, state)
+	_apply_cards(game, state)
+	_apply_techs(game, state)
+	_apply_blueprints(game, state)
+	_apply_expansion(game, state)
+	_apply_loot(game, state)
+	_apply_sustain(game, state)
+	_apply_shops(game, state)
+	_apply_main(game, state)
+	# 第 3 小块在这里接着放：两个势力 AI、两个军队大脑、波次导演
 	_apply_camera(game, state)
-	# 后面的小块在这里接着放：钱包、技能卡、队友科技、队友建筑、分矿、掉落、补给、商店、
-	# 主场景自己的计数、两个势力 AI、两个军队大脑、波次导演
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +245,7 @@ func _capture_sides(game: Node, state: Dictionary) -> void:
 		var rates := {}
 		for key in p.training_rate_by_unit:
 			rates[String(key)] = float(p.training_rate_by_unit[key])
-		sides[side_name] = {
+		var side_data := {
 			"gold": p.gold, "lumber": p.lumber, "tier": p.tier,
 			"upgrades": {"attack": p.upgrade_level("attack"), "armor": p.upgrade_level("armor")},
 			"income_mult": p.income_mult, "income_sources": sources,
@@ -200,6 +253,12 @@ func _capture_sides(game: Node, state: Dictionary) -> void:
 			"training_rate_by_unit": rates,
 			"ally_blueprint_vs_building_mult": p.ally_blueprint_vs_building_mult,
 		}
+		# 这一侧的主基地（按占地记）：读档时搭关卡的原建筑被撤掉，main._bases 里的引用
+		# 要换到放回来的新建筑上，不然胜负判定第一拍就会把它当"没了"判负
+		var hall = game.side(side_name).get("hall")
+		if is_instance_valid(hall):
+			side_data["hall_cells"] = _cell_list(hall.cells)
+		sides[side_name] = side_data
 	state["sides"] = sides
 
 
@@ -307,7 +366,7 @@ func _capture_hero(game: Node, state: Dictionary) -> void:
 		cooldowns.append(float(s.cooldown_left))
 	state["hero"] = {
 		"key": String(hero.stats.key), "pos": _vec(hero.global_position),
-		"hp": hero.hp, "mana": hero.mana,
+		"hp": hero.hp, "mana": hero.mana, "dead": bool(hero.dead),
 		"level": hero.level, "xp": hero.xp, "skill_points": hero.skill_points,
 		"strength": hero.strength, "agility": hero.agility, "intelligence": hero.intelligence,
 		# 三围的组成（升级长出来的 / 额外加的）：调数值页面重算三围的时候靠它们，不存就会丢加成
@@ -474,6 +533,15 @@ func _apply_buildings(game: Node, state: Dictionary) -> void:
 			b._research_total = maxf(0.1, float(info.get("time", 60.0)))
 			b._research_left = maxf(0.0, float(saved.get("research_left", b._research_total)))
 		b.overlay.queue_redraw()
+	# main._bases 和补给系统手里的主基地引用换成放回来的新建筑：搭关卡时的原建筑已经撤掉了。
+	# 胜负判定每半秒看这个引用还在不在，不换的话读档以后第一拍就会判负
+	var sides_state: Dictionary = state.get("sides", {})
+	for side_name in ["ally", "enemy"]:
+		var saved_side: Dictionary = sides_state.get(side_name, {})
+		if saved_side.has("hall_cells"):
+			game.side(side_name)["hall"] = _building_at(_saved_rect(saved_side["hall_cells"]))
+	if is_instance_valid(game.sustain) and is_instance_valid(game.side("ally")["hall"]):
+		game.sustain.base = game.side("ally")["hall"]
 
 
 # ---------------------------------------------------------------------------
@@ -553,10 +621,31 @@ func _apply_hero(game: Node, state: Dictionary) -> void:
 		"int": float(bonus.get("int", 0.0))}
 	hero.respawn_bonus_seconds = float(saved.get("respawn_bonus_seconds", 0.0))
 	hero._refresh_bases()
-	hero.teleport_to(_pos(saved.get("pos")))
-	hero.hp = float(saved.get("hp", hero.max_hp()))
-	hero.mana = float(saved.get("mana", hero.mana))
+	if bool(saved.get("dead", false)):
+		# 英雄倒着时存的档（19B 规格定的简化）：读出来满血站在祭坛（没有祭坛就主基地），
+		# 法力照复活的路数回一半。位置、血量、蓝不用存档里的
+		hero.teleport_to(_respawn_point_for(hero))
+		hero.hp = hero.max_hp()
+		hero.mana = hero.max_mana() * 0.5
+	else:
+		hero.teleport_to(_pos(saved.get("pos")))
+		hero.hp = float(saved.get("hp", hero.max_hp()))
+		hero.mana = float(saved.get("mana", hero.mana))
 	hero.overlay.queue_redraw()
+
+
+## 英雄在哪复活（照 hero.gd 的 _respawn_point 同一个规矩）：己方祭坛，没有就主基地，
+## 再没有就原地（main 刚把他生在出生点）
+func _respawn_point_for(hero) -> Vector2:
+	var hall = null
+	for b in World.buildings_of(hero.player):
+		if not b.is_constructed:
+			continue
+		if b.stats.is_altar:
+			return b.approach_point(hero.global_position, 30.0)
+		if hall == null and b.stats.is_main_hall:
+			hall = b
+	return hall.approach_point(hero.global_position, 30.0) if hall != null else hero.global_position
 
 
 # ---------------------------------------------------------------------------
@@ -565,6 +654,78 @@ func _apply_hero(game: Node, state: Dictionary) -> void:
 
 func _apply_camera(game: Node, state: Dictionary) -> void:
 	game.camera.jump_to(_pos(state.get("camera_center")))
+
+
+# ---------------------------------------------------------------------------
+# 放：中间一段（钱包、技能卡、队友科技、队友建筑、分矿、掉落、补给、商店、主场景计数）。
+# 每个系统自己的 snapshot()/restore() 管细节，这里只负责接上和兜底（系统不在就不放）
+# ---------------------------------------------------------------------------
+
+func _apply_wallet(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("wallet", {})
+	if saved.is_empty() or not (is_instance_valid(game.wallet) and game.wallet.has_method("restore")):
+		return
+	game.wallet.restore(saved)
+
+
+func _apply_cards(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("cards", {})
+	if saved.is_empty() or not (is_instance_valid(game.skill_upgrades) and game.skill_upgrades.has_method("restore")):
+		return
+	game.skill_upgrades.restore(saved)
+
+
+func _apply_techs(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("techs", {})
+	if saved.is_empty() or not (is_instance_valid(game.ally_techs) and game.ally_techs.has_method("restore")):
+		return
+	game.ally_techs.restore(saved)
+
+
+func _apply_blueprints(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("blueprints", {})
+	if saved.is_empty() or not (is_instance_valid(game.blueprints) and game.blueprints.has_method("restore")):
+		return
+	game.blueprints.restore(saved)
+
+
+func _apply_expansion(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("expansion", {})
+	if saved.is_empty() or not (is_instance_valid(game.expansions) and game.expansions.has_method("restore")):
+		return
+	game.expansions.restore(saved)
+
+
+func _apply_loot(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("loot", {})
+	if saved.is_empty() or not (is_instance_valid(game.item_loot) and game.item_loot.has_method("restore")):
+		return
+	game.item_loot.restore(saved)
+
+
+func _apply_sustain(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("sustain", {})
+	if saved.is_empty() or not (is_instance_valid(game.sustain) and game.sustain.has_method("restore")):
+		return
+	game.sustain.restore(saved)
+
+
+func _apply_shops(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("shops", {})
+	if saved.is_empty() or not (is_instance_valid(game.shops) and game.shops.has_method("restore")):
+		return
+	game.shops.restore(saved)
+
+
+## 主场景自己的计数：英雄击杀数、欠着的"守住大波"经验、用过的升级书数、倒下的剑圣数
+func _apply_main(game: Node, state: Dictionary) -> void:
+	var saved: Dictionary = state.get("main", {})
+	if saved.is_empty():
+		return
+	game._kills_by_hero = int(saved.get("kills_by_hero", 0))
+	game._wave_clear_owed = int(saved.get("wave_clear_owed", 0))
+	game._books_used = int(saved.get("books_used", 0))
+	game._blademasters_fallen = int(saved.get("blademasters_fallen", 0))
 
 
 # ---------------------------------------------------------------------------
@@ -595,6 +756,14 @@ func _camp_by_id(instance_id: String) -> Node:
 	for camp in World.camps:
 		if is_instance_valid(camp) and String(camp.camp_instance_id) == instance_id:
 			return camp
+	return null
+
+
+## 按占地格子找建筑（同一局没有两栋建筑占同一块地）
+func _building_at(cells: Rect2i) -> Node:
+	for b in World.buildings:
+		if is_instance_valid(b) and not b.dead and b.cells == cells:
+			return b
 	return null
 
 

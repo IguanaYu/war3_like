@@ -40,6 +40,86 @@ func finish_match() -> void:
 	state_changed.emit()
 
 
+## 存档（V3-19B）：每张蓝图的阶段、地块、建筑（按占地格子记，读档照格子找回来）、
+## 建好又被拆的记录、护符发过没有、狗头人援军在场的是哪几个（出生号）、下一批还剩几秒。
+## 工地的建造者名单、狗头人的计时器不存
+func snapshot() -> Dictionary:
+	var entries := []
+	for id in _buildings:
+		var entry: Dictionary = _buildings[id]
+		var data := {"id": String(id), "phase": String(entry["phase"]), "slot": _rect_list(entry["slot"])}
+		var building = entry.get("building")
+		if is_instance_valid(building):
+			data["cells"] = _rect_list(building.cells)
+		entries.append(data)
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a["id"]) < String(b["id"]))
+	var destroyed := []
+	for id in _destroyed:
+		destroyed.append(String(id))
+	destroyed.sort()
+	var kobold_indices := []
+	for unit in _kobolds:
+		if is_instance_valid(unit) and not unit.dead:
+			kobold_indices.append(int(unit.spawn_index))
+	kobold_indices.sort()
+	var kobold_next_in := -1.0
+	if _kobold_next_spawn_at < INF:
+		kobold_next_in = maxf(0.0, _kobold_next_spawn_at - GameClock.now)
+	return {"entries": entries, "destroyed": destroyed, "charm_granted": bool(_charm_granted),
+		"kobold_indices": kobold_indices, "kobold_next_in": kobold_next_in}
+
+
+## 读档照着放回去。保留的工地照规格再告诉一遍势力 AI（configure 里已经设过，幂等）。
+## 完工效果只补两类：军械工坊给现役单位再加一遍（同一来源覆盖），英雄工坊的护符再加一遍
+## （不回血：血量就是存档里的数）；募兵所、攻城器械所的数在势力那一行里了，不补；
+## 狗头人营房头一批援军是单位、照单位那一行回来了，这里只把在场的接上、下一批的时间接上
+func restore(data: Dictionary) -> void:
+	if data.is_empty() or game == null:
+		return
+	_buildings = {}
+	_destroyed = {}
+	for id in data.get("destroyed", []):
+		_destroyed[String(id)] = true
+	for entry in data.get("entries", []):
+		var id := String(entry.get("id", ""))
+		var phase := String(entry.get("phase", ""))
+		var record := {"phase": phase, "slot": _saved_rect(entry.get("slot")), "building": null}
+		if phase == "BUILDING" or phase == "ACTIVE":
+			record["building"] = _building_at(_saved_rect(entry.get("cells")))
+		_buildings[id] = record
+	_charm_granted = bool(data.get("charm_granted", false))
+	_kobolds = []
+	for index in data.get("kobold_indices", []):
+		var unit = World.unit_by_index(int(index))
+		if unit != null:
+			_kobolds.append(unit)
+	var kobold_next_in := float(data.get("kobold_next_in", -1.0))
+	_kobold_next_spawn_at = INF if kobold_next_in < 0.0 else GameClock.now + kobold_next_in
+	if is_instance_valid(ally_ai) and ally_ai.has_method("set_blueprint_reserved_sites"):
+		ally_ai.set_blueprint_reserved_sites(slot_rects)
+	if _has_active(ARMORY):
+		for unit in World.alive_units_of(game.ally_player()):
+			_apply_armory(unit)
+	if _charm_granted and is_instance_valid(game.hero):
+		game.hero.modifiers.add_modifier(CHARM_SOURCE, "max_hp", float(_effect(HERO_WORKSHOP)["hp_flat"]))
+
+
+## 按占地格子找建筑（同一局没有两栋建筑占同一块地）
+func _building_at(cells: Rect2i) -> Node:
+	for b in World.buildings:
+		if is_instance_valid(b) and not b.dead and b.cells == cells:
+			return b
+	return null
+
+
+func _rect_list(cells: Rect2i) -> Array:
+	return [cells.position.x, cells.position.y, cells.size.x, cells.size.y]
+
+
+func _saved_rect(cells) -> Rect2i:
+	return Rect2i(int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3]))
+
+
 func _is_running() -> bool:
 	return is_instance_valid(game) and not game.is_queued_for_deletion() and not game.ended
 

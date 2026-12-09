@@ -9,6 +9,11 @@ extends RefCounted
 const SIDES := ["ally", "enemy"]
 
 
+## 块的固定顺序（diff 和 text 都按这个排）
+const BLOCKS := ["clock", "sides", "resources", "camps", "buildings", "units", "hero",
+	"wallet", "cards", "techs", "blueprints", "expansion", "loot", "sustain", "shops", "main"]
+
+
 ## 分块的快照：块名 -> 文字。哪一块不一样，就是那个系统漏了东西
 static func capture(game: Node) -> Dictionary:
 	var dump := {}
@@ -19,6 +24,15 @@ static func capture(game: Node) -> Dictionary:
 	dump["buildings"] = _buildings(game)
 	dump["units"] = _units(game)
 	dump["hero"] = _hero(game)
+	dump["wallet"] = _wallet(game)
+	dump["cards"] = _cards(game)
+	dump["techs"] = _techs(game)
+	dump["blueprints"] = _blueprints(game)
+	dump["expansion"] = _expansion(game)
+	dump["loot"] = _loot(game)
+	dump["sustain"] = _sustain(game)
+	dump["shops"] = _shops(game)
+	dump["main"] = _main(game)
 	return dump
 
 
@@ -26,7 +40,7 @@ static func capture(game: Node) -> Dictionary:
 static func text(game: Node) -> String:
 	var dump := capture(game)
 	var parts := PackedStringArray()
-	for key in ["clock", "sides", "resources", "camps", "buildings", "units", "hero"]:
+	for key in BLOCKS:
 		parts.append("=== %s ===" % key)
 		parts.append(String(dump.get(key, "")))
 	return "\n".join(parts)
@@ -35,7 +49,7 @@ static func text(game: Node) -> String:
 ## 不一样的块名，按 capture 里的固定顺序排
 static func diff(a: Dictionary, b: Dictionary) -> PackedStringArray:
 	var differing := PackedStringArray()
-	for key in ["clock", "sides", "resources", "camps", "buildings", "units", "hero"]:
+	for key in BLOCKS:
 		if String(a.get(key, "")) != String(b.get(key, "")):
 			differing.append(key)
 	for key in a:
@@ -184,3 +198,171 @@ static func _side_of_player(game: Node, player: PlayerState) -> String:
 		if game.side(side_name)["player"] == player:
 			return side_name
 	return "other"
+
+
+# ---------------------------------------------------------------------------
+# 中间一段的块（第 2 小块）：直接读各系统自己的 snapshot()，按固定顺序排成文字
+# ---------------------------------------------------------------------------
+
+## 钱包：金币、按来源记的收入（按来源名排）、花给自己和队友的数
+static func _wallet(game: Node) -> String:
+	var data: Dictionary = game.wallet.snapshot() if is_instance_valid(game.wallet) else {}
+	if data.is_empty():
+		return ""
+	var lines := PackedStringArray()
+	lines.append("gold=%d self=%d ally=%d" % [int(data.get("gold", 0)),
+		int(data.get("spent_on_self", 0)), int(data.get("spent_on_ally", 0))])
+	var earned: Dictionary = data.get("earned", {})
+	var keys: Array = earned.keys()
+	keys.sort()
+	for key in keys:
+		lines.append("earned %s=%d" % [String(key), int(earned[key])])
+	return "\n".join(lines)
+
+
+## 技能卡：拿到的（按拿到先后）、待选的（按先后，选项按原顺序）、抽书和三选一的计数
+static func _cards(game: Node) -> String:
+	var data: Dictionary = game.skill_upgrades.snapshot() if is_instance_valid(game.skill_upgrades) else {}
+	if data.is_empty():
+		return ""
+	var lines := PackedStringArray()
+	lines.append("owned=%s" % "、".join(_string_array(data.get("owned", []))))
+	var index := 0
+	for entry in data.get("pending", []):
+		lines.append("pending %d skill=%s cards=%s source=%s" % [index, String(entry.get("skill", "")),
+			"、".join(_string_array(entry.get("cards", []))), String(entry.get("source", ""))])
+		index += 1
+	var counts: Dictionary = data.get("draw_counts", {})
+	var keys: Array = counts.keys()
+	keys.sort()
+	for key in keys:
+		lines.append("draw %s=%d" % [String(key), int(counts[key])])
+	lines.append("book_count=%d rolls=%d owed=%d first_guaranteed=%s" % [
+		int(data.get("book_count", 0)), int(data.get("rolls", 0)), int(data.get("owed_books", 0)),
+		str(bool(data.get("first_draw_guaranteed", false)))])
+	return "\n".join(lines)
+
+
+## 队友科技：拿到的（按拿到先后，标付清没付清）、待选的、天赋按兵种的来源
+static func _techs(game: Node) -> String:
+	var data: Dictionary = game.ally_techs.snapshot() if is_instance_valid(game.ally_techs) else {}
+	if data.is_empty():
+		return ""
+	var unpaid: Array = _string_array(data.get("unpaid", []))
+	var lines := PackedStringArray()
+	for key in _string_array(data.get("owned", [])):
+		lines.append("owned %s paid=%s" % [key, "no" if unpaid.has(key) else "yes"])
+	var index := 0
+	for entry in data.get("pending", []):
+		lines.append("pending %d camp=%s options=%s" % [index, String(entry.get("camp", "")),
+			"、".join(_string_array(entry.get("options", [])))])
+		index += 1
+	var talent: Dictionary = data.get("talent_stats", {})
+	var sources: Array = talent.keys()
+	sources.sort()
+	for source_id in sources:
+		var entry: Dictionary = talent[source_id]
+		lines.append("talent %s units=%s mods=%s" % [String(source_id),
+			"、".join(_string_array(entry.get("units", []))), JSON.stringify(entry.get("mods", {}))])
+	return "\n".join(lines)
+
+
+## 队友建筑：每张蓝图的阶段、地块、建筑（按占地）、护符、狗头人援军
+static func _blueprints(game: Node) -> String:
+	var data: Dictionary = game.blueprints.snapshot() if is_instance_valid(game.blueprints) else {}
+	if data.is_empty():
+		return ""
+	var lines := PackedStringArray()
+	for entry in data.get("entries", []):
+		var cells := "（无）"
+		if entry.has("cells"):
+			cells = _rect_text(entry["cells"])
+		lines.append("%s phase=%s slot=%s cells=%s" % [String(entry.get("id", "")),
+			String(entry.get("phase", "")), _rect_text(entry.get("slot")), cells])
+	for id in _string_array(data.get("destroyed", [])):
+		lines.append("%s destroyed" % id)
+	lines.append("charm=%s" % str(bool(data.get("charm_granted", false))))
+	var kobold_parts := PackedStringArray()
+	for index in data.get("kobold_indices", []):
+		kobold_parts.append("#%d" % int(index))
+	lines.append("kobolds=%s next_in=%.6f" % ["、".join(kobold_parts), float(data.get("kobold_next_in", -1.0))])
+	return "\n".join(lines)
+
+
+## 分矿：状态、大厅（按占地）、重开 / 对账还剩几秒、农民数、对账的基准
+static func _expansion(game: Node) -> String:
+	var data: Dictionary = game.expansions.snapshot() if is_instance_valid(game.expansions) else {}
+	if data.is_empty():
+		return ""
+	var lines := PackedStringArray()
+	lines.append("status=%s hall=%s" % [String(data.get("status", "")),
+		_rect_text(data["hall_cells"]) if data.has("hall_cells") else "（无）"])
+	lines.append("workers_before=%d workers_used=%d mine_amount=%s" % [
+		int(data.get("workers_before", 0)), int(data.get("workers_used", 0)),
+		"%.6f" % float(data.get("mine_amount", -1.0))])
+	if data.has("reopen_in"):
+		lines.append("reopen_in=%.6f" % float(data["reopen_in"]))
+	if data.has("account_in"):
+		lines.append("account_in=%.6f" % float(data["account_in"]))
+	if data.has("funding_cost"):
+		var cost: Dictionary = data["funding_cost"]
+		lines.append("funding_cost=%d,%d" % [int(cost.get("gold", 0)), int(cost.get("lumber", 0))])
+	return "\n".join(lines)
+
+
+## 掉落：地上还躺着的（按 key、位置排）、拾取计数
+static func _loot(game: Node) -> String:
+	var data: Dictionary = game.item_loot.snapshot() if is_instance_valid(game.item_loot) else {}
+	if data.is_empty():
+		return ""
+	var lines := PackedStringArray()
+	for entry in data.get("items", []):
+		var pos: Array = entry["pos"]
+		lines.append("ground %s %.2f,%.2f" % [String(entry.get("key", "")), float(pos[0]), float(pos[1])])
+	lines.append("pickups=%d" % int(data.get("pickups", 0)))
+	return "\n".join(lines)
+
+
+## 补给：野外补给的库存、每个补给点的状态（按来源 ID 排）、基地增益的冷却
+static func _sustain(game: Node) -> String:
+	var data: Dictionary = game.sustain.snapshot() if is_instance_valid(game.sustain) else {}
+	if data.is_empty():
+		return ""
+	var lines := PackedStringArray()
+	lines.append("field_count=%d" % int(data.get("field_count", 0)))
+	var sources: Dictionary = data.get("sources", {})
+	var sids: Array = sources.keys()
+	sids.sort()
+	for sid in sids:
+		var src: Dictionary = sources[sid]
+		var pos: Array = src["pos"]
+		lines.append("source %s name=%s pos=%.2f,%.2f claimed=%s" % [String(sid), String(src.get("name", "")),
+			float(pos[0]), float(pos[1]), str(bool(src.get("claimed", false)))])
+	lines.append("buff_ready_in=%.6f" % float(data.get("buff_ready_in", 0.0)))
+	return "\n".join(lines)
+
+
+## 商店：开过门的（排序）、买卖次数
+static func _shops(game: Node) -> String:
+	var data: Dictionary = game.shops.snapshot() if is_instance_valid(game.shops) else {}
+	if data.is_empty():
+		return ""
+	return "opened=%s buys=%d sells=%d" % ["、".join(_string_array(data.get("opened", []))),
+		int(data.get("buys", 0)), int(data.get("sells", 0))]
+
+
+## 主场景自己的计数
+static func _main(game: Node) -> String:
+	return "kills=%d wave_owed=%d books=%d blademasters=%d" % [int(game._kills_by_hero),
+		int(game._wave_clear_owed), int(game._books_used), int(game._blademasters_fallen)]
+
+
+static func _string_array(value) -> Array:
+	var result := []
+	for entry in value:
+		result.append(String(entry))
+	return result
+
+
+static func _rect_text(cells) -> String:
+	return "%d,%d %dx%d" % [int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3])]

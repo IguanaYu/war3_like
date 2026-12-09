@@ -205,6 +205,47 @@ func finish_match() -> void:
 	_finished = true
 
 
+## 存档（V3-19B）：拿到的卡、待选的卡、每个技能抽过几次、用过的书数、第几次三选一、
+## 欠几本书、首抽保底还在不在。全是 key 和数字，没有节点引用。
+## 卡本身没有等级（一局一张）；英雄的技能等级在英雄那一行里存
+func snapshot() -> Dictionary:
+	var counts := {}
+	for key in _draw_counts:
+		counts[String(key)] = int(_draw_counts[key])
+	var pending := []
+	for entry in _pending:
+		pending.append({"skill": String(entry["skill"]), "cards": Array(entry["cards"]),
+			"source": String(entry["source"])})
+	return {"owned": Array(_owned), "pending": pending, "draw_counts": counts,
+		"book_count": _book_count, "rolls": _rolls, "owed_books": _owed_books,
+		"first_draw_guaranteed": bool(first_draw_guaranteed)}
+
+
+## 读档照着放回去。不走 take() / grant()（那会发信号、动待选），直接写状态，
+## 最后把拿到的卡的倍率整表登记进英雄（同一个来源 "cards" 覆盖着写，同一张卡只生效一次）
+func restore(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	_owned = []
+	for key in data.get("owned", []):
+		_owned.append(String(key))
+	_pending = []
+	for entry in data.get("pending", []):
+		var cards := []
+		for key in entry.get("cards", []):
+			cards.append(String(key))
+		_pending.append({"skill": String(entry.get("skill", "")), "cards": cards,
+			"source": String(entry.get("source", "learn"))})
+	_draw_counts = {}
+	for key in data.get("draw_counts", {}):
+		_draw_counts[String(key)] = int(data["draw_counts"][key])
+	_book_count = int(data.get("book_count", 0))
+	_rolls = int(data.get("rolls", 0))
+	_owed_books = int(data.get("owed_books", 0))
+	first_draw_guaranteed = bool(data.get("first_draw_guaranteed", false))
+	_apply_mods()
+
+
 ## 调数值页面改了卡的数值：重新登记一遍（倍率是拿到时抄进英雄倍率表的）
 func refresh_from_data() -> void:
 	_apply_mods()

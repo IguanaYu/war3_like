@@ -182,6 +182,35 @@ func finish_match() -> void:
 	changed.emit()
 
 
+## 存档（V3-19B）：地上还躺着的装备 / 书（key、位置）、本局第几次拾取（战报来源连号用）。
+## "哪些掉落处理过"没有单独的账：掉了的要么在地上、要么已经进物品栏 / 用掉，都不用再记
+func snapshot() -> Dictionary:
+	var items := []
+	for node in _ground:
+		if is_instance_valid(node):
+			items.append({"key": String(node.item_key),
+				"pos": [node.global_position.x, node.global_position.y]})
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if String(a["key"]) != String(b["key"]):
+			return String(a["key"]) < String(b["key"])
+		var pa: Array = a["pos"]
+		var pb: Array = b["pos"]
+		if float(pa[0]) != float(pb[0]):
+			return float(pa[0]) < float(pb[0])
+		return float(pa[1]) < float(pb[1]))
+	return {"items": items, "pickups": _pickups}
+
+
+## 读档照着放回去：地上的东西一件一件重新掉下去（走 drop，不发战报），拾取计数接上
+func restore(data: Dictionary) -> void:
+	if data.is_empty() or game == null:
+		return
+	_pickups = int(data.get("pickups", 0))
+	for entry in data.get("items", []):
+		var pos: Array = entry["pos"]
+		drop(String(entry.get("key", "")), Vector2(float(pos[0]), float(pos[1])))
+
+
 func _physics_process(delta: float) -> void:
 	if _finished or game == null:
 		return
