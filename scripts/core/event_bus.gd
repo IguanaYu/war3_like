@@ -36,6 +36,10 @@ signal level_ended(result: String)
 signal restart_requested
 signal return_to_menu_requested
 
+## "这一波没守住"面板上点了「回到存档点重打」（V3-19B）。关卡把存档点状态交给壳，
+## 壳用那个档重开一局（不结算功勋），照 restart_requested 的写法
+signal rollback_requested(state: Dictionary)
+
 ## 调数值页面改了一个数值，path 是数据路径（格式见 scripts/data/tuning.gd 文件头）。
 ## 开局时抄了一份参数的对象（场上的单位、势力 AI）监听它，调 refresh_from_data() 跟上新值
 signal tuning_changed(path: String)

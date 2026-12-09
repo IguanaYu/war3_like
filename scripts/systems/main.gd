@@ -37,6 +37,15 @@ signal restored
 
 ## 读档放回去的状态（V3-19B）。空 = 正常开新局；非空 = 重开一局照着放回去
 var saved_state: Dictionary = {}
+## 为什么读档（V3-19B）："continue"（选关画面上的「继续」）或 "rollback"（回到存档点重打），
+## 决定放回去以后左上角提示哪一句
+var restore_reason := "continue"
+## 波前存档（V3-19B）：最近的一个存档点。内存里一份，本地文件也只有一个；每一波出发前
+## seconds_before_wave 秒换一次。读档进来的那一局把它一起带回来
+var checkpoint_state: Dictionary = {}
+var checkpoint_wave_id := ""
+## 正在等玩家选“回到存档点重打 / 放弃本局”（战场停着，这一局还没算输）
+var awaiting_retry := false
 
 var level: Dictionary
 var ended := false                 # 这一关已经分出胜负，不再重复发信号
@@ -179,8 +188,20 @@ func _ready() -> void:
 	# 左上角提示一句，最后发 restored（壳用它拿掉"正在读档…"的遮罩）
 	if restoring:
 		LevelSaveScript.new().apply(self, saved_state)
-		EventBus.alert.emit("从存档继续（%s）" % GameClock.format(float(saved_state.get("time", 0.0))),
-			hero.global_position)
+		# 存档点跟着档一起回来（V3-19B）：读的就是波前的档，它自己就是当前的存档点；
+		# 读的是玩家自己存的档，用它存档时带着的那个（那时还没有存档点就是没有）
+		if String(saved_state.get("_kind", "")) == "checkpoint":
+			checkpoint_state = saved_state
+			checkpoint_wave_id = String(saved_state.get("_wave_id", ""))
+		else:
+			checkpoint_state = saved_state.get("checkpoint", {})
+			checkpoint_wave_id = String(saved_state.get("checkpoint_wave_id", ""))
+		# 左上角提示：回到存档点重打、和从「继续」读档，说的不是一句
+		if restore_reason == "rollback":
+			EventBus.alert.emit("上次这一波没守住，这次想怎么改", hero.global_position)
+		else:
+			EventBus.alert.emit("从存档继续（%s）" % GameClock.format(float(saved_state.get("time", 0.0))),
+				hero.global_position)
 		restored.emit()
 	else:
 		_publish_loadout_report()
@@ -430,12 +451,13 @@ func _process(_delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if ended or is_queued_for_deletion():
+	if ended or awaiting_retry or is_queued_for_deletion():
 		return
 	_end_timer -= delta
 	if _end_timer <= 0.0:
 		_end_timer = END_CHECK_SECONDS
 		_check_end()
+	_check_checkpoint()
 
 
 func ally_player() -> PlayerState:
@@ -466,12 +488,86 @@ func camps_cleared_by(team: PlayerState) -> int:
 # 胜负
 # ---------------------------------------------------------------------------
 
-## 敌方主基地没了算赢，友方主基地没了算输。两边同一帧都没了算输（守好自己的基地优先）
+## 敌方主基地没了算赢，友军主基地没了算输。两边同一帧都没了算输（守好自己的基地优先）。
+## 友军主基地倒下时先问一句（V3-19B）：有存档点、且那一波已经出发过，就不算输，弹面板
 func _check_end() -> void:
 	if _hall_gone("ally"):
+		if _offer_retry():
+			return
 		_end("defeat")
 	elif _hall_gone("enemy"):
 		_end("victory")
+
+
+## 波前存档（V3-19B）：最早的一波还没出发的，到“出发前 seconds_before_wave 秒”第一次成立时存一个档
+## （抄一份状态），同时写到本地。只留最近的一个：下一波的存档点到了就换掉。
+## 读档进来的那一局带着存档点，同一波的同一个时刻不会再存一遍
+func _check_checkpoint() -> void:
+	var waves := enemy_wave_controller()
+	if waves == null or not is_instance_valid(waves) or level.is_empty():
+		return
+	var all_waves: Dictionary = waves.snapshot().get("waves", {})
+	var earliest_id := ""
+	var earliest: Dictionary = {}
+	for id in all_waves:
+		var wave: Dictionary = all_waves[id]
+		if String(wave.get("state", "")) in ["active", "retreating", "resolved", "canceled"] \
+				or float(wave.get("departed_at", -1.0)) >= 0.0:
+			continue
+		if earliest.is_empty() or float(wave["launch_at"]) < float(earliest["launch_at"]):
+			earliest = wave
+			earliest_id = String(id)
+	if earliest.is_empty() or earliest_id == checkpoint_wave_id:
+		return
+	var seconds_before := float(DataRegistry.const_value("retry.seconds_before_wave", 50.0))
+	if GameClock.now < float(earliest["launch_at"]) - seconds_before:
+		return
+	checkpoint_wave_id = earliest_id
+	checkpoint_state = LevelSaveScript.new().capture(self)
+	# 波前的档自己就是当前的存档点：它里面带着的“上一个存档点”不再往下套
+	checkpoint_state.erase("checkpoint")
+	LevelSaveScript.write(String(level.get("key", "")), checkpoint_state, "checkpoint", earliest_id)
+
+
+## 友军主基地倒下时先问一句（V3-19B）：有存档点、并且存档点对应的那一波已经出发过（状态是
+## active / retreating），就不发 level_ended，停住战场、弹“这一波没守住”的面板，返回 true。
+## 没有存档点（第一波出发以前就倒了）、或者倒下和那一波无关（那一波已经打完），返回 false，照旧结算
+func _offer_retry() -> bool:
+	if checkpoint_state.is_empty() or checkpoint_wave_id.is_empty():
+		return false
+	var waves := enemy_wave_controller()
+	if waves == null or not is_instance_valid(waves):
+		return false
+	var wave: Dictionary = waves.snapshot()["waves"].get(checkpoint_wave_id, {})
+	if String(wave.get("state", "")) not in ["active", "retreating"]:
+		return false
+	awaiting_retry = true
+	hud.close_rail()
+	get_tree().paused = true
+	hud.show_retry_panel("友军主基地被拆了（%s%s）" % [GameClock.format(float(wave["launch_at"])),
+		" 的大波" if bool(wave.get("big", false)) else " 那一波"],
+		GameClock.format(float(checkpoint_state.get("time", 0.0))))
+	return true
+
+
+## 面板上点了「放弃本局」（V3-19B）：面板收掉、解除暂停，走原来的失败结算（功勋照 12 的规矩入账，存档删掉）
+func on_retry_give_up() -> void:
+	if not awaiting_retry:
+		return
+	awaiting_retry = false
+	get_tree().paused = false
+	_end("defeat")
+
+
+## 面板上点了「回到存档点重打」（V3-19B）：把存档点交给壳，壳用它重开一局；不结算功勋。
+## 解除暂停、清掉旧场景都是壳的事
+func on_retry_rollback() -> void:
+	if not awaiting_retry or checkpoint_state.is_empty():
+		return
+	awaiting_retry = false
+	# 这一局马上要被壳清掉了：从现在起不再看胜负、不再存档（免得清掉之前的那几拍又把自己判成输）
+	ended = true
+	EventBus.rollback_requested.emit(checkpoint_state.duplicate(true))
 
 
 func _hall_gone(side_name: String) -> bool:
@@ -481,6 +577,8 @@ func _hall_gone(side_name: String) -> bool:
 
 func _end(result: String) -> void:
 	ended = true
+	# 这一关结束了（赢了、放弃本局、或者没有存档点的失败）：删掉这一关的存档（V3-19B）
+	LevelSaveScript.erase(String(level.get("key", "")))
 	var waves := enemy_wave_controller()
 	if waves != null:
 		waves.shutdown()

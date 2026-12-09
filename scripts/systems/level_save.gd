@@ -96,8 +96,12 @@ static func write(level_key: String, state: Dictionary, kind: String, wave_id: S
 	}
 	var path := _path(level_key)
 	var tmp := path + ".tmp"
+	# 目录不在就先建（dir 被指到别处的时候，比如测试用的子目录）
+	if not DirAccess.dir_exists_absolute(dir):
+		DirAccess.make_dir_recursive_absolute(dir)
 	var file := FileAccess.open(tmp, FileAccess.WRITE)
 	if file == null:
+		push_warning("level_save: 存档写不进去（%s）" % path)
 		return false
 	file.store_string(JSON.stringify(payload))
 	file.close()
@@ -202,6 +206,11 @@ func capture(game: Node) -> Dictionary:
 	# 主场景自己的计数
 	state["main"] = {"kills_by_hero": game._kills_by_hero, "wave_clear_owed": game._wave_clear_owed,
 		"books_used": game._books_used, "blademasters_fallen": game._blademasters_fallen}
+	# 存档点跟着档走（V3-19B）：玩家自己存的档里带上当时的存档点，读档以后主基地倒下还能回到那里。
+	# 波前的档自己在 main._check_checkpoint() 里会把这一项擦掉（它自己就是存档点，不再往下套）
+	var checkpoint = game.get("checkpoint_state")
+	state["checkpoint_wave_id"] = String(game.get("checkpoint_wave_id"))
+	state["checkpoint"] = (checkpoint as Dictionary).duplicate(true) if checkpoint is Dictionary else {}
 	# 第 3 小块：电脑——两个势力 AI、两个军队大脑、波次导演（教学关的敌侧没有 AI 和大脑，跳过）
 	var faction_ai := {}
 	var army_brain := {}

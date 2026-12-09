@@ -23,6 +23,10 @@ func _run() -> void:
 	if tuning != null:
 		tuning.forget_saved()
 		root.get_node("DataRegistry").reload_all()
+	# 局内存档（V3-19B）：关卡一到存档点就往本地写文件。测试统一指到别的目录，别写进玩家的真目录；
+	# 跑完把目录里的档删掉（有的测试会拨时钟走过存档点）
+	var level_save_script: GDScript = load("res://scripts/systems/level_save.gd")
+	level_save_script.dir = "user://test_runs_level_save/"
 	var filter := ""
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--"):
@@ -33,4 +37,6 @@ func _run() -> void:
 	runner.logger = logger
 	var passed: bool = await runner.run_dir("res://tests/cases", filter)
 	OS.remove_logger(logger)
+	for level_key in ["tutorial", "standard", "boss"]:
+		level_save_script.erase(level_key)
 	quit(0 if passed else 1)

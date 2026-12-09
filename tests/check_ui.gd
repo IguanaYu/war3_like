@@ -27,6 +27,11 @@ func _run() -> void:
 	var save: Node = root.get_node("SaveData")
 	var real_save_path: String = save.file_path
 	save.file_path = "user://ui_check_save.json"
+	# 局内存档（V3-19B）：关卡一到存档点就往本地写文件，界面检查里指到别的目录，不写玩家的真目录
+	var level_save_script: GDScript = load("res://scripts/systems/level_save.gd")
+	level_save_script.dir = "user://ui_check_level_save/"
+	for level_key in ["tutorial", "standard", "boss"]:
+		level_save_script.erase(level_key)
 	var shell: Node = (load("res://scenes/shell.tscn") as PackedScene).instantiate()
 	root.add_child(shell)
 	var problems := 0
@@ -185,8 +190,34 @@ func _run() -> void:
 					problems += await _check(validator, "enemy wave to expansion %s" % viewport_size)
 				root.get_node("Tuning").reset_all()
 				root.size = Vector2i(1280, 720)
+	# “这一波没守住”的面板（V3-19B）：标准关走到 9:10 的存档点，10:00 的大波在场时拆掉友军主基地
+	clock.now = 550.0
+	for i in 3:
+		await physics_frame
+	clock.now = 601.0
+	for i in 3:
+		await physics_frame
+	clock.now = 620.0
+	shell.game.side("ally")["hall"].take_damage(100000.0, null, "normal", true)
+	var asked := false
+	for i in 120:
+		await physics_frame
+		if paused and shell.game.hud.is_retry_showing():
+			asked = true
+			break
+	if not asked:
+		print("  失败: 10:00 那波在场时拆掉友军主基地，没有弹“这一波没守住”的面板")
+		problems += 1
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+		root.size = viewport_size
+		await process_frame
+		await process_frame
+		problems += await _check(validator, "wave retry %s" % viewport_size)
+	root.size = Vector2i(1280, 720)
 	# 收尾：别把暂停状态留给下一次运行
 	paused = false
+	for level_key in ["tutorial", "standard", "boss"]:
+		level_save_script.erase(level_key)
 	world.reset()
 	shell.queue_free()
 	await process_frame
