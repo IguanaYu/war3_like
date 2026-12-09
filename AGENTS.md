@@ -32,7 +32,7 @@ PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的�
 | 美术来源 | `E:\godot\blender\warcraft3\renders\singles` 里 512×512 的透明渲染图，首版当占位（只读，不要改） |
 | 旧工程 | `E:\godot\rts\godot_rts_start`：以前做的 RTS，只用来借鉴思路，不复制代码 |
 | 界面校验插件 | `E:\godot\rts\godot-ui-safety`（MIT）：PR7 把它的 5 个文件复制进 `addons\ui_safety\`，原样用，不要改 |
-| 存档 | `user://war3_like_save.json`（功勋、进度、养成）。测试里把它指到别的文件，别写玩家的真存档 |
+| 存档 | `user://war3_like_save.json`（功勋、进度、养成）。测试里把它指到别的文件，别写玩家的真存档。局内存档（V3-19）是 `user://war3_like_level_<关卡 key>.json`，每一关一个：测试入口和界面检查已经把它的目录统一指到测试目录，仓库外的截图脚本要把 `LevelSave.dir` 指到别处 |
 | 调数值 | 网页：游戏里按 F8，游戏没开时双击 `tools\tune.bat`。改动存 `data/tuning.json`，能调哪些在 `data/tuning_catalog.json`。怎么用、怎么维护见 `docs/调数值手册.md`；设计见 `docs/design/数值调整方案.md` |
 
 ## 常用命令
