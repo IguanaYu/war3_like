@@ -210,7 +210,7 @@ func test_leash_and_blocked_slot_return() -> void:
 	near(guard.hp, hp_before, 0.001, "回巢途中免伤")
 	eq(camp.get_inspect_details()["status"], "resetting", "查看卡显示复位")
 	ok(await wait_until(func() -> bool: return not guard.camp_guard_returning, 240), "原槽已堵，守卫能回到备用点")
-	near(guard.hp, max_hp, 0.001, "到备用点也会回满")
+	near(guard.hp, hp_before, 0.001, "到备用点也不回血，保留剩下的血量（V3-20）")
 	ok(not PathGrid.is_solid_at(guard.guard_pos), "备用格可通行")
 	hero.global_position = CAMP_POS + Vector2(-320, 0)
 	await seconds(0.9)

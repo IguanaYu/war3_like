@@ -132,7 +132,15 @@ func test_guards_hold_their_ground_and_chase_only_so_far() -> void:
 	hero.teleport_to(CAMP_POS + Vector2(150, 0))
 	await wait_until(func() -> bool: return hero.hp < hero.max_hp() - 1.0, 120)
 	ok(hero.hp < hero.max_hp() - 1.0, "英雄靠近营地会被守卫攻击")
-	# 目标一下子跑出追击边界（320）：守卫脱战回巢
+	# 目标一下子跑出追击边界（320）：守卫脱战回巢。
+	# V3-20：回巢不回血。先让英雄停手、等飞着的弹道落地，再亲手打掉一个守卫 30 点血，
+	# 回巢以后这一截必须还在
+	hero.set_physics_process(false)
+	await frames(30)
+	var wounded = camp.guards[0]
+	wounded.take_damage(30.0, hero, "spell", true)
+	var wounded_hp: float = wounded.hp
+	ok(wounded_hp < wounded.max_hp() - 0.01, "追击边界内打掉了守卫的血")
 	hero.teleport_to(CAMP_POS + Vector2(900, 0))
 	passerby.teleport_to(CAMP_POS + Vector2(900, 200))
 	ok(await wait_until(func() -> bool:
@@ -147,9 +155,18 @@ func test_guards_hold_their_ground_and_chase_only_so_far() -> void:
 		return true, 600), "守卫都回到了营地（最多追 320 像素）")
 	ok(await wait_until(func() -> bool:
 		for g in camp.guards:
-			if is_instance_valid(g) and g.hp < g.max_hp() - 0.01:
+			if is_instance_valid(g) and g.camp_guard_returning:
 				return false
-		return true, 240), "回到站位后回满血（托管守卫不待命回血）")
+		return true, 240), "守卫都走回了站位")
+	var hp_at_post := {}
+	for g in camp.guards:
+		if is_instance_valid(g):
+			hp_at_post[g] = g.hp
+	near(wounded.hp, wounded_hp, 0.001, "打掉的那一截还在：回巢不回血")
+	await seconds(3.0)
+	for g in camp.guards:
+		if is_instance_valid(g):
+			near(g.hp, hp_at_post[g], 0.001, "回到站位 3 秒以内血量不变（待命也不回血）")
 	eq(camp.alive_guard_count(), 4, "守卫没死也不会再生成")
 
 

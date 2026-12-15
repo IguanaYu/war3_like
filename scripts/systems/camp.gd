@@ -7,7 +7,7 @@ extends Node2D
 ## 守卫：中立阵营，只主动打英雄和召唤物（AI 的部队不主动打野怪，野怪也不主动打它们，
 ##       被打了会还手），只在营地附近转。玩家把进攻信号点在营地上时守卫会被"点名"
 ##       （provoke），之后和谁都打。所有守卫都是托管守卫：目标出了追击边界就回巢，
-##       回到站位回满血，待命时不回血。守卫的行为全在 unit.gd 里，这里只负责摆人和数人头。
+##       回到站位不回血（V3-20），待命时也不回血。守卫的行为全在 unit.gd 里，这里只负责摆人和数人头。
 ## 清掉据点只给经验和玩家的金币（外加个别据点的野外补给、教学第一营的旧三选一），
 ##       各系统在 camp_capture_rewards 信号里发放（钱包在这里加钱、写战报行）。
 ## 不刷新。一个据点只能被清一次。清掉时发 EventBus.camp_captured。
@@ -88,7 +88,7 @@ func _spawn_prop() -> void:
 	add_child(prop)
 
 
-## 在营地数据的固定槽位上摆守卫，全部托管（bind_camp_guard：目标出界回巢、回到位回满血）
+## 在营地数据的固定槽位上摆守卫，全部托管（bind_camp_guard：目标出界回巢、到位不回血）
 func _spawn_guards() -> void:
 	var offsets: Array = data.get("guard_offsets", [])
 	var offset_index := 0

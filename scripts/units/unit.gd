@@ -892,7 +892,8 @@ func _tick_camp_guard_return(delta: float) -> void:
 	if _camp_return_destination != Vector2.INF and not PathGrid.is_solid_at(_camp_return_destination) \
 			and global_position.distance_squared_to(_camp_return_destination) <= 400.0:
 		camp_guard_returning = false
-		hp = max_hp()
+		# 到位不回血（V3-20）：守卫带着剩下的血量站岗，待命时也不回血。
+		# V2-05 到 V3-19 这里是 hp = max_hp()，用户 2026-12-15 试玩后定改掉
 		_clear_path()
 		_set_idle()
 		guard_pos = _camp_return_destination
