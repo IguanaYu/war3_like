@@ -27,7 +27,7 @@ func setup() -> void:
 	game = MAIN.instantiate()
 	game.level_key = "tutorial"
 	game.hero_key = "hu_archmage"
-	game.blueprint_seed_override = 20261128
+	game.round_seed_override = 20261128
 	tree.root.add_child(game)
 
 
@@ -278,7 +278,7 @@ func test_recorder_does_not_change_the_game() -> void:
 	var game_a: Node = MAIN.instantiate()
 	game_a.level_key = "tutorial"
 	game_a.hero_key = "hu_archmage"
-	game_a.blueprint_seed_override = 20261128
+	game_a.round_seed_override = 20261128
 	tree.root.add_child(game_a)
 	await frames(2)
 	await seconds(15)
@@ -295,7 +295,7 @@ func test_recorder_does_not_change_the_game() -> void:
 	var game_b: Node = MAIN.instantiate()
 	game_b.level_key = "tutorial"
 	game_b.hero_key = "hu_archmage"
-	game_b.blueprint_seed_override = 20261128
+	game_b.round_seed_override = 20261128
 	tree.root.add_child(game_b)
 	game = game_b
 	_start_recorder("")
@@ -404,7 +404,7 @@ func test_camp_ids_tell_twins_apart() -> void:
 	game = MAIN.instantiate()
 	game.level_key = "standard"
 	game.hero_key = "hu_archmage"
-	game.blueprint_seed_override = 20261128
+	game.round_seed_override = 20261128
 	tree.root.add_child(game)
 	var rec: Node = _start_recorder("")
 	await frames(2)
@@ -511,7 +511,7 @@ func test_first_fight_on_legacy_camps() -> void:
 	game = MAIN.instantiate()
 	game.level_key = "standard"
 	game.hero_key = "hu_archmage"
-	game.blueprint_seed_override = 20261128
+	game.round_seed_override = 20261128
 	tree.root.add_child(game)
 	var rec: Node = _start_recorder("")
 	await frames(2)
@@ -624,7 +624,7 @@ func test_encounters() -> void:
 	game = MAIN.instantiate()
 	game.level_key = "standard"
 	game.hero_key = "hu_archmage"
-	game.blueprint_seed_override = 20261128
+	game.round_seed_override = 20261128
 	tree.root.add_child(game)
 	var rec: Node = _start_recorder("")
 	await frames(2)

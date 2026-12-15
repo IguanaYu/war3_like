@@ -539,14 +539,16 @@ func _enemies_near(pos: Vector2, radius: float) -> int:
 
 
 ## 三选一（5.6）。第一次看到这份候选记下时间，等够才选
+## 【诊断补丁】V3-08 起清掉据点给的是“队友科技”的三选一（ally_techs），不再是建筑蓝图。
+## 临时改接 ally_techs；画像参数名和轨迹里的 kind 沿用 blueprint 的，正式更新时再定
 func _pick_blueprint() -> void:
-	if game.blueprints == null or not is_instance_valid(game.blueprints):
+	if game.ally_techs == null or not is_instance_valid(game.ally_techs):
 		return
-	var offer: Dictionary = game.blueprints.current_offer()
+	var offer: Dictionary = game.ally_techs.first_pending()
 	if offer.is_empty():
 		_offer_key = ""
 		return
-	var key := String(offer.get("camp_instance_id", "")) + "|" + str(offer.get("slot_index", -1))
+	var key := String(offer.get("source_name", "")) + "|" + str(offer.get("options", []))
 	if key != _offer_key:
 		_offer_key = key
 		_offer_seen_at = GameClock.now
@@ -561,7 +563,7 @@ func _pick_blueprint() -> void:
 		choice = String(options[_rng.randi_range(0, options.size() - 1)])
 	elif pick != "first" and options.has(pick):
 		choice = pick
-	if game.blueprints.choose(String(offer.get("camp_instance_id", "")), choice):
+	if game.ally_techs.choose(choice):
 		_offer_key = ""
 		_trace.append({"t": GameClock.now, "kind": "blueprint", "id": choice})
 

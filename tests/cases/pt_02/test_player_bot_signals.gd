@@ -59,7 +59,7 @@ func _open_level(key: String) -> void:
 	game = MAIN.instantiate()
 	game.level_key = key
 	game.hero_key = "hu_archmage"
-	game.blueprint_seed_override = 20261128
+	game.round_seed_override = 20261128
 	tree.root.add_child(game)
 
 

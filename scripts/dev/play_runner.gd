@@ -10,6 +10,9 @@ const MAIN_SCENE := "res://scenes/main.tscn"
 const PLAY_SAVE := "user://play_one_save.json"   # 这一批对局用的存档文件，不碰玩家的真存档
 const ErrorLogger := preload("res://tests/support/error_logger.gd")
 const Bot := preload("res://scripts/dev/player_bot.gd")
+const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
+## 【诊断补丁】这一批对局用的局内存档目录（V3-19B 起每一波出发前会往本地写档），不碰玩家的真目录
+const PLAY_LEVEL_SAVE_DIR := "user://play_one_level_save/"
 
 ## 2.1 表里的默认值；options 里缺的键当它用
 const DEFAULTS := {
@@ -28,6 +31,8 @@ var bot: Node = null
 var _end_result := ""                 # level_ended 记下的结果；空 = 还没分出胜负
 var _logger = null                    # 这局的引擎报错记录器；装上了才卸
 var _real_save_path := ""             # 玩家存档路径，收尾时改回去
+var _real_level_save_dir := ""        # 【诊断补丁】局内存档目录，收尾时改回去
+var _level_key := ""                  # 【诊断补丁】这一局的关卡 key，收尾时用它删掉测试目录里这一关的档
 
 
 ## 解析命令行参数（"--" 后面的那些）。不认识的参数、格式不对的值往 errors 里加一条，不中断
@@ -162,6 +167,11 @@ func run(options: Dictionary) -> Dictionary:
 	_real_save_path = SaveData.file_path
 	SaveData.file_path = PLAY_SAVE
 	SaveData.reset()
+	# 【诊断补丁】局内存档（V3-19B）：指到这一批自己的目录，先清掉这一关上一次留下的
+	_real_level_save_dir = LevelSaveScript.dir
+	LevelSaveScript.dir = PLAY_LEVEL_SAVE_DIR
+	_level_key = level
+	LevelSaveScript.erase(level)
 	var hero_key := String(opt["hero"])
 	var problem := ""
 	if not DataRegistry.meta_heroes.has(hero_key):
@@ -251,6 +261,12 @@ func run(options: Dictionary) -> Dictionary:
 	# 11 跑到分出胜负或到时间
 	var minutes: float = float(opt["minutes"])
 	while game != null and is_instance_valid(game) and not game.ended and GameClock.now < minutes * 60.0:
+		# 【诊断补丁】“这一波没守住”的面板（V3-19B）：战场停住等玩家选重打还是放弃，这期间不发 level_ended。
+		# 机器人先按「放弃本局」处理（走正式入口，这一局记成败局）；要不要让它回到存档点重打，正式更新时再定
+		if game.awaiting_retry:
+			print("PLAY ONE: 这一波没守住，机器人放弃本局")
+			game.on_retry_give_up()
+			break
 		await get_tree().physics_frame
 	# 12 结果：关卡结束了用记下的，否则是 timeout
 	var result := _end_result
@@ -344,6 +360,10 @@ func _cleanup() -> void:
 		SaveData.file_path = _real_save_path
 		SaveData.load_data()
 		_real_save_path = ""
+	if _real_level_save_dir != "":
+		LevelSaveScript.erase(_level_key)
+		LevelSaveScript.dir = _real_level_save_dir
+		_real_level_save_dir = ""
 	Tuning.forget_saved()
 	DataRegistry.reload_all()
 	if _logger != null:
