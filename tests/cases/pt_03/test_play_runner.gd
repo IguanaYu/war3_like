@@ -3,6 +3,7 @@ extends "res://tests/support/test_case.gd"
 ## run() 会改内存里的数据表和存档路径，teardown 把它们恢复干净；测试自己不开局。
 
 const Runner := preload("res://scripts/dev/play_runner.gd")
+const Bot := preload("res://scripts/dev/player_bot.gd")
 ## 测试自己的目录：不往玩家的真目录里写东西（以前记录直接写在 user:// 下，跑一次留一个文件）
 const TEST_DIR := "user://test_runs_pt/"
 const TEST_RECORD := TEST_DIR + "record.json"
@@ -80,6 +81,25 @@ func test_parse_args_reports_problems() -> void:
 	eq(first["errors"].size(), 3, "第一次 errors 有 3 条（未知参数、talent 的级数不是 1、tune 格式）")
 	var second: Dictionary = Runner.parse_args(PackedStringArray(["--tune=a=b"]))
 	eq(second["errors"].size(), 1, "第二次 errors 有 1 条（tune 的值不是数字）")
+
+
+## V3 玩法的开关（2026-12-15 加）：--bot=use_cards=true 读成布尔，和画像合在一起开关是开的；
+## 没写的还是关的。时间上限默认 30 分钟
+func test_parse_args_opens_v3_switches() -> void:
+	var options: Dictionary = Runner.parse_args(PackedStringArray([
+		"--profile=average", "--bot=use_cards=true", "--bot=use_expansion=true", "--bot=gold_reserve=100",
+	]))
+	eq(options["errors"].size(), 0, "errors 是空的")
+	eq(options["bot"], {"use_cards": true, "use_expansion": true, "gold_reserve": 100.0}, "开关读成布尔，备用金读成数字")
+	var merged: Dictionary = Bot.merged(String(options["profile"]), options["bot"])
+	ok(merged["errors"].is_empty(), "和画像合并没有错误（%s）" % str(merged["errors"]))
+	eq(bool(merged["profile"]["use_cards"]), true, "use_cards 是开的")
+	eq(bool(merged["profile"]["use_expansion"]), true, "use_expansion 是开的")
+	eq(bool(merged["profile"]["use_shop"]), false, "没写的 use_shop 还是关的")
+	near(float(merged["profile"]["gold_reserve"]), 100.0, 0.0001, "备用金是 100")
+	var plain: Dictionary = Bot.merged(String(options["profile"]), {})
+	eq(bool(plain["profile"]["use_cards"]), false, "不带 --bot 的时候 use_cards 是关的")
+	near(float(options["minutes"]), 30.0, 0.0001, "不带 --minutes 的时候默认 30 分钟")
 
 
 func test_run_without_bot_writes_record() -> void:

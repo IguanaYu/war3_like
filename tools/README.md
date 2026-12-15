@@ -69,6 +69,30 @@ python -I tools/combat_power.py fight "hu_footman*6,hu_priest*2" "or_grunt*6,or_
 
 画像里的每个参数都能用 `--bot 键=值` 临时覆盖。改这个文件重启就生效，不用重新导入。
 
+**V3 加的玩法是可选的（2026-12-15）。** 玩家在游戏里能做的这几件事机器人都会做，但默认关着，开关全关时机器人的一举一动和加这些功能以前一样。测数值时想让机器人像“会用这些玩法的玩家”，用 `--bot` 打开开关（每局用的参数记在记录的 `run_meta.bot` 里）：
+
+| 开关 | 打开以后机器人做什么 | 怎么挑（都是画像参数，也能用 `--bot` 改） |
+|---|---|---|
+| `use_cards` | 学技能抽出来的技能卡三选一，选走一张（不打开就一直留着不选） | `card_pick`：`best` 金 → 蓝 → 白 / `first` 给出的次序 / `random`；`card_delay_seconds` 看多久才选（0） |
+| `use_shop` | 英雄商店开了以后买装备（钱不够、物品栏满了、商店没开都不买） | `shop_pick`：`expensive` 买得起的最贵的一件 / `cheap` 最便宜的 / `random` |
+| `use_books` | 在英雄商店买升级书，买了当场用掉 | `book_pick`：`random` 随机升级书 / `point` 技能点书 |
+| `use_mercenaries` | 雇佣兵营地清掉以后，花玩家的钱给队友买兵 | 同 `shop_pick` |
+| `use_lab` | 实验室清掉以后，花玩家的钱给队友买科技 | 同 `shop_pick` |
+| `use_expansion` | 分矿营地清掉以后下令开矿（花的是队友的金和木，不走玩家的钱包） | `expansion_delay_seconds` 能开以后等多久（0） |
+
+花钱的规矩：一次“逛街”每家最多买一样，先自己的装备、再书、再给队友买兵和科技；逛完过 `spend_cooldown_seconds`（3）再逛；钱包里留 `gold_reserve`（0）不花。随机升级书是从已学技能的卡里抽，英雄一个技能都没学时先不买。
+
+打开开关以后三个画像的做法不一样：熟练照上表；普通拿卡拿给出的第一张、买装备捡便宜的、逛街和开矿都慢一拍；新手拿卡和买装备都乱拿、30 秒才逛一次街。
+
+```bash
+# 全打开
+--bot use_cards=true --bot use_shop=true --bot use_books=true --bot use_mercenaries=true --bot use_lab=true --bot use_expansion=true
+# 例如：普通画像，会用技能卡和商店，但钱包里留着 100 金不花
+--profile=average --bot use_cards=true --bot use_shop=true --bot gold_reserve=100
+```
+
+开关打开以后，轨迹（记录里的 `bot_trace`）多四种行：`card`（`id` 是卡的 key）、`buy`（`shop`、`id`、`price`）、`book`（`id`、`price`）、`expansion`。汇总脚本还没有按这四种行列的表，要看得直接读记录。
+
 ### 2.3 单局启动器 `tools/play_one.gd`
 
 ```bash
@@ -81,7 +105,7 @@ python -I tools/combat_power.py fight "hu_footman*6,hu_priest*2" "or_grunt*6,or_
 | `--seed=N` | 随机种子：世界随机、三选一抽签、机器人随机都用它（20261128）。同一个种子、同一套参数，两次的记录除 `wall_seconds` 外完全一样 |
 | `--profile=KEY` | 机器人画像：`expert` / `average` / `novice`；`none` 不挂机器人 |
 | `--out=路径` | 记录写到哪（不写） |
-| `--minutes=N` | 最长跑多少分钟游戏时间，提前分出胜负就提前停（20） |
+| `--minutes=N` | 最长跑多少分钟游戏时间，提前分出胜负就提前停（30） |
 | `--hero=KEY` | 英雄，直接当作已解锁：`hu_archmage` 大法师（默认）、`hu_mountain_king` 山丘之王 |
 | `--talent=KEY` | 买了的天赋格子，可写多次；V3-15 起天赋没有等级 |
 | `--item=KEY` | 开局带的装备，最多一件（`amulet` `tome` `boots` `ring` `sapphire` `blade`）；游戏里要天赋 `gen_1` 才能带，没给 `--talent=gen_1` 就当作买了 |
@@ -105,7 +129,7 @@ python -I tools/run_batch.py --out F:/godot_game/pt_runs/<实验名> [参数…]
 | `--levels a,b,c` | 关卡（三关） |
 | `--profiles a,b,c` | 画像（`expert,average,novice`；可以写 `none`） |
 | `--seeds A-B` 或 `a,b,c` | 种子，两头都算（`20261128-20261147`，20 个） |
-| `--minutes N` | 每局最长多少分钟游戏时间（20） |
+| `--minutes N` | 每局最长多少分钟游戏时间（30） |
 | `--jobs N` | 同时开几个引擎（6） |
 | `--timeout 秒` | 每局最多多少真实秒，到了连引擎一起结束、这一局算失败（900） |
 | `--tune 路径=值` | 每一局临时改一个可调数值，可写多次 |
@@ -196,7 +220,7 @@ python -I tools/combat_power.py check F:/godot_game/pt_runs/arena/out.json      
 - `per_minute`：每分钟英雄的输出、挨打、阵亡、友军损失。
 - `damage_taken_by`：英雄被哪种单位打掉多少血。
 - `timeline`：每 10 秒一行——英雄的位置、血量、法力、等级、经验，双方的金、木、兵、工人、主基地血量。版本 5 起还有玩家的钱（`gold`）、技能卡数（`cards`）、队友科技数（`techs`）、物品栏里的件数（`items`）、分矿状态（`expansion`）、场上的敌方剑圣（`enemy_hero`：几个、最高血量）。可以画曲线。
-- `bot_trace`：机器人每一步在干什么（状态变化、放技能、发信号、放弃营地、三选一）。
+- `bot_trace`：机器人每一步在干什么（状态变化、放技能、发信号、放弃营地、三选一；打开了 V3 玩法的开关以后还有选卡、买东西、开矿，见 2.2）。
 - `stuck`：连续 120 秒没进展（没清营、没升级）的时段。
 - `wall_seconds`：真实用时，**唯一和机器快慢有关的数**，比对两局时忽略。
 

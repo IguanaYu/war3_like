@@ -4,22 +4,28 @@ extends Node
 ## 配合和走位（02b）：点名营地（5.4 的 d 步）、远程英雄不被贴身（5.4 的 b2 步、5.9）、
 ## 防守信号与回防（5.10）、轨迹（5.11）；
 ## 大招（02d）：任何状态都想一想放不放——群体传送保命 / 回防、残血开天神下凡。
+## V3 的玩法（可选，2026-12-15 加，默认全关）：技能卡三选一（use_cards）、英雄商店买装备（use_shop）、
+## 买升级书（use_books）、雇佣兵营地和地精实验室（use_mercenaries、use_lab）、开矿（use_expansion）。
+## 每一项一个开关，用 --bot 键=true 打开；关着的时候机器人的一举一动和没加这些功能以前一样。
 ## 轨迹通过记录器的 extras 并进记录（03 的启动器来做）。
 ## 不进正式场景，由单局启动器（PT-03）挂到关卡场景上；测试里自己挂。
 ## 只走玩家的正式入口（PT 总览 3.4）：issue_move / issue_attack / issue_attack_move、
 ## learn_skill / cast_skill、blueprints.choose、hero_command.request_use_field_supply、
-## hero_command._send_signal；
+## hero_command._send_signal；V3 起的界面按钮调的那一批：ally_techs.choose、skill_upgrades.take、
+## shops.buy / buy_book / buy_mercenaries / buy_tech、expansions.request_build；
 ## 不直接改英雄、守卫、营地的任何状态。随机数只用自己的 _rng（种子 = 本局种子 ^
 ## "bot:画像名" 的 hash），不碰 World.rng；计时一律 GameClock.now。
 ## 规格：docs/plans/pt/02_代打机器人.md（b93529b 修订版）
 
 const PROFILE_PATH := "res://data/player_profiles.json"
+const SHOP_BUY := {"hero_shop": "buy", "mercenary": "buy_mercenaries", "lab": "buy_tech"}   # 三家商店各自的买法（界面上的按钮调的就是它们）
 
 var game: Node = null                # 关卡场景（main.gd）
 var hero = null                      # 不标类型：关卡重开时它会变成已释放的对象
 var profile: Dictionary = {}         # 合并后的参数
 var state: String = "idle"           # 现在在干什么，见 5.1
-var counts: Dictionary = {"orders": 0, "casts": 0, "signals": 0, "retreats": 0, "supplies": 0}
+var counts: Dictionary = {"orders": 0, "casts": 0, "signals": 0, "retreats": 0, "supplies": 0,
+	"cards": 0, "buys": 0}     # cards：选走的技能卡；buys：买的东西（装备、书、雇佣兵、队友科技）
 var target_camp = null               # 现在在打的营地；用之前先 is_instance_valid
 
 var _rng := RandomNumberGenerator.new()
@@ -45,6 +51,10 @@ var _last_signal_at := -INF
 var _trace: Array = []              # 轨迹
 var _last_state := ""
 var _deferred: Dictionary = {}       # 营地 id -> {"level": 升到几级再来, "until": 到什么时候无论如何再试}
+var _card_key: String = ""           # 正在等的技能卡待选（技能 | 三张卡的 key）
+var _card_seen_at: float = 0.0       # 第一次看到这份待选的时间
+var _next_spend_at: float = -INF     # 下一次逛街的时间
+var _expansion_ready_at: float = -INF  # 第一次看到分矿可以下令的时间
 
 
 ## 读画像表。读不了返回空字典，并 print 一行原因（读不懂不要让引擎打 ERROR）
@@ -162,6 +172,10 @@ func _think() -> void:
 	if now < _next_think:
 		return
 	_next_think = now + _pf("decide_seconds")
+	# V3 的玩法不占这一想：选了卡、买了东西、下了开矿令，下面照常打仗。英雄倒着、发呆也不耽误
+	_pick_card()
+	_open_expansion()
+	_spend_gold()
 	if hero.dead:
 		_was_dead = true
 		state = "dead"
@@ -591,6 +605,181 @@ func _pick_blueprint() -> void:
 	if game.ally_techs.choose(choice):
 		_offer_key = ""
 		_trace.append({"t": GameClock.now, "kind": "blueprint", "id": choice})
+
+
+## 技能卡三选一（V3-06）。use_cards 为假时什么都不做，待选一直留着（游戏里可以"稍后再选"）。
+## 第一次看到这份待选记下时间，等够 card_delay_seconds 才选；按 _card_order() 的次序试，
+## take 成功一张就停（另外两张作废是游戏自己的规则）
+func _pick_card() -> void:
+	if not _pb("use_cards"):
+		_card_key = ""
+		return
+	if game.skill_upgrades == null or not is_instance_valid(game.skill_upgrades):
+		return
+	var entry: Dictionary = game.skill_upgrades.first_pending()
+	if entry.is_empty():
+		_card_key = ""
+		return
+	var key := String(entry.get("skill", "")) + "|" + str(entry.get("cards", []))
+	if key != _card_key:
+		_card_key = key
+		_card_seen_at = GameClock.now
+	if GameClock.now - _card_seen_at < _pf("card_delay_seconds"):
+		return
+	for card_key in _card_order(entry):
+		if game.skill_upgrades.take(String(card_key)):
+			_card_key = ""
+			counts["cards"] += 1
+			_trace.append({"t": GameClock.now, "kind": "card", "id": String(card_key)})
+			return
+
+
+## 这份待选里先试哪张。best：金卡 → 蓝卡 → 白卡，同一种稀有度按给出的次序；random：用自己的随机数
+## 洗一次；其余（first）：给出的次序。已经拿过的卡（界面上灰的）take 会返回 false，自然跳过去
+func _card_order(entry: Dictionary) -> Array:
+	var cards: Array = []
+	for card_key in entry.get("cards", []):
+		cards.append(String(card_key))
+	var pick := _ps("card_pick")
+	if pick == "random":
+		_shuffle(cards)
+		return cards
+	if pick != "best":
+		return cards
+	var ordered: Array = []
+	for rarity in ["gold", "blue", "white"]:
+		for card_key in cards:
+			var card: Dictionary = DataRegistry.get_skill_upgrade(String(card_key))
+			if String(card.get("rarity", "white")) == rarity:
+				ordered.append(card_key)
+	for card_key in cards:
+		if not ordered.has(card_key):
+			ordered.append(card_key)   # 表里写了别的稀有度：排在最后，不漏
+	return ordered
+
+
+## 花钱（V3-02 的钱包，05 / 13 / 14 的商店）。四样东西各有一个开关，默认全关：use_shop 买装备、
+## use_books 买升级书、use_mercenaries 雇佣兵、use_lab 实验室里的队友科技。
+## 一次"逛街"每家最多买一样（先自己的装备、再书、再给队友买兵和科技），逛完过 spend_cooldown_seconds
+## 再逛；钱包里要留 gold_reserve 不花。买不到（没开门、钱不够）就等下一回
+func _spend_gold() -> void:
+	if not (_pb("use_shop") or _pb("use_books") or _pb("use_mercenaries") or _pb("use_lab")):
+		return
+	var shops = game.shops
+	if shops == null or not is_instance_valid(shops) or game.wallet == null or not is_instance_valid(game.wallet):
+		return
+	if GameClock.now < _next_spend_at:
+		return
+	_next_spend_at = GameClock.now + _pf("spend_cooldown_seconds")
+	if _pb("use_shop"):
+		_buy_row(shops, "hero_shop", func(row: Dictionary) -> bool:
+			return not DataRegistry.get_equipment(String(row["id"])).is_empty())
+	if _pb("use_books"):
+		_buy_book(shops)
+	if _pb("use_mercenaries"):
+		_buy_row(shops, "mercenary", Callable())
+	if _pb("use_lab"):
+		_buy_row(shops, "lab", Callable())
+
+
+## 一家商店里买一样：货架上不灰的行（留过备用金还买得起、keep 也认）按 shop_pick 挑一样。
+## expensive：最贵的；cheap：最便宜的；random：随机一样；写了别的当 expensive。
+## keep 用来把英雄商店货架上的升级书挑出去（归 use_books 管）。买成了记轨迹
+func _buy_row(shops, shop_type: String, keep: Callable) -> void:
+	if not shops.is_open(shop_type):
+		return
+	var budget: int = int(game.wallet.gold) - int(_pf("gold_reserve"))
+	var rows: Array = []
+	for row in shops.call("%s_request" % shop_type).get("rows", {}).get("buy", []):
+		if bool(row.get("disabled", true)) or not row.has("id"):
+			continue
+		var price := _row_price(row)
+		if price < 0 or price > budget:
+			continue
+		if keep.is_valid() and not keep.call(row):
+			continue
+		rows.append(row)
+	if rows.is_empty():
+		return
+	var pick := _ps("shop_pick")
+	var row: Dictionary = rows[_rng.randi_range(0, rows.size() - 1)] if pick == "random" else _priciest(rows, pick == "cheap")
+	var before: int = game.wallet.gold
+	if shops.call(String(SHOP_BUY[shop_type]), String(row["id"])):
+		counts["buys"] += 1
+		_trace.append({"t": GameClock.now, "kind": "buy", "shop": shop_type,
+			"id": String(row["id"]), "price": before - int(game.wallet.gold)})
+
+
+## 几行里最贵（或最便宜）的那一行，一样价钱取排在前面的。价钱读不出的行不参选，都读不出返回空字典
+func _priciest(rows: Array, cheapest: bool) -> Dictionary:
+	var best: Dictionary = {}
+	var best_price := -1
+	for row in rows:
+		var price := _row_price(row)
+		if price < 0:
+			continue
+		if not best.is_empty():
+			if cheapest and price >= best_price:
+				continue
+			if not cheapest and price <= best_price:
+				continue
+		best = row
+		best_price = price
+	return best
+
+
+## 货架一行的价钱：price_text 写的是"120 金"，取前面那个数。读不出返回 -1
+func _row_price(row: Dictionary) -> int:
+	var head := String(row.get("price_text", "")).split(" ")[0]
+	return head.to_int() if head.is_valid_int() else -1
+
+
+## 买一本升级书（V3-14）：book_pick 写 point 买技能点书，别的（random）买随机升级书。
+## 随机书是从已学技能的卡里抽一张，英雄一个技能都没学时买了只会换成一点技能点，那就先不买。
+## 英雄商店没开、钱不够（算上备用金）不买
+func _buy_book(shops) -> void:
+	if not shops.is_open("hero_shop"):
+		return
+	var random := _ps("book_pick") != "point"
+	if random and _learned_skill_count() == 0:
+		return
+	var book_key := "book_random" if random else "book_point"
+	if shops.book_price(book_key) > int(game.wallet.gold) - int(_pf("gold_reserve")):
+		return
+	var before: int = game.wallet.gold
+	shops.buy_book(book_key)
+	# buy_book 先扣钱、再用书：按钱包记，钱少了才算买了一本
+	var price: int = before - int(game.wallet.gold)
+	if price > 0:
+		counts["buys"] += 1
+		_trace.append({"t": GameClock.now, "kind": "book", "id": book_key, "price": price})
+
+
+## 学过的技能有几个
+func _learned_skill_count() -> int:
+	var count := 0
+	for i in hero.skill_count():
+		if hero.skill_level(i) > 0:
+			count += 1
+	return count
+
+
+## 开矿（V3-17）：分矿营地清掉以后（can_request 为真）过 expansion_delay_seconds 就下令。
+## 花的是队友的金和木，和钱包无关；下令以后状态离开 ready，不会重复下
+func _open_expansion() -> void:
+	if not _pb("use_expansion"):
+		_expansion_ready_at = -INF
+		return
+	var expansions = game.expansions
+	if expansions == null or not is_instance_valid(expansions) or not expansions.can_request():
+		_expansion_ready_at = -INF
+		return
+	if _expansion_ready_at == -INF:
+		_expansion_ready_at = GameClock.now
+	if GameClock.now - _expansion_ready_at < _pf("expansion_delay_seconds"):
+		return
+	if expansions.request_build():
+		_trace.append({"t": GameClock.now, "kind": "expansion"})
 
 
 ## 该不该撤退（5.7）。低于阈值第一次发现记下时间，过了 reaction_seconds 才返回真

@@ -15,13 +15,14 @@ const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
 const PLAY_LEVEL_SAVE_DIR := "user://play_one_level_save/"
 
 ## 2.1 表里的默认值；options 里缺的键当它用。
-## minutes 原来是 15：V3-11 的时间轴要到 16:00 的大波守住、再反攻才分得出胜负，15 分钟装不下一局，改成 20
+## minutes 原来是 15，2026-12-15 改成 30（用户定：应该达不到 30 分钟）。V3-11 的时间轴要到 16:00 的大波守住、
+## 再反攻才分得出胜负，15 分钟装不下一局；20 分钟实测也分不出（清完营地以后兽族主堡的血量一直是满的）
 const DEFAULTS := {
 	"level": "standard",
 	"seed": 20261128,
 	"profile": "none",
 	"out": "",
-	"minutes": 20.0,
+	"minutes": 30.0,
 	"hero": "hu_archmage",
 	"tag": "",
 }

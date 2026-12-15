@@ -21,7 +21,7 @@
   --levels a,b,c    关卡，默认 tutorial,standard,boss
   --profiles a,b,c  画像，默认 expert,average,novice
   --seeds A-B       种子，A-B 两头都算；或 a,b,c 逐个列。默认 20261128-20261147
-  --minutes N       每局最长多少分钟游戏时间，默认 20
+  --minutes N       每局最长多少分钟游戏时间，默认 30
   --jobs N          同时开几个引擎，默认 min(6, 处理器数)
   --timeout 秒      每局最多跑多少真实秒，超了连引擎一起结束，默认 900
   --tune 路径=值    每局都改的可调数值，可写多次；路径里的 {level} 换成这一局的关卡
@@ -528,7 +528,7 @@ def build_arg_parser():
     ap.add_argument("--levels", default=DEFAULT_LEVELS, help="关卡，逗号分隔")
     ap.add_argument("--profiles", default=DEFAULT_PROFILES, help="画像，逗号分隔")
     ap.add_argument("--seeds", default=DEFAULT_SEEDS, help="A-B 两头都算，或 a,b,c")
-    ap.add_argument("--minutes", type=float, default=20.0, help="每局最长多少分钟游戏时间")
+    ap.add_argument("--minutes", type=float, default=30.0, help="每局最长多少分钟游戏时间")
     ap.add_argument("--jobs", type=int, default=min(6, os.cpu_count() or 1),
                     help="同时开几个引擎")
     ap.add_argument("--timeout", type=float, default=900.0,
