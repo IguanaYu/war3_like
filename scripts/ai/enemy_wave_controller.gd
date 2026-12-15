@@ -1,5 +1,6 @@
 extends Node
 ## 教学关兽族驻军与预定出击。防区补位和已离营的小队拥有独立的存活记录。
+## 驻军会援护被打的本方建筑（V3-21），见 _on_building_damaged()。
 
 signal wave_state_changed(wave_id: String, state: String, at_seconds: float)
 signal garrison_refilled(source_id: String, unit_key: String, at_seconds: float)
@@ -21,6 +22,7 @@ var _target_query: Callable = Callable()   # "分矿大厅在哪"的查询（mai
 var _target_hall: Node = null       # 查询最后一次给出的、活着的分矿大厅（大厅死了以后 is_targeting() 用）
 var _peak_active := 0
 var _closed := false
+var _defending: Dictionary = {}     # 正在援护的守军：unit -> {"target": 攻击者, "center": 建筑中心, "home": 站岗点, "phase": "chase" / "return"}
 
 
 func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Node, cfg: Dictionary,
@@ -66,6 +68,7 @@ func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Nod
 
 
 func _ready() -> void:
+	World.building_damaged.connect(_on_building_damaged)
 	World.building_died.connect(_on_building_died)
 	World.unit_died.connect(_on_unit_died)
 
@@ -135,11 +138,13 @@ func _step(now: float) -> void:
 				_set_wave_state(wave, "waiting", now)
 				_publish_wave(wave, "wave_waiting", "敌军出击延后", reason)
 	_refill_garrisons(now)
+	_update_defenses()
 
 
 func shutdown() -> void:
 	_closed = true
 	set_physics_process(false)
+	_defending.clear()
 
 
 func _set_wave_state(wave: Dictionary, state: String, now: float) -> void:
@@ -402,10 +407,74 @@ func _on_building_died(building: Node, _killer) -> void:
 			for slot: Dictionary in _garrisons[source_id]["slots"]:
 				var unit = slot["unit"]
 				if _alive(unit):
+					# 先划掉援护记录，不然下一拍会被"走回站岗点"盖掉撤退命令
+					_defending.erase(unit)
 					unit.acquire_range = float(main_source.get("acquire_px", unit.acquire_range))
 					unit.guard_leash = float(main_source.get("leash_px", unit.guard_leash))
 					unit.issue_move(MAIN_RETREAT_POINT)
 		return
+
+
+## 守军援护（V3-21）：兽族的建筑被敌对单位打掉血，援护半径里的驻军都去打攻击者。
+## 驻军平时的索敌范围很小（前哨 128 像素），只认自己身边的敌人；不这样的话，
+## 站在射程边上打建筑，守军就在旁边看着。已经在追一个还活着的攻击者的不打扰
+func _on_building_damaged(building: Node, amount: float, source: Node) -> void:
+	if _closed or amount <= 0.0 or not _alive(building) or building.player != _player:
+		return
+	if not _alive(source) or source.player == null or not World.is_hostile(_player, source.player):
+		return
+	var center: Vector2 = building.center()
+	var radius := _call_px()
+	if source.global_position.distance_to(center) > radius:
+		return
+	for source_id: String in _garrisons:
+		if _lost_sources.has(source_id):
+			continue
+		for slot: Dictionary in _garrisons[source_id]["slots"]:
+			var unit = slot["unit"]
+			if not _alive(unit) or unit.global_position.distance_to(center) > radius:
+				continue
+			if _defending.has(unit) and String(_defending[unit]["phase"]) == "chase" \
+					and _alive(_defending[unit]["target"]):
+				continue
+			_defending[unit] = {"target": source, "center": center, "home": _point(slot["pos"]),
+				"phase": "chase"}
+			unit.issue_attack(source)
+
+
+## 援护半径（像素）。用到的时候才读，调数值页面改了立刻生效
+func _call_px() -> float:
+	return float(DataRegistry.constants.get("garrison", {}).get("call_px", 420.0))
+
+
+## 每一拍看一遍正在援护的守军。追的时候：攻击者没了、出了圈，或者守军自己出了圈、打完了，
+## 就走回站岗点（打完以后单位会就地待命、把脚下当成新的站岗点，所以要把它叫回去）；
+## 回的时候：到了家把站岗点对齐、划掉记录
+func _update_defenses() -> void:
+	var radius := _call_px()
+	for unit in _defending.keys():
+		if not _alive(unit):
+			_defending.erase(unit)
+			continue
+		var record: Dictionary = _defending[unit]
+		var home: Vector2 = record["home"]
+		if String(record["phase"]) == "return":
+			if not unit.is_moving():
+				if unit.global_position.distance_to(home) <= 48.0:
+					unit.guard_pos = home
+				_defending.erase(unit)
+			continue
+		var attacker = record["target"]
+		var center: Vector2 = record["center"]
+		var give_up := not _alive(attacker) or attacker.player == null \
+			or not World.is_hostile(_player, attacker.player)
+		if not give_up:
+			give_up = attacker.global_position.distance_to(center) > radius \
+				or unit.global_position.distance_to(center) > radius \
+				or unit.attack_target != attacker
+		if give_up:
+			record["phase"] = "return"
+			unit.issue_move(home)
 
 
 ## 来源被拆（V3-10）：还没出发的波改走备用路线（改道，不取消），已经在路上的不动；
@@ -667,11 +736,22 @@ func restore(data: Dictionary) -> void:
 			var saved_ready := float(saved_slot.get("ready_at", -1.0))
 			slot["ready_at"] = INF if saved_ready < 0.0 else saved_ready
 			if unit != null:
-				# 照 _spawn_guard 的做法把驻军的账接上：归导演管、索敌和追击按来源、站岗点在脚下
+				# 照 _spawn_guard 的做法把驻军的账接上：归导演管、索敌和追击按来源。
+				# 站岗点：就站在槽位附近的是原地；离得远的（V3-21：援护追出去、存档时还没回来）
+				# 回槽位去，槽位被占就用旁边的空格（和补位一个找法）。以前是站在哪儿哪儿就是新的站岗点。
+				# 回家的登记成"回"：单位走到以后会就地待命、把脚下当成站岗点，要由 _update_defenses()
+				# 到家时把站岗点对齐槽位。来源已经丢了的照旧站在原地：它们奉命撤往主堡，不能被叫回废墟
+				var home := _point(slot["pos"])
+				if _lost_sources.has(String(saved.get("source_id", ""))) \
+						or unit.global_position.distance_to(home) <= 48.0:
+					home = unit.global_position
+				else:
+					unit.issue_move(PathGrid.cell_center(PathGrid.nearest_free_cell(PathGrid.to_cell(home), 2)))
+					_defending[unit] = {"target": null, "center": home, "home": home, "phase": "return"}
 				unit.scripted = true
 				unit.acquire_range = float(source["acquire_px"])
 				unit.guard_leash = float(source["leash_px"])
-				unit.guard_pos = unit.global_position
+				unit.guard_pos = home
 	for saved_wave: Dictionary in data.get("waves", []):
 		var wave := _wave_by_id(String(saved_wave.get("id", "")))
 		if wave.is_empty():

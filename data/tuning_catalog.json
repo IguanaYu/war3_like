@@ -611,7 +611,8 @@
       {"path": "constants.expansion.account_seconds", "name_cn": "多久对一次账", "unit": "秒", "min": 0.2}
      ]
     },
-    {"name_cn": "波前存档", "items": [{"path": "constants.retry.seconds_before_wave", "name_cn": "每一波出发前多少秒存档", "unit": "秒", "min": 21, "max": 600, "effect": "restart"}]}
+    {"name_cn": "波前存档", "items": [{"path": "constants.retry.seconds_before_wave", "name_cn": "每一波出发前多少秒存档", "unit": "秒", "min": 21, "max": 600, "effect": "restart"}]},
+    {"name_cn": "守军援护", "items": [{"path": "constants.garrison.call_px", "name_cn": "援护半径", "unit": "像素", "min": 0, "note": "兽族的建筑被这么远的敌人打到时，离建筑这么近的驻军去打它，最多追到离建筑这么远"}]}
    ]
   },
   {
