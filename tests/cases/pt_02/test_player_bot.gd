@@ -154,7 +154,7 @@ func test_expert_clears_first_camp() -> void:
 	ok(not game.hero.dead, "英雄没倒")
 
 
-## 新手画像：就近走（先去巨魔哨营）、不放技能、学技能要等 10 秒
+## 新手画像：就近走（先去英雄商店营地 tutorial_shop，它离出生点最近）、不放技能、学技能要等 10 秒
 func test_novice_goes_to_nearest_camp() -> void:
 	await frames(2)
 	_open_level("tutorial")
@@ -162,10 +162,31 @@ func test_novice_goes_to_nearest_camp() -> void:
 	ok(not bot._route.is_empty(), "路线至少一座营")
 	if bot._route.is_empty():
 		return
-	eq(String(bot._route[0].camp_key), "v2_troll_watch", "就近走先去巨魔哨营（它离出生点 322 像素，斥候营 339）")
+	eq(String(bot._route[0].camp_key), "camp_shop_medium", "就近走先去英雄商店营地（tutorial_shop，V3-03 起它离出生点最近）")
 	await seconds(5)
 	eq(int(bot.counts["casts"]), 0, "新手不放技能")
 	eq(int(game.hero.skill_points), 1, "学技能还没开始（要等 10 秒）")
+
+
+## 路线要覆盖每一关的全部营地；漏写的接在最后、写错的名字被忽略。
+## 营地改过名以后（V3-03 换过一次），机器人不能再悄悄地什么都不打
+func test_route_covers_every_camp() -> void:
+	for level_key in ["tutorial", "standard", "boss"]:
+		await frames(2)
+		_open_level(level_key)
+		_attach_bot(_profile("expert", {}))
+		eq(bot._route.size(), World.camps.size(), "%s：默认路线写全了 %d 个营地" % [level_key, World.camps.size()])
+		var ids: Array[String] = []
+		for camp in bot._route:
+			if not ids.has(String(bot._camp_id(camp))):
+				ids.append(String(bot._camp_id(camp)))
+		eq(ids.size(), bot._route.size(), "%s：路线里没有重复的营地" % level_key)
+	await frames(2)
+	_open_level("standard")
+	_attach_bot(_profile("expert", {"routes": {"standard": ["std_shop", "no_such_camp"]}}))
+	eq(bot._route.size(), 8, "只写了一个营地、还写错一个：路线上还是 8 个营地")
+	eq(String(bot._camp_id(bot._route[0])), "std_shop", "写了的那个排第一")
+	ok(String(bot._camp_id(bot._route[1])) != "std_shop", "漏写的营地接在后面")
 
 
 ## 清完营发呆：发呆时长 4 秒乘 0.5 到 1.5 的随机数，最短 2 秒；
@@ -312,41 +333,43 @@ func test_expert_retreat_survives() -> void:
 		else:
 			saw_other = true
 	eq(int(hero_deaths[0]), 0, "120 秒里英雄阵亡 0 次（实际 %d）" % int(hero_deaths[0]))
-	ok(_trace_has_state("retreat", "tutorial_trolls"), "在巨魔哨营撤过（轨迹里有 state=retreat、camp=tutorial_trolls 的行）")
+	ok(_trace_has_state("retreat", "tutorial_shop"), "在英雄商店营地撤过（轨迹里有 state=retreat、camp=tutorial_shop 的行）")
 	ok(saw_retreat, "状态出现过 retreat")
 	ok(saw_other, "状态出现过不是 retreat 的（撤退结束过，人活着回来了）")
 
 
 ## 同一个营地撤够 2 次就先放着；give_up_after_retreats 为 0 就永不放弃。
 ## "放着"看两头：放着之后不再去打它；轨迹里记了放着的是哪个营地。
-## 不能看"之后状态有没有变回 camp"：撤退一结束机器人会去打路线上的下一个营地，那是对的
+## 不能看"之后状态有没有变回 camp"：撤退一结束机器人会去打路线上的下一个营地，那是对的。
+## 专门试机制：把重营地食人魔山谷排到路线最前面（1 级的英雄打不动它），不靠中营地恰好打不动
 func test_give_up_after_retreats() -> void:
 	await frames(2)
 	_open_level("tutorial")
-	_attach_bot(_profile("expert", {}))
+	_attach_bot(_profile("expert", {"routes": {"tutorial": ["tutorial_ogres", "tutorial_scouts", "tutorial_shop"]}}))
 	var waited := 0
-	while not bot._deferred.has("tutorial_trolls") and waited < 200:
+	while not bot._deferred.has("tutorial_ogres") and waited < 200:
 		await seconds(1)
 		waited += 1
-	ok(bot._deferred.has("tutorial_trolls"), "200 秒内 tutorial_trolls 被先放着（实测第 %d 秒）" % waited)
+	ok(bot._deferred.has("tutorial_ogres"), "200 秒内 tutorial_ogres 被先放着（实测第 %d 秒）" % waited)
 	var level_then := int(game.hero.level)
 	var went_back := false
 	for i in 30:
 		await seconds(1)
 		if int(game.hero.level) > level_then:
 			break   # 升了级：放出来重打是对的，不接着看
-		if _target_is("tutorial_trolls"):
+		if _target_is("tutorial_ogres"):
 			went_back = true
-	eq(went_back, false, "放着之后的 30 秒里没有再去打巨魔哨营")
+	eq(went_back, false, "放着之后的 30 秒里没有再去打食人魔山谷")
 	var give_up_rows := 0
 	for row in bot.trace():
 		if row is Dictionary and String(row.get("kind", "")) == "give_up" \
-				and String(row.get("camp", "")) == "tutorial_trolls":
+				and String(row.get("camp", "")) == "tutorial_ogres":
 			give_up_rows += 1
-	eq(give_up_rows, 1, "轨迹里“巨魔哨营先放着”的行正好一条")
+	eq(give_up_rows, 1, "轨迹里“食人魔山谷先放着”的行正好一条")
 	# 第二局：永不放弃
 	_open_level("tutorial")
-	_attach_bot(_profile("expert", {"give_up_after_retreats": 0}))
+	_attach_bot(_profile("expert", {"give_up_after_retreats": 0,
+		"routes": {"tutorial": ["tutorial_ogres", "tutorial_scouts", "tutorial_shop"]}}))
 	var deferred_seen_2 := false
 	for i in 150:
 		await seconds(1)
@@ -417,13 +440,14 @@ func test_push_waits_for_army() -> void:
 	eq(String(bot.state), "idle", "不让跟团就闲着")
 
 
-## 营地的名字把同名的两个营地分开（02c）：标准关每种营地有两个、都没有实例 id
+## 营地的名字把同 key 的两个营地分开（02c）：标准关有两个轻营地、key 相同。
+## 有实例 id 时名字就是它（V3-03 起都有）；把实例 id 抹掉，名字退回“key@x,y”，靠位置分得开
 func test_camp_names_tell_twins_apart() -> void:
 	await frames(2)
 	_open_level("standard")
 	_attach_bot(_profile("expert", {}))
 	var names: Array[String] = []
-	var ruin_names: Array[String] = []
+	var light_names: Array[String] = []
 	for camp in World.camps:
 		if not is_instance_valid(camp):
 			continue
@@ -435,12 +459,20 @@ func test_camp_names_tell_twins_apart() -> void:
 			eq(camp_name, String(camp.camp_instance_id), "有实例 id 的营地，名字就是它")
 		if not names.has(camp_name):
 			names.append(camp_name)
-		if String(camp.camp_key) == "ruin":
-			ruin_names.append(camp_name)
+		if String(camp.camp_key) == "camp_normal_light":
+			light_names.append(camp_name)
 	eq(names.size(), World.camps.size(), "8 个营地的名字各不相同")
-	eq(ruin_names.size(), 2, "标准关有两个古老废墟")
-	ok(ruin_names.has("ruin@200,700") and ruin_names.has("ruin@2360,1220"),
-		"两个废墟的名字是 ruin@200,700 和 ruin@2360,1220（实际 %s）" % str(ruin_names))
+	eq(light_names.size(), 2, "标准关有两个轻营地")
+	ok(light_names.has("std_near") and light_names.has("std_west"),
+		"两个轻营地的名字是 std_near 和 std_west（实际 %s）" % str(light_names))
+	var stripped: Array[String] = []
+	for camp in World.camps:
+		if is_instance_valid(camp) and String(camp.camp_key) == "camp_normal_light":
+			camp.camp_instance_id = ""
+			stripped.append(String(bot._camp_id(camp)))
+	eq(stripped.size(), 2, "抹掉实例 id 的还是这两个")
+	ok(stripped.size() == 2 and stripped[0] != stripped[1] and stripped[0].begins_with("camp_normal_light@"),
+		"没有实例 id 时名字是“key@x,y”，两个各不相同（实际 %s）" % str(stripped))
 
 
 ## 大招画像参数（02d）：默认开、新手关、--bot 能覆盖

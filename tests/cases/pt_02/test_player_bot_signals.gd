@@ -113,7 +113,7 @@ func test_novice_never_signals() -> void:
 
 ## 远程英雄不被贴身（5.4 的 b2 步、5.9 的 _back_off）：守卫进了 120 像素、血量低于退开线
 ## 就往营地外退 200 像素；不让退开、或者血量还没掉到退开线，就照常下攻击令。
-## 必须用 4 个守卫的巨魔哨营：斥候营只有 2 个守卫，不到 keep_distance_min_guards，照规则不退开
+## 必须用 4 个守卫的英雄商店营地（tutorial_shop）：斥候营只有 2 个守卫，不到 keep_distance_min_guards，照规则不退开
 func test_keep_distance_backs_off() -> void:
 	await frames(2)
 	# 1. 血 70%、守卫贴身：下移动令往外退，终点离营地中心比英雄当时远 150 像素以上
@@ -138,12 +138,12 @@ func test_keep_distance_backs_off() -> void:
 	eq(third["path"].is_empty(), true, "血 90% 还没到退开线，下的是攻击令（移动路径为空）")
 
 
-## 把英雄传送到巨魔哨营第一个活守卫旁边 110 像素处、血量设成给定的比例，
+## 把英雄传送到英雄商店营地第一个活守卫旁边 110 像素处、血量设成给定的比例，
 ## 直接调 _fight（不等物理帧）。返回移动路径、路径终点和英雄当时离营地中心的距离
 func _back_off_probe(hp_ratio: float) -> Dictionary:
 	var empty: Dictionary = {"path": PackedVector2Array(), "end_dist": -1.0, "hero_dist": -1.0}
-	var camp = _find_camp("tutorial_trolls")
-	ok(camp != null, "找到了巨魔哨营")
+	var camp = _find_camp("tutorial_shop")
+	ok(camp != null, "找到了英雄商店营地")
 	if camp == null:
 		return empty
 	var hero = game.hero

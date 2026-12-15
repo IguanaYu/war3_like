@@ -258,7 +258,7 @@ func test_wave_bookkeeping() -> void:
 	var record: Dictionary = rec.finish("timeout")
 	eq(record["waves"].size(), 1, "波次记录一项")
 	var wave: Dictionary = record["waves"][0]
-	eq(String(wave["id"]), "mid_03", "第一波是 mid_03")
+	eq(String(wave["id"]), "w_0300", "第一波是 w_0300（V3-10 的新时间轴按出发时间编号）")
 	near(float(wave["launch_at"]), 180.0, 0.001, "计划出发时间来自导演快照")
 	ok(absf(float(wave["warned_at"]) - 160.0) < 0.5, "预警时间和 160 相差不到 0.5")
 	ok(absf(float(wave["t_started"]) - 180.0) < 0.5, "出发时间和 180 相差不到 0.5")
@@ -413,17 +413,17 @@ func test_camp_ids_tell_twins_apart() -> void:
 	var camps: Array = record["camps"]
 	eq(camps.size(), 8, "标准关有 8 个营地")
 	var ids: Array[String] = []
-	var ruin_ids: Array[String] = []
+	var light_ids: Array[String] = []
 	for entry in camps:
 		var camp_id := String(entry["id"])
 		if not ids.has(camp_id):
 			ids.append(camp_id)
 		eq(entry["pos"].size(), 2, "每个营地都有 pos（两个数）")
-		if String(entry["key"]) == "ruin":
-			ruin_ids.append(camp_id)
+		if String(entry["key"]) == "camp_normal_light":
+			light_ids.append(camp_id)
 	eq(ids.size(), camps.size(), "8 个营地的 id 各不相同")
-	ok(ruin_ids.has("ruin@200,700") and ruin_ids.has("ruin@2360,1220"),
-		"两个古老废墟的 id 是 ruin@200,700 和 ruin@2360,1220（实际 %s）" % str(ruin_ids))
+	ok(light_ids.has("std_near") and light_ids.has("std_west"),
+		"两个同 key 的轻营地靠实例 id 分得开：std_near 和 std_west（实际 %s）" % str(light_ids))
 
 
 ## 第一次交手（01d）：英雄在“到过”的圈外打守卫也算；召唤物打的算，友军单位打的不算
@@ -431,7 +431,7 @@ func test_first_fight_without_entering() -> void:
 	var rec: Node = _start_recorder("")
 	await frames(2)
 	var scouts = _find_camp("tutorial_scouts")
-	var trolls = _find_camp("tutorial_trolls")
+	var trolls = _find_camp("tutorial_shop")
 	var ogres = _find_camp("tutorial_ogres")
 	ok(scouts != null and trolls != null and ogres != null, "找到了三个营地")
 	if scouts == null or trolls == null or ogres == null:
@@ -488,7 +488,7 @@ func test_first_fight_without_entering() -> void:
 	var by_id: Dictionary = {}
 	for entry: Dictionary in record["camps"]:
 		by_id[String(entry["id"])] = entry
-	eq(float(by_id["tutorial_trolls"].get("first_fight_at", 0.0)), -1.0,
+	eq(float(by_id["tutorial_shop"].get("first_fight_at", 0.0)), -1.0,
 		"友军单位打的：巨魔哨营没有交手记录")
 	ok(float(by_id["tutorial_scouts"].get("first_fight_at", -1.0)) >= 0.0,
 		"英雄在圈外打的：斥候营记了交手")
@@ -498,9 +498,9 @@ func test_first_fight_without_entering() -> void:
 		"召唤物打的：食人魔山谷记了交手")
 
 
-## 第一次交手在老式营地上也认得出守卫（01e）：标准和 Boss 关的守卫不是托管守卫，身上没有
-## camp_guard，记录器靠营地的守卫名单也能找到营地；同名的两个营地各记各的
-func test_first_fight_on_legacy_camps() -> void:
+## 第一次交手在标准关的营地上也记得上：V3-03 起三关的守卫一样带营地标记（01e 说的“老式营地”
+## 已经没有了，记录器靠营地守卫名单找营地的这条路留着当保险）；同 key 的两个营地各记各的
+func test_first_fight_on_standard_camps() -> void:
 	# 换成标准关（setup() 开的是教学关）
 	if game != null and is_instance_valid(game):
 		game.free()
@@ -515,31 +515,34 @@ func test_first_fight_on_legacy_camps() -> void:
 	tree.root.add_child(game)
 	var rec: Node = _start_recorder("")
 	await frames(2)
-	var ruin = null
+	var near = null
 	for camp in World.camps:
-		if is_instance_valid(camp) and String(camp.camp_key) == "ruin" \
-				and camp.global_position.distance_to(Vector2(200.0, 700.0)) < 1.0:
-			ruin = camp
+		if is_instance_valid(camp) and String(camp.camp_instance_id) == "std_near":
+			near = camp
 			break
-	ok(ruin != null, "找到了近处的古老废墟（ruin@200,700）")
-	if ruin == null:
+	ok(near != null, "找到了标准关近处的轻营地（std_near）")
+	if near == null:
 		return
-	var guard = _first_guard(ruin)
-	ok(guard != null, "废墟里有活着的守卫")
+	var guard = _first_guard(near)
+	ok(guard != null, "营地里有活着的守卫")
 	if guard == null:
 		return
-	ok(guard.get("camp_guard") == null, "老式营地的守卫身上没有 camp_guard，不用挪英雄，打了就生效")
+	# V3-03 起三关的守卫一样带营地标记：英雄得在追击范围里，打了才算交手（同 test_first_fight_without_entering）
+	ok(guard.get("camp_guard") != null, "标准关营地的守卫身上带 camp_guard（V3-03 起三关一样）")
+	var toward: Vector2 = (game.hero.global_position - near.global_position).normalized()
+	game.hero.teleport_to(near.global_position + toward * 230.0)
+	await frames(2)
 	guard.take_damage(10.0, game.hero)
 	await frames(2)
 	var record: Dictionary = rec.finish("timeout")
 	var by_id: Dictionary = {}
 	for entry: Dictionary in record["camps"]:
 		by_id[String(entry["id"])] = entry
-	ok(float(by_id.get("ruin@200,700", {}).get("first_fight_at", -1.0)) >= 0.0,
-		"老式营地也记了交手：ruin@200,700 的 first_fight_at 不小于 0（实际 %s）"
-		% str(by_id.get("ruin@200,700", {}).get("first_fight_at", "没有这一项")))
-	eq(float(by_id.get("ruin@2360,1220", {}).get("first_fight_at", 0.0)), -1.0,
-		"同名的另一个没被带上：ruin@2360,1220 还是 -1")
+	ok(float(by_id.get("std_near", {}).get("first_fight_at", -1.0)) >= 0.0,
+		"标准关的营地也记了交手：std_near 的 first_fight_at 不小于 0（实际 %s）"
+		% str(by_id.get("std_near", {}).get("first_fight_at", "没有这一项")))
+	eq(float(by_id.get("std_west", {}).get("first_fight_at", 0.0)), -1.0,
+		"同 key 的另一个没被带上：std_west 还是 -1")
 
 
 ## 放技能前后的战况（01f）：放一次召唤技能，开一条，before 里没有召唤物、after 里有

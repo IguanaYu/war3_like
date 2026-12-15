@@ -7,9 +7,9 @@
   "daze_after_respawn": 1.0,
   "route": "briefing",
   "routes": {
-   "tutorial": ["tutorial_scouts", "tutorial_trolls", "tutorial_ogres"],
-   "standard": ["ruin", "troll_tribe", "gnoll_camp", "boss_camp"],
-   "boss": ["ruin", "gnoll_camp", "troll_tribe", "boss_camp"]
+   "tutorial": ["tutorial_scouts", "tutorial_shop", "tutorial_ogres"],
+   "standard": ["std_near", "std_west", "std_shop", "std_north", "std_merc", "std_mine", "std_corner", "std_lab"],
+   "boss": ["boss_near", "boss_west", "boss_merc", "boss_north", "boss_mine", "boss_corner", "boss_shop", "boss_lab"]
   },
   "learn_delay_seconds": 0.0,
   "cast_mode": "smart",

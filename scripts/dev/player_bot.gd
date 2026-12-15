@@ -233,19 +233,44 @@ func _build_route() -> void:
 		_shuffle(_route)
 
 
-## 列表里的名字可以是营地的 id 或 key；同一类营地有多个时，离出生点近的排前面
+## 列表里的名字可以是营地的 id 或 key；同一类营地有多个时，离出生点近的排前面。
+## 没对上任何营地的名字、没写进列表的营地，都打一行出来；漏掉的营地接在路线最后（离前一个营地近的排前面）。
+## 不这样做的话，营地改了名机器人会悄悄地什么都不打（V3-03 换过一次营地的名字）
 func _route_from_names(names: Array, camps: Array, spawn: Vector2) -> Array:
 	var route: Array = []
+	var missing: Array[String] = []
 	for name_value in names:
 		var wanted := String(name_value)
 		var matches: Array = []
 		for camp in camps:
 			if String(camp.camp_instance_id) == wanted or String(camp.camp_key) == wanted:
 				matches.append(camp)
+		if matches.is_empty():
+			missing.append(wanted)
 		if matches.size() > 1:
 			matches.sort_custom(func(a, b):
 				return a.global_position.distance_to(spawn) < b.global_position.distance_to(spawn))
 		route.append_array(matches)
+	var left: Array = []
+	var unlisted: Array[String] = []
+	for camp in camps:
+		if not route.has(camp):
+			left.append(camp)
+			unlisted.append(String(camp.camp_instance_id))
+	var from := spawn
+	if not route.is_empty():
+		from = route[-1].global_position
+	while not left.is_empty():
+		var next = _nearest(left, from)
+		if next == null:
+			break
+		route.append(next)
+		left.erase(next)
+		from = next.global_position
+	if not missing.is_empty():
+		print("PLAYER BOT: 路线里没有对上营地的名字（已忽略）：%s" % ", ".join(missing))
+	if not unlisted.is_empty():
+		print("PLAYER BOT: 没写进路线、接在最后的营地：%s" % ", ".join(unlisted))
 	return route
 
 
