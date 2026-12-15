@@ -5,9 +5,10 @@ extends "res://tests/support/test_case.gd"
 
 const Recorder := preload("res://scripts/dev/run_recorder.gd")
 const MAIN := preload("res://scenes/main.tscn")
-## 起正式关卡的测试把存档指到别的文件，别写玩家的真存档
-const TEST_SAVE := "user://test_pt_01_save.json"
-const TEST_RECORD := "user://test_pt_01_record.json"
+## 测试自己的目录：存档、记录都不写玩家的真目录
+const TEST_DIR := "user://test_runs_pt/"
+const TEST_SAVE := TEST_DIR + "save_01.json"
+const TEST_RECORD := TEST_DIR + "record_01.json"
 
 var game: Node = null
 var real_save_path: String = ""
@@ -19,6 +20,7 @@ func setup() -> void:
 	World.rng.seed = 20261128
 	tree.paused = false
 	tree.root.size = Vector2i(1280, 720)
+	DirAccess.make_dir_recursive_absolute(TEST_DIR)
 	real_save_path = SaveData.file_path
 	SaveData.file_path = TEST_SAVE
 	SaveData.reset()
@@ -484,7 +486,7 @@ func test_first_fight_without_entering() -> void:
 		trolls_guard.take_damage(10.0, ally_unit)
 	await frames(1)
 	var record: Dictionary = rec.finish("timeout")
-	eq(int(record["version"]), 4, "记录版本是 4（01f、01g 起顶层多了 skill_casts、encounters）")
+	eq(int(record["version"]), 5, "记录版本是 5（V3 的玩法都记上了；01f、01g 起顶层多了 skill_casts、encounters）")
 	var by_id: Dictionary = {}
 	for entry: Dictionary in record["camps"]:
 		by_id[String(entry["id"])] = entry
@@ -560,7 +562,7 @@ func test_skill_cast_before_after() -> void:
 	ok(game.hero.learn_skill(summon_index) and game.hero.cast_skill(summon_index), "学了并放了召唤技能")
 	await seconds(7)
 	var record: Dictionary = rec.finish("timeout")
-	eq(int(record["version"]), 4, "记录版本是 4")
+	eq(int(record["version"]), 5, "记录版本是 5")
 	var casts: Array = record["skill_casts"]
 	eq(casts.size(), 1, "skill_casts 一条（实际 %d）" % casts.size())
 	if casts.is_empty():
@@ -699,3 +701,55 @@ func test_encounters() -> void:
 		if is_instance_valid(node):
 			node.set_physics_process(true)
 			node.set_process(true)
+
+
+## V3 的玩法都记上了（记录版本 5）：钱包每变一次、每个存档点、敌方剑圣、终局各系统的状态、时间线每行的新列
+func test_records_v3_systems() -> void:
+	var rec: Node = _start_recorder("")
+	await frames(2)
+	ok(game.wallet != null and is_instance_valid(game.wallet), "关卡有钱包")
+	if game.wallet == null or not is_instance_valid(game.wallet):
+		return
+	var gold_before := int(game.wallet.gold)
+	game.wallet.add(50, "test")
+	# 摆一个存档点（真要到波前 50 秒才换，这里直接写）和一个场上的敌方剑圣
+	game.checkpoint_wave_id = "w_test"
+	game.checkpoint_state = {"time": 5.0}
+	var enemy_player = game.side("enemy")["player"]
+	var bm = World.spawn_unit("or_blademaster", enemy_player, game.hero.global_position + Vector2(700.0, 0.0))
+	ok(bm != null and is_instance_valid(bm), "场上有一个敌方剑圣")
+	await seconds(1.5)
+	if bm != null and is_instance_valid(bm):
+		bm.die(game.hero)
+	await frames(2)
+	var record: Dictionary = rec.finish("timeout")
+	eq(int(record["version"]), 5, "记录版本是 5")
+	var economy: Array = record.get("economy", [])
+	ok(economy.size() >= 1, "钱包的变动记了至少一笔（实际 %d 笔）" % economy.size())
+	var has_50 := false
+	for row in economy:
+		if int(row.get("delta", 0)) >= 50:
+			has_50 = true
+	ok(has_50, "其中有一笔是加 50")
+	var checkpoints: Array = record.get("checkpoints", [])
+	eq(checkpoints.size(), 1, "存档点记了一个（实际 %d 个）" % checkpoints.size())
+	if checkpoints.size() == 1:
+		eq(String(checkpoints[0].get("wave_id", "")), "w_test", "存档点对应 w_test")
+	var systems: Dictionary = record.get("systems", {})
+	for key in ["wallet", "inventory", "loot", "shops", "cards", "techs", "expansion"]:
+		ok(systems.has(key), "终局的 systems 里有 %s" % key)
+	ok(JSON.parse_string(JSON.stringify(record)) is Dictionary, "整份记录能存成 JSON 再读回来")
+	var hero_block: Dictionary = record.get("enemy_hero", {})
+	ok(float(hero_block.get("first_seen_at", -1.0)) >= 0.0,
+		"记了剑圣第一次出现在场上（实际 %s）" % str(hero_block.get("first_seen_at")))
+	var downs: Array = hero_block.get("down", [])
+	eq(downs.size(), 1, "剑圣倒下记了一笔（实际 %d 笔）" % downs.size())
+	if downs.size() == 1:
+		eq(String(downs[0].get("killer", "")), "hu_archmage", "打死剑圣的是英雄")
+	var last: Dictionary = record["timeline"][-1]
+	for key in ["gold", "cards", "techs", "items", "expansion", "enemy_hero"]:
+		ok(last.has(key), "时间线每行有 %s" % key)
+	ok(int(last.get("gold", -1)) >= gold_before + 50,
+		"时间线最后一行的 gold 是加过 50 的（实际 %s）" % str(last.get("gold")))
+	var hero_row: Dictionary = last.get("enemy_hero", {})
+	eq(int(hero_row.get("alive", -1)), 0, "时间线最后一行：剑圣已经倒下，场上 0 个（实际 %s）" % str(hero_row))

@@ -5,7 +5,10 @@ extends Node
 ## 挂着它和没挂，对局结果必须一样：这里不改任何游戏状态、不发信号、不碰 World.rng。
 ## 规格：docs/plans/pt/01_对局记录器.md
 
-const VERSION := 4                     # 4：记录顶层多了 skill_casts、encounters（01f、01g）；3：营地条目多了 first_fight_at（01d）
+const VERSION := 5                     # 5：顶层多了 economy、systems、checkpoints、enemy_hero，时间线每行多了钱、卡、科技、装备、分矿、剑圣
+                                      #    （V3 的玩法）；营地的 kind 是 V3-03 的五种类型。
+                                      # 4：记录顶层多了 skill_casts、encounters（01f、01g）；3：营地条目多了 first_fight_at（01d）
+const ENEMY_HERO_KEY := "or_blademaster"   # 敌方前线英雄剑圣（V3-18）的单位 key
 const SAMPLE_SECONDS := 1.0            # 多少游戏秒采一次样
 const DEFAULT_STUCK_SECONDS := 120.0   # 连续这么多秒没进展算"卡住"
 const COMBAT_MEMORY_SECONDS := 3.0     # 最近一次交战后这么多秒内算"在打架"
@@ -57,6 +60,10 @@ var _open_casts: Array = []            # 还开着（6 秒窗口没到）的技�
 var _skill_casts: Array = []           # 已关掉的技能记录（01f）
 var _open_encounters: Array = []       # 还开着（8 秒没到）的遭遇战（01g）
 var _encounters: Array = []            # 已结束的遭遇战（01g）
+var _economy: Array = []               # 钱包每次变动 {t, delta, gold}（V3-02）
+var _checkpoints: Array = []           # 每个存档点 {t, wave_id, state_time}（V3-19B）
+var _checkpoint_seen: String = ""      # 已经记过的存档点是哪一波的
+var _enemy_hero: Dictionary = {"first_seen_at": -1.0, "down": []}   # 敌方剑圣（V3-18）：第一次出现在场上、每次倒下
 
 
 ## 启动参数里有 --record 或 --out= 才挂记录器
@@ -135,6 +142,8 @@ func setup(game_node: Node) -> void:
 	World.unit_damaged.connect(_on_unit_damaged)
 	game.hero.skill_cast.connect(_on_skill_cast)
 	game.hero.respawned.connect(_on_hero_respawned)
+	if game.wallet != null and is_instance_valid(game.wallet):
+		game.wallet.changed.connect(_on_wallet_changed)
 	if _army_brain != null and is_instance_valid(_army_brain):
 		_army_brain.state_changed.connect(_on_army_state)
 	_try_connect_director()
@@ -164,6 +173,9 @@ func _exit_tree() -> void:
 	if game != null and is_instance_valid(game) and game.hero != null and is_instance_valid(game.hero) \
 			and game.hero.skill_cast.is_connected(_on_skill_cast):
 		game.hero.skill_cast.disconnect(_on_skill_cast)
+	if game != null and is_instance_valid(game) and game.wallet != null and is_instance_valid(game.wallet) \
+			and game.wallet.changed.is_connected(_on_wallet_changed):
+		game.wallet.changed.disconnect(_on_wallet_changed)
 	if _army_brain != null and is_instance_valid(_army_brain) and _army_brain.state_changed.is_connected(_on_army_state):
 		_army_brain.state_changed.disconnect(_on_army_state)
 	if _director_connected and game != null and is_instance_valid(game):
@@ -209,6 +221,7 @@ func _physics_process(delta: float) -> void:
 			_next_sample_at = GameClock.now   # 时钟被拨快了（测试里会这样）：对齐，不补采样
 		else:
 			_classify_sample()
+			_tick_systems()
 			_next_sample_at += SAMPLE_SECONDS
 	# 4 阵亡后的补记：respawn_seconds 这一帧才从英雄身上读得到
 	if _pending_respawn and hero != null:
@@ -359,6 +372,10 @@ func finish(result: String) -> Dictionary:
 		"stuck": stuck,
 		"skill_casts": _skill_casts,
 		"encounters": _encounters,
+		"economy": _economy,
+		"systems": _systems_snapshot(),
+		"checkpoints": _checkpoints,
+		"enemy_hero": _enemy_hero,
 		"wall_seconds": float(Time.get_ticks_msec() - _start_ms) / 1000.0,
 	}
 	# extras（01b）：值是 Callable 就调一次，结果放进记录顶层；不是 Callable 的跳过
@@ -447,11 +464,30 @@ func _timeline_row() -> Dictionary:
 		"ally": _timeline_side_row("ally"),
 		"enemy": _timeline_side_row("enemy"),
 		"camps_cleared": 0,
+		# V3 的玩法：玩家的钱、技能卡、队友科技、物品栏里的件数、分矿状态、场上的敌方剑圣
+		"gold": -1, "cards": -1, "techs": -1, "items": -1, "expansion": "", "enemy_hero": {"alive": 0, "hp": -1.0},
 	}
 	if game != null and is_instance_valid(game):
 		row["camps_cleared"] = game.camps_cleared_by(game.ally_player())
+		if game.wallet != null and is_instance_valid(game.wallet):
+			row["gold"] = int(game.wallet.gold)
+		if game.skill_upgrades != null and is_instance_valid(game.skill_upgrades):
+			row["cards"] = (game.skill_upgrades.owned_cards() as Array).size()
+		if game.ally_techs != null and is_instance_valid(game.ally_techs):
+			row["techs"] = (game.ally_techs.owned_techs() as Array).size()
+		if game.expansions != null and is_instance_valid(game.expansions):
+			row["expansion"] = String(game.expansions.status())
+		var alive := 0
+		var hp := -1.0
+		for unit in World.units:
+			if not unit.dead and _is_enemy_hero(unit):
+				alive += 1
+				hp = maxf(hp, _node_hp_ratio(unit))
+		row["enemy_hero"] = {"alive": alive, "hp": hp}
 		if game.hero != null and is_instance_valid(game.hero):
 			var hero = game.hero
+			if hero.items != null and is_instance_valid(hero.items):
+				row["items"] = int(hero.items.used())
 			var mana_max: float = hero.max_mana()
 			row["hero"] = {
 				"x": hero.global_position.x,
@@ -562,6 +598,12 @@ func _on_unit_died(unit, killer) -> void:
 		var bin: Dictionary = _minute_bin()
 		bin["hero_deaths"] = int(bin["hero_deaths"]) + 1
 		return
+	# 敌方剑圣倒下（V3-18）：记时间和是谁打死的
+	if _is_enemy_hero(unit):
+		var hero_killer := ""
+		if killer != null and is_instance_valid(killer) and killer.get("stats") != null:
+			hero_killer = String(killer.stats.key)
+		(_enemy_hero["down"] as Array).append({"t": GameClock.now, "killer": hero_killer})
 	if not is_instance_valid(unit):
 		return
 	var stats = unit.get("stats")
@@ -910,3 +952,59 @@ func _on_wave_state(id, state, at) -> void:
 
 func _on_level_ended(result) -> void:
 	finish(String(result))
+
+
+# ---------------------------------------------------------------------------
+# V3 的玩法（钱、装备、技能卡、队友科技、分矿、剑圣、存档点）
+# ---------------------------------------------------------------------------
+
+## 钱包每变一次记一笔（V3-02）：多少游戏秒、变了多少、变完有多少
+func _on_wallet_changed(gold: int, delta: int) -> void:
+	if finished:
+		return
+	_economy.append({"t": GameClock.now, "delta": delta, "gold": gold})
+
+
+## 每个采样看一次：存档点换了没有（V3-19B，每一波出发前换一次）、敌方剑圣是不是第一次出现在场上（V3-18）
+func _tick_systems() -> void:
+	if game == null or not is_instance_valid(game):
+		return
+	var wave_id := String(game.checkpoint_wave_id)
+	if wave_id != "" and wave_id != _checkpoint_seen:
+		_checkpoint_seen = wave_id
+		_checkpoints.append({"t": GameClock.now, "wave_id": wave_id,
+			"state_time": float(game.checkpoint_state.get("time", -1.0))})
+	if float(_enemy_hero["first_seen_at"]) < 0.0:
+		for unit in World.units:
+			if not unit.dead and _is_enemy_hero(unit):
+				_enemy_hero["first_seen_at"] = GameClock.now
+				break
+
+
+## 这个单位是不是敌方剑圣（不管死没死：阵亡那一刻也要认得出来）
+func _is_enemy_hero(unit) -> bool:
+	return is_instance_valid(unit) and unit.get("stats") != null and String(unit.stats.key) == ENEMY_HERO_KEY
+
+
+## 终局时各系统的状态，都是系统自己的 snapshot()（存档功能用的那一份纯数据）：
+## 钱包（收入按来源、花在自己和队友身上各多少）、物品栏和地上的装备、商店（开了哪几家、买了几次卖了几次）、
+## 技能卡（拿了哪些、抽了几次、书）、队友科技（拿了哪些、还有几份没选）、分矿（状态、投了多少）
+func _systems_snapshot() -> Dictionary:
+	var out: Dictionary = {}
+	if game == null or not is_instance_valid(game):
+		return out
+	if game.wallet != null and is_instance_valid(game.wallet):
+		out["wallet"] = game.wallet.snapshot()
+	if game.hero != null and is_instance_valid(game.hero) and game.hero.items != null and is_instance_valid(game.hero.items):
+		out["inventory"] = Array(game.hero.items.slots)
+	if game.item_loot != null and is_instance_valid(game.item_loot):
+		out["loot"] = game.item_loot.snapshot()
+	if game.shops != null and is_instance_valid(game.shops):
+		out["shops"] = game.shops.snapshot()
+	if game.skill_upgrades != null and is_instance_valid(game.skill_upgrades):
+		out["cards"] = game.skill_upgrades.snapshot()
+	if game.ally_techs != null and is_instance_valid(game.ally_techs):
+		out["techs"] = game.ally_techs.snapshot()
+	if game.expansions != null and is_instance_valid(game.expansions):
+		out["expansion"] = game.expansions.snapshot()
+	return out
