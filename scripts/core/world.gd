@@ -38,6 +38,7 @@ var map_rect: Rect2 = Rect2(0, 0, 2560, 1920)
 var unit_root: Node2D              # 所有单位挂在这下面（开了 y 排序，下面的挡住上面的）
 var level_root: Node               # 这一关的 AI 节点等挂在下面，重开时整个释放
 var rng := RandomNumberGenerator.new()
+var next_unit_index: int = 0       # 下一个出生号（V3-19B）：register_unit() 里发号，读档放完以后接着它往后数
 var _next_slot: int = 0            # 工人采集站位的轮转槽位
 
 
@@ -77,6 +78,7 @@ func reset(immediate: bool = true) -> void:
 	resource_nodes = []
 	camps = []
 	players = []
+	next_unit_index = 0
 	_next_slot = 0
 	# 清掉残留的单位节点（尸体等）
 	for child in unit_root.get_children().duplicate():
@@ -222,6 +224,9 @@ func _spot_is_clear(spot: Vector2, radius: float) -> bool:
 func register_unit(unit: Node) -> void:
 	if units.has(unit):
 		return
+	# 出生号（V3-19B）：按生成的先后发。读档放回的单位在放回去以后会把号改成存档里的
+	unit.spawn_index = next_unit_index
+	next_unit_index += 1
 	units.append(unit)
 	if unit.player != null:
 		unit.player.food_used += unit.stats.food
@@ -269,6 +274,14 @@ func register_camp(camp: Node) -> void:
 
 func unregister_camp(camp: Node) -> void:
 	camps.erase(camp)
+
+
+## 按出生号找单位（V3-19B 存档用）。找不到或已经释放返回 null
+func unit_by_index(index: int) -> Node:
+	for u in units:
+		if is_instance_valid(u) and not u.dead and u.spawn_index == index:
+			return u
+	return null
 
 
 ## 有单位死亡时，把经验发给击杀方阵营里、离死亡地点不远的英雄（PR5）。

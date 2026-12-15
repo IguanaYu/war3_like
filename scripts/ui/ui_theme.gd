@@ -17,6 +17,24 @@ const COLOR_ALLY := Color(0.25, 0.55, 1.0)
 const COLOR_ENEMY := Color(1.0, 0.25, 0.2)
 const COLOR_NEUTRAL := Color(0.85, 0.75, 0.3)
 
+## 右上角这一列的坐标（1280×720 下）。宽 352、右边距 8，也就是 x 920–1272
+const RAIL := {
+	"width": 352.0,
+	"right": 8.0,
+	"toolbar_top": 120.0,     # 工具栏，高 36
+	"row_height": 32.0,       # 下面两行每一行的高
+	"shop_top": 160.0,        # 商店行
+	"pending_top": 196.0,     # 待选行
+	"card_top": 232.0,        # 战报卡 / 战报详情
+	"card_height": 160.0,
+	"drawer_top": 232.0,      # 抽屉：打开时占这一整块
+	"drawer_bottom": 644.0,
+	# 抽屉比上面几行窄 24：英雄面板在 1280 宽下是 x 283–940，抽屉按 352 宽（从 920 起）会压住
+	# 面板右上角 20 像素（第 4 个技能按钮被截掉一截）。328 宽（x 944–1272）和下面的查看卡对齐
+	"drawer_width": 328.0,
+	"inspect_top": 400.0,     # 查看卡，到 644
+}
+
 static var _theme: Theme = null
 
 

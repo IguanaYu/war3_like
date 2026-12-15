@@ -76,7 +76,7 @@ func test_pick_inspectable() -> void:
 	var b = World.spawn_building("hu_farm", ally, Rect2i(4, 40, 2, 2), 1.0)
 	await frames(1)
 	eq(World.pick_inspectable_at(b.center()), b, "点选建筑")
-	var camp = World.spawn_camp("gnoll_camp", Vector2(1000, 400))
+	var camp = World.spawn_camp("camp_normal_medium", Vector2(1000, 400))
 	await frames(1)
 	eq(World.pick_inspectable_at(camp.global_position), camp, "点选营地")
 	eq(World.pick_inspectable_at(Vector2(50, 50)), null, "空地没有对象")

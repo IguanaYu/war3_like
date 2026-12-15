@@ -95,7 +95,8 @@ func refresh() -> void:
 		_level_label.text = "满级"
 	else:
 		_level_label.text = "未学" if learned == 0 else "%d 级" % learned
-	var total: float = data.cooldown(learned) if learned > 0 else 0.0
+	# 冷却总时长走 SkillRuntime：吃"暴雪连发"这类卡改的冷却倍率
+	var total: float = _hero.skill_runtime(index).cooldown_total() if learned > 0 else 0.0
 	_cooldown_fraction = clampf(_cooldown_seconds / total, 0.0, 1.0) if total > 0.0 else 0.0
 	# 没学、或者死了：变灰
 	modulate = Color(1, 1, 1) if learned > 0 and not _hero.dead else Color(0.6, 0.6, 0.6)

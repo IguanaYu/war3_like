@@ -7,8 +7,8 @@
   "armor_per_agi": 0.3,
   "start_skill_points": 1,
   "points_per_level": 1,
-  "skill_min_hero_level": [1, 3, 5],
-  "ultimate_min_hero_level": [6, 7, 8],
+  "skill_min_hero_level": [1, 3, 5, 7, 9],
+  "ultimate_min_hero_level": [6, 11, 16],
   "respawn_base_seconds": 15,
   "respawn_seconds_per_level": 2
  },

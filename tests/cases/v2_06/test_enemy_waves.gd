@@ -46,10 +46,10 @@ func _at(time: float) -> Dictionary:
 
 
 func test_asymmetric_layout() -> void:
-	eq(World.buildings_of(enemy["player"]).size(), 7, "兽族七栋建筑")
+	eq(World.buildings_of(enemy["player"]).size(), 9, "兽族九栋建筑（V3-18 给剑圣多留了一个地堡）")
 	eq(World.alive_units_of(enemy["player"]).size(), 6, "六名开局守卫")
 	eq(enemy["player"].food_used, 15, "驻军人口")
-	eq(enemy["player"].food_cap, 31, "建筑人口")
+	eq(enemy["player"].food_cap, 51, "建筑人口（主堡 11 + 四个地堡 40）")
 	eq(enemy["ai"], null, "无经济 AI")
 	eq(enemy["army"], null, "无普通军队大脑")
 	ok(enemy["hall"] != enemy["structures"]["mid_post"], "前哨独立于主堡")
@@ -62,21 +62,21 @@ func test_asymmetric_layout() -> void:
 
 
 func test_first_forecast_and_launch_exact_boundaries() -> void:
-	eq(_at(159.95)["forecast"], {}, "2:40 前未预警")
+	eq(String(_at(159.95)["forecast"]["state"]), "scheduled", "2:40 前是平时的预告，未预警")
 	var forecast: Dictionary = _at(160.0)["forecast"]
 	eq(forecast["state"], "warned", "2:40 预警")
 	eq(forecast["seconds_left"], 20.0, "预警提前20秒")
 	eq(_at(179.95)["launched_count"], 0, "3:00 前未出击")
 	var result := _at(180.0)
 	eq(result["launched_count"], 1, "整组首波出击")
-	eq(result["waves"]["mid_03"]["departed_count"], 3, "首波3名")
-	eq(enemy["player"].food_used, 23, "进攻部队占用人口")
-	eq(transitions, ["mid_03:warned", "mid_03:active"], "同一转换只发一次")
+	eq(result["waves"]["w_0300"]["departed_count"], 4, "首波4名")
+	eq(enemy["player"].food_used, 24, "进攻部队占用人口")
+	eq(transitions, ["w_0300:warned", "w_0300:active"], "同一转换只发一次")
 	var members: Array = director._waves[0]["members"]
 	var positions := {}
 	for entry: Dictionary in members:
 		positions[entry["unit"].global_position] = true
-	eq(positions.size(), 3, "所有成员占不同出生点")
+	eq(positions.size(), 4, "所有成员占不同出生点")
 
 
 func test_destroyed_post_preserves_wave_already_in_field() -> void:
@@ -87,22 +87,36 @@ func test_destroyed_post_preserves_wave_already_in_field() -> void:
 	GameClock.now = 181.0
 	enemy["structures"]["mid_post"].destroy(null)
 	var state := _at(181.0)
-	eq(state["canceled_count"], 3, "只取消未出发三波")
-	eq(state["waves"]["mid_03"]["state"], "active", "首波仍在进攻")
+	eq(state["canceled_count"], 0, "拆前哨不再取消")
+	eq(state["waves"]["w_0300"]["state"], "active", "首波仍在进攻")
+	ok(bool(state["waves"]["w_0530"]["rerouted"]), "后面的波改道了")
+	eq(String(state["waves"]["w_0530"]["source_id"]), "orc_main", "改走主堡路线")
+	eq(String(state["waves"]["w_0530"]["state"]), "scheduled", "改道后回到 scheduled")
 	eq(state["lost_sources"]["mid_post"], 181.0, "记前哨摧毁时间")
 	await frames(30)
 	ok(member.global_position.distance_to(original) > 1, "已发部队继续行军")
-	eq(_at(540.0)["launched_count"], 1, "没有失去来源的后续波次")
+	# 第一波在 265 秒到点撤退；撤退的一波还占着外场（上限一波），解散后改道的第二波才出发
+	eq(_at(266.0)["waves"]["w_0300"]["state"], "retreating", "第一波到点撤退")
+	eq(_at(292.0)["waves"]["w_0300"]["state"], "resolved", "撤退离场解散")
+	var later := _at(333.0)
+	eq(int(later["launched_count"]), 2, "改道后的第二波在 5:30 的窗口内照常出发")
+	eq(String(later["waves"]["w_0530"]["source_id"]), "orc_main", "出发来源是主堡")
+	eq(bool(later["waves"]["w_0530"]["rerouted"]), true, "改道标记保留")
 
 
-func test_destroyed_post_before_launch_cancels_all() -> void:
+func test_destroyed_post_before_launch_reroutes_all() -> void:
 	_at(160.0)
 	GameClock.now = 180.0
 	enemy["structures"]["mid_post"].destroy(null)
 	var result := _at(180.0)
-	eq(result["launched_count"], 0, "同一帧先摧毁前哨则阻断出击")
-	eq(result["canceled_count"], 4, "全四波取消")
-	eq(result["forecast"], {}, "取消后隐藏预警")
+	eq(result["canceled_count"], 0, "拆前哨不再取消任何波")
+	eq(result["launched_count"], 1, "第一波 180 秒照常出发（改从主堡）")
+	eq(String(result["waves"]["w_0300"]["source_id"]), "orc_main", "首波也改走主堡路线")
+	eq(String(result["waves"]["w_0300"]["state"]), "active", "首波已出发")
+	for id in ["w_0530", "w_1000", "w_1300", "w_1600"]:
+		eq(String(result["waves"][id]["source_id"]), "orc_main", "%s 改走主堡路线" % id)
+		eq(bool(result["waves"][id]["rerouted"]), true, "%s 标记改道" % id)
+		eq(String(result["waves"][id]["state"]), "scheduled", "%s 还是 scheduled" % id)
 
 
 func _block_entries() -> Array[Vector2i]:
@@ -119,11 +133,11 @@ func _block_entries() -> Array[Vector2i]:
 func test_blocked_entrance_retries_within_grace() -> void:
 	_at(160.0)
 	var changed := _block_entries()
-	eq(_at(180.0)["waves"]["mid_03"]["state"], "waiting", "封住路口后等待")
+	eq(_at(180.0)["waves"]["w_0300"]["state"], "waiting", "封住路口后等待")
 	eq(enemy["player"].food_used, 15, "等待时未扣人口")
 	for cell in changed:
 		PathGrid.set_solid(cell, false)
-	eq(_at(185.0)["waves"]["mid_03"]["state"], "active", "宽限期重新开放后出击")
+	eq(_at(185.0)["waves"]["w_0300"]["state"], "active", "宽限期重新开放后出击")
 	eq(_at(186.0)["launched_count"], 1, "一次等待只出一波")
 
 
@@ -131,7 +145,7 @@ func test_blocked_entrance_after_grace_cancels_without_partial_wave() -> void:
 	_at(160.0)
 	_block_entries()
 	_at(180.0)
-	eq(_at(188.0)["waves"]["mid_03"]["state"], "canceled", "宽限到点取消")
+	eq(_at(188.0)["waves"]["w_0300"]["state"], "canceled", "宽限到点取消")
 	eq(enemy["player"].food_used, 15, "没有半队或额外人口")
 	eq(corpses, 0, "取消不计死亡")
 
@@ -148,7 +162,7 @@ func test_refills_and_retreat_keep_separate_accounting() -> void:
 	_at(180.0)
 	var deaths_before := corpses
 	_at(265.0)
-	eq(_at(290.0)["waves"]["mid_03"]["state"], "resolved", "撤退25秒后收队")
+	eq(_at(290.0)["waves"]["w_0300"]["state"], "resolved", "撤退25秒后收队")
 	eq(corpses, deaths_before, "撤退不计死亡")
 	eq(enemy["player"].food_used, 13, "撤退释放波次人口")
 	eq(_at(301.0)["guard_refills"]["orc_main"], 3, "补位预算耗尽")
@@ -174,28 +188,28 @@ func test_physics_warning_freezes_during_pause() -> void:
 func test_next_wave_waits_for_capacity_food_and_grace() -> void:
 	director._rules["attack_limit_seconds"] = 400.0   # 让出发的波次一直留在外场
 	_at(180.0)
-	var state := _at(300.0)
-	eq(String(state["waves"]["mid_05"]["state"]), "waiting", "上一波还在战场时下一波延后")
-	eq(String(state["waves"]["mid_05"]["retry_reason"]), "上一波敌军仍在战场", "写明延后原因")
+	var state := _at(330.0)
+	eq(String(state["waves"]["w_0530"]["state"]), "waiting", "上一波还在战场时下一波延后")
+	eq(String(state["waves"]["w_0530"]["retry_reason"]), "上一波敌军仍在战场", "写明延后原因")
 	eq(state["launched_count"], 1, "延后期间不出发")
-	eq(float(state["waves"]["mid_05"]["launch_at"]), 300.0, "预定时间点不变")
+	eq(float(state["waves"]["w_0530"]["launch_at"]), 330.0, "预定时间点不变")
 	for member: Dictionary in director._waves[0]["members"]:
 		director._disband(member["unit"])
 	enemy["player"].food_cap = enemy["player"].food_used + 5
-	state = _at(301.0)
-	eq(String(state["waves"]["mid_05"]["state"]), "waiting", "人口不够时继续等")
-	eq(String(state["waves"]["mid_05"]["retry_reason"]), "敌军人口不足", "写明人口不足")
+	state = _at(331.0)
+	eq(String(state["waves"]["w_0530"]["state"]), "waiting", "人口不够时继续等")
+	eq(String(state["waves"]["w_0530"]["retry_reason"]), "敌军人口不足", "写明人口不足")
 	eq(enemy["player"].food_used, 15, "等待期间不占人口")
-	enemy["player"].food_cap = 31
-	state = _at(302.0)
-	eq(String(state["waves"]["mid_05"]["state"]), "active", "条件恢复后一秒内出发")
-	_at(420.0)
-	state = _at(428.02)
-	eq(String(state["waves"]["mid_07"]["state"]), "canceled", "宽限 8 秒用完仍未恢复就取消")
+	enemy["player"].food_cap = 41
+	state = _at(332.0)
+	eq(String(state["waves"]["w_0530"]["state"]), "active", "条件恢复后一秒内出发")
+	_at(600.0)
+	state = _at(608.02)
+	eq(String(state["waves"]["w_1000"]["state"]), "canceled", "宽限 8 秒用完仍未恢复就取消")
 	eq(state["launched_count"], 2, "取消的波次不再出发")
 	eq(state["max_active_count"], 1, "同时最多一波在外")
 	eq(corpses, 0, "延后和取消都不产生死亡")
-	eq(float(state["waves"]["mid_09"]["launch_at"]), 540.0, "后面的时间点不变")
+	eq(float(state["waves"]["w_1300"]["launch_at"]), 780.0, "后面的时间点不变")
 
 
 func test_post_garrison_refill_budget_and_interval() -> void:
@@ -225,8 +239,9 @@ func test_demolished_post_cancels_queued_refill_and_moves_survivors() -> void:
 	ok(post_garrison["slots"][0]["unit"] == null, "空槽保持为空")
 	near(float(survivor.guard_leash), 176.0, 0.001, "幸存守卫改归主堡防区")
 	ok(not survivor.move_path.is_empty(), "幸存守卫撤向主堡入口")
-	eq(transitions.count("mid_03:canceled"), 1, "未出发的首波取消一次")
-	eq(transitions.count("mid_09:canceled"), 1, "后面的波次也各取消一次")
+	eq(transitions, [], "波次还没预警过，改道不改状态（V3-10 起不再取消）")
+	ok(bool(state["waves"]["w_0300"]["rerouted"]), "未出发的首波改道了")
+	ok(bool(state["waves"]["w_1600"]["rerouted"]), "后面的波次也改道了")
 
 
 func test_retreating_members_can_be_killed_but_leaving_grants_nothing() -> void:
@@ -237,7 +252,7 @@ func test_retreating_members_can_be_killed_but_leaving_grants_nothing() -> void:
 	for member: Dictionary in members:
 		member["unit"].teleport_to(Vector2(1232, 1264))
 	_at(265.0)
-	eq(String(director.snapshot()["waves"]["mid_03"]["state"]), "retreating", "出发 85 秒后开始撤退")
+	eq(String(director.snapshot()["waves"]["w_0300"]["state"]), "retreating", "出发 85 秒后开始撤退")
 	var ally: PlayerState = bases["ally"]["player"]
 	var hero = World.spawn_unit("hu_archmage", ally, victim.global_position + Vector2(60, 0))
 	hero.set_physics_process(false)
@@ -249,17 +264,18 @@ func test_retreating_members_can_be_killed_but_leaving_grants_nothing() -> void:
 	ok(hero.xp > xp_before, "击杀照常给英雄经验")
 	xp_before = hero.xp
 	_at(290.0)
-	eq(String(director.snapshot()["waves"]["mid_03"]["state"]), "resolved", "其余成员撤退后收队")
+	eq(String(director.snapshot()["waves"]["w_0300"]["state"]), "resolved", "其余成员撤退后收队")
 	eq(corpses, 1, "脚本退场不计死亡")
 	eq(hero.xp, xp_before, "脚本退场不给经验")
 	eq(enemy["player"].food_used, 15, "阵亡和退场都释放波次人口")
 
 
-func test_legacy_levels_keep_their_ai() -> void:
+func test_hybrid_levels_keep_their_ai() -> void:
+	# V3-11 起标准关和 Boss 关是混合敌军：波次导演、势力 AI、军队大脑三者都在
 	for key in ["standard", "boss"]:
-		var legacy: Dictionary = LevelBuilder.build_level(key)
-		ok(legacy["enemy"].get("wave_controller") == null, "%s：旧关没有波次导演" % key)
-		ok(is_instance_valid(legacy["enemy"]["ai"]) and is_instance_valid(legacy["enemy"]["army"]), "%s：旧关照常用势力 AI 和军队大脑" % key)
+		var hybrid: Dictionary = LevelBuilder.build_level(key)
+		ok(is_instance_valid(hybrid["enemy"].get("wave_controller")), "%s：有波次导演" % key)
+		ok(is_instance_valid(hybrid["enemy"]["ai"]) and is_instance_valid(hybrid["enemy"]["army"]), "%s：照常用势力 AI 和军队大脑" % key)
 		World.reset()
 
 
@@ -272,6 +288,7 @@ func test_post_fall_does_not_end_level_but_halls_decide_once() -> void:
 	listen(EventBus.level_ended, func(result: String) -> void: endings.append(result))
 	var game = MAIN.instantiate()
 	game.level_key = "tutorial"
+	game.round_seed_override = 20261128   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(game)
 	await frames(3)
 	GameClock.now = 180.0
@@ -294,6 +311,7 @@ func test_post_fall_does_not_end_level_but_halls_decide_once() -> void:
 	World.reset()
 	game = MAIN.instantiate()
 	game.level_key = "tutorial"
+	game.round_seed_override = 20261128
 	tree.root.add_child(game)
 	await frames(3)
 	game.side("enemy")["hall"].destroy(game.hero)
@@ -333,9 +351,11 @@ func test_restart_resets_waves_clock_and_reports() -> void:
 	near(GameClock.now, 0.0, 0.1, "重开后时间归零")
 	var snapshot: Dictionary = second.enemy_wave_controller().snapshot()
 	eq(snapshot["launched_count"], 0, "波次从零开始")
-	eq(String(snapshot["waves"]["mid_03"]["state"]), "scheduled", "旧局的预警不串进新局")
-	eq(snapshot["forecast"], {}, "没有残留的预警路线")
-	eq(World.buildings_of(second.side("enemy")["player"]).size(), 7, "敌方七栋建筑重新摆过")
+	eq(String(snapshot["waves"]["w_0300"]["state"]), "scheduled", "旧局的预警不串进新局")
+	var forecast: Dictionary = snapshot["forecast"]
+	eq(String(forecast.get("state", "")), "scheduled", "新局的预告是平时那张")
+	eq(String(forecast.get("wave_id", "")), "w_0300", "预告的是最早的一波")
+	eq(World.buildings_of(second.side("enemy")["player"]).size(), 9, "敌方九栋建筑重新摆过")
 	eq(World.alive_units_of(second.side("enemy")["player"]).size(), 6, "六名守卫重新生成")
 	eq(second.hud.battle_feedback.history_count(), history_before, "新局只有自己的开局战报，旧局的不串进来")
 	shell.free()

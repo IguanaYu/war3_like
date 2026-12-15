@@ -10,12 +10,6 @@ const HISTORY_MAX := 30
 const QUEUE_MAX := 6
 const CARD_SECONDS := 3.6
 const NOTIFY_LINES_MAX := 4
-## 工具栏区域：宽 352、按钮行高 36、卡区高 184
-const TOOLBAR_WIDTH := 352.0
-const TOOLBAR_RIGHT := 8.0
-const BUTTONS_TOP := 120.0
-const CARD_TOP := 192.0
-const CARD_HEIGHT := 184.0
 
 ## 各受众的文字颜色（颜色之外还有「英雄 / 友军 / 敌军」文字，不单靠颜色）
 const AUDIENCE_COLORS := {
@@ -33,6 +27,7 @@ var _seq: int = 0
 var _card_remaining := 0.0
 var _last_tick := 0.0
 var _current_card: Dictionary = {}
+var _drawer_open: bool = false   # 抽屉（RailPanel）开着：卡收起、队列暂停，关闭后接着播
 var _detail_open: bool = false
 var _detail_mode: String = ""    # "report" / "ally" / "hero"
 var _detail_rows: Array = []
@@ -72,7 +67,7 @@ func _build() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.name = "BattleToolbar"
 	buttons.add_theme_constant_override("separation", 4)
-	_pin_right(buttons, BUTTONS_TOP, 36.0)
+	_pin_right(buttons, UITheme.RAIL.toolbar_top, 36.0)
 	buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(buttons)
@@ -95,7 +90,7 @@ func _build() -> void:
 	# 通知卡：和详情面板共用同一块区域
 	_card_panel = PanelContainer.new()
 	_card_panel.name = "FeedbackCard"
-	_pin_right(_card_panel, CARD_TOP, CARD_HEIGHT)
+	_pin_right(_card_panel, UITheme.RAIL.card_top, UITheme.RAIL.card_height)
 	_card_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_card_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_panel.visible = false
@@ -111,13 +106,13 @@ func _build() -> void:
 	_card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_body.max_lines_visible = 6
 	_card_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_card_body.custom_minimum_size = Vector2(TOOLBAR_WIDTH - 16.0, 0.0)
+	_card_body.custom_minimum_size = Vector2(UITheme.RAIL.width - 16.0, 0.0)
 	card_box.add_child(_card_body)
 
 	# 详情面板：打开时替换通知卡
 	_detail_panel = PanelContainer.new()
 	_detail_panel.name = "FeedbackDetail"
-	_pin_right(_detail_panel, CARD_TOP, CARD_HEIGHT)
+	_pin_right(_detail_panel, UITheme.RAIL.card_top, UITheme.RAIL.card_height)
 	_detail_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_detail_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_detail_panel.visible = false
@@ -146,15 +141,15 @@ func _build() -> void:
 	_detail_scroll.add_child(_detail_box)
 
 
-## 把一个控件钉在父控件右上角：宽 TOOLBAR_WIDTH、右边距 TOOLBAR_RIGHT、顶部 top、高 height
+## 把一个控件钉在父控件右上角：宽和右边距读 UITheme.RAIL，顶部 top、高 height
 func _pin_right(control: Control, top: float, height: float) -> void:
 	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	control.anchor_left = 1.0
 	control.anchor_right = 1.0
 	control.anchor_top = 0.0
 	control.anchor_bottom = 0.0
-	control.offset_left = -TOOLBAR_WIDTH - TOOLBAR_RIGHT
-	control.offset_right = -TOOLBAR_RIGHT
+	control.offset_left = -UITheme.RAIL.width - UITheme.RAIL.right
+	control.offset_right = -UITheme.RAIL.right
 	control.offset_top = top
 	control.offset_bottom = top + height
 
@@ -166,6 +161,8 @@ func _process(_delta: float) -> void:
 	var blocked := _is_blocked()
 	for button in [_ally_button, _report_button, _hero_button]:
 		button.disabled = blocked
+	if _drawer_open:
+		return    # 抽屉盖着这块：卡的倒计时停住，不从队列里取下一张
 	if _detail_open:
 		if not blocked and now >= _next_refresh:
 			_next_refresh = now + 0.2
@@ -248,7 +245,8 @@ func _enqueue(payload: Dictionary) -> void:
 		return
 	_queue.append(payload)
 	_trim_queue()
-	if _card_remaining <= 0.0 and not _queue.is_empty():
+	# 抽屉开着时只排队，不抽下一张（关掉以后从这里接着播）
+	if not _drawer_open and _card_remaining <= 0.0 and not _queue.is_empty():
 		_show_card(_queue.pop_front())
 
 
@@ -276,7 +274,7 @@ func _show_card(payload: Dictionary) -> void:
 		body.append("…")
 	_card_body.text = "\n".join(body)
 	_card_body.modulate = _audience_color(payload)
-	_card_panel.visible = not _detail_open
+	_card_panel.visible = not _detail_open and not _drawer_open
 
 
 # ---------------------------------------------------------------------------
@@ -318,10 +316,21 @@ func close_detail() -> bool:
 		return false
 	_detail_open = false
 	_detail_panel.visible = false
-	# 还没播完的通知卡继续播
-	if _card_remaining > 0.0:
+	# 还没播完的通知卡继续播（抽屉开着时仍然收着）
+	if _card_remaining > 0.0 and not _drawer_open:
 		_card_panel.visible = true
 	return true
+
+
+## 右上抽屉开合（V3-05）。打开：关掉详情、把正在播的卡收起来（队列不动，
+## 之后进来的战报照常排队）；关闭：队列里的卡接着播
+func set_drawer_open(open: bool) -> void:
+	_drawer_open = open
+	if open:
+		_card_remaining = 0.0
+		_current_card = {}
+		_card_panel.hide()
+		close_detail()
 
 
 func _fill_detail(rows: Array) -> void:

@@ -6,9 +6,11 @@ extends Node
 ##
 ## 思考顺序（每项都会花钱，排在前面的优先）：
 ##   1. 补农民、给闲着的工人派活、给没人建的工地派人
-##   2. 建造规则表：人口不够先造房子，然后兵营 -> 升二本 -> 铁匠铺 / 战争磨坊 -> 祭坛 -> 法师建筑 -> 塔
+##   2. 队友科技的攒钱预约（V3-08）：队首那笔攒够就付钱并回调；队列非空时生产和研究暂停
+##   3. 建造规则表：人口不够先造房子，然后兵营 -> 升二本 -> 铁匠铺 / 战争磨坊 -> 祭坛 -> 法师建筑 -> 塔
 ##      钱不够就"攒钱"（_saving_for），攒钱期间生产和研究暂停，房子照造
-##   3. 研究、生产
+##   4. 研究、生产
+##      混合敌军的关卡（V3-11）：出兵时给波次导演留 reserve_food 人口
 
 const WorkerScript := preload("res://scripts/units/worker.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
@@ -58,9 +60,12 @@ var food_margin: int = 6               # 剩余人口少于这个数就造房子
 var army_cap: int = 12                 # 没有进攻任务时最多养这么多兵；PR4 的军队大脑会放开
 var army_cap_t1: int = 12              # 一本时的兵力上限（关卡配置可以覆盖）
 var army_cap_t2: int = 24              # 二本时的
+var reserve_food: int = 0              # 给波次导演留的人口（V3-11 混合敌军）；0 = 不留，行为和原来一样
+var expansion_hall: Node = null        # 分矿大厅（V3-16），建好才有效
+var expansion_workers: int = 0         # 其中几个农民归分矿
 
 ## 关卡配置（data/levels.json 的 sides.X.ai）可以覆盖的参数，按类型分开，覆盖时好转换
-const INT_FIELDS := ["target_workers", "gold_workers", "food_margin", "army_cap_t1", "army_cap_t2"]
+const INT_FIELDS := ["target_workers", "gold_workers", "food_margin", "army_cap_t1", "army_cap_t2", "reserve_food"]
 const FLOAT_FIELDS := ["think_interval", "tier2_minute"]
 
 var _cfg: Dictionary = {}
@@ -68,6 +73,9 @@ var _rules: Array = []                 # 建造规则表
 var _timer: float = 1.0
 var _saving_for: String = ""           # 正在攒钱要买的东西（建筑 key 或 "tier2"）
 var _forest_rects: Array[Rect2i] = []
+var _funding: Array[Dictionary] = []   # 队友科技的攒钱预约（V3-08），按登记先后排队
+var _funding_next_id: int = 1          # 预约号，从 1 起递增
+var _keep_clear: Array = []            # [{pos, radius}]：这些点附近不给工地（V3-11 波次路线的入口和路点）
 
 
 ## 加入场景树之前调用
@@ -96,6 +104,7 @@ func _load_defaults() -> void:
 	food_margin = int(c.get("food_margin", 6))
 	army_cap_t1 = int(c.get("army_cap_t1", 12))
 	army_cap_t2 = int(c.get("army_cap_t2", 24))
+	reserve_food = int(c.get("reserve_food", 0))
 	army_cap = army_cap_t1
 
 
@@ -133,6 +142,36 @@ func set_difficulty(income_mult: float, interval: float) -> void:
 	think_interval = interval
 
 
+## 存档（V3-19B）：只存它自己的几样——要养几个农民、采金采木的分工数、
+## 它自己攒钱要买的东西、主基地的占地。攒钱队列不在这里：那些预约是队友科技和分矿
+## 发起的，读档时由它们重新预约（号是新的），这里碰了会把刚挂好的预约冲掉。
+## 思考计时器不存（几秒后自然到点）
+func snapshot() -> Dictionary:
+	var data := {"target_workers": target_workers, "gold_workers": gold_workers,
+		"saving_for": String(_saving_for)}
+	if is_instance_valid(hall):
+		data["hall_cells"] = [hall.cells.position.x, hall.cells.position.y,
+			hall.cells.size.x, hall.cells.size.y]
+	return data
+
+
+## 读档照着放回去。主基地换成放回来的新建筑（搭关卡的那座已经撤了）；
+## 分矿大厅和农民数由分矿那一行交接，保留的工地由队友建筑那一行交接，这里都不碰
+func restore(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	target_workers = int(data.get("target_workers", target_workers))
+	gold_workers = int(data.get("gold_workers", gold_workers))
+	_saving_for = String(data.get("saving_for", ""))
+	var cells: Array = data.get("hall_cells", [])
+	if cells.size() == 4:
+		for b in World.buildings:
+			if is_instance_valid(b) and not b.dead \
+					and b.cells == Rect2i(int(cells[0]), int(cells[1]), int(cells[2]), int(cells[3])):
+				hall = b
+				break
+
+
 # ---------------------------------------------------------------------------
 # 思考
 # ---------------------------------------------------------------------------
@@ -143,9 +182,61 @@ func think() -> void:
 		if hall == null:
 			return
 	_tick_workers()
+	var funding := _tick_funding()
 	_tick_construction()
-	_tick_research()
-	_tick_production()
+	if funding:
+		# 队友科技的预约排在最前：队首那笔没付清以前不出兵、不研究（房子和农民照常）。
+		# 付掉最后一笔的这一次思考里队列已经空了，就不用再写状态行
+		if not _funding.is_empty():
+			_saving_for = "队友科技：" + String(_funding[0]["label"])
+	else:
+		_tick_research()
+		_tick_production()
+
+
+## 登记一笔要攒的钱（V3-08，队友科技）。登记以后 AI 先攒它：攒够以前不出兵、不研究，房子和农民照常。
+## 攒够了 AI 自己扣钱，然后调 on_funded()。同时攒几笔时按登记的先后排队。返回预约号
+func request_funding(cost: Dictionary, label: String, on_funded: Callable) -> int:
+	var id := _funding_next_id
+	_funding_next_id += 1
+	_funding.append({"id": id, "label": label,
+		"cost": {"gold": int(cost.get("gold", 0)), "lumber": int(cost.get("lumber", 0))},
+		"on_funded": on_funded})
+	return id
+
+
+## 撤掉一笔还没付的预约（关卡结束时用）。已经付过钱的删不掉：付钱时它已经出队了
+func cancel_funding(id: int) -> void:
+	for i in _funding.size():
+		if int(_funding[i]["id"]) == id:
+			_funding.remove_at(i)
+			return
+
+
+## 还没付的预约，按付钱的先后（纯值，调用方改了不影响队列）
+func funding_queue() -> Array:
+	var result: Array = []
+	for entry in _funding:
+		result.append({"id": int(entry["id"]), "label": String(entry["label"]),
+			"cost": (entry["cost"] as Dictionary).duplicate()})
+	return result
+
+
+## 队友科技的攒钱（V3-08）。队列空返回 false；队首那笔攒够（手上还要留 SAVING_BUFFER 周转）
+## 就扣钱、出队、报一条日志、调它的 on_funded。只要队列非空就返回 true，生产和研究都让路
+func _tick_funding() -> bool:
+	if _funding.is_empty():
+		return false
+	var head: Dictionary = _funding[0]
+	var cost: Dictionary = head["cost"]
+	var gold_cost := int(cost.get("gold", 0))
+	var lumber_cost := int(cost.get("lumber", 0))
+	if player.can_afford(gold_cost + SAVING_BUFFER, lumber_cost):
+		_funding.pop_front()
+		player.spend(gold_cost, lumber_cost)
+		report.emit("%s 为%s花了 %d 金 %d 木" % [faction, String(head["label"]), gold_cost, lumber_cost])
+		head["on_funded"].call()
+	return true
 
 
 ## 补农民、分配采集、给没人建的工地派人
@@ -156,6 +247,16 @@ func _tick_workers() -> void:
 		var w := DataRegistry.get_unit(_cfg["worker"])
 		if player.food_used + World.queued_food(player) + w.food <= player.food_cap and player.can_afford(w.gold, w.lumber):
 			hall.queue_unit(_cfg["worker"])
+	# 分矿的农民（V3-16）：编号排在最后的 expansion_workers 个去采分矿（建好才算）。
+	# 这一段先算好起点，下面的主基地分配跳过他们；分矿没了以后他们下一轮自然被派回主基地
+	var expansion_start := -1
+	var mine: Node = null
+	if expansion_hall != null and is_instance_valid(expansion_hall) and not expansion_hall.dead \
+			and expansion_hall.is_constructed and expansion_workers > 0:
+		expansion_start = maxi(0, workers.size() - expansion_workers)
+		mine = World.find_resource("gold", expansion_hall.center(), 480.0)
+		if mine == null:
+			expansion_start = -1
 	# 分配采集：编号靠前的采金，其余伐木。已经在干该干的活的不打扰
 	var has_gold := World.find_resource("gold", hall.center(), 1600.0) != null
 	var has_lumber := World.find_resource("lumber", hall.center(), 1600.0) != null
@@ -163,10 +264,21 @@ func _tick_workers() -> void:
 		var w = workers[i]
 		if w.is_constructing() or w.job == WorkerScript.Job.TO_DEPOT:
 			continue
+		if i >= expansion_start and expansion_start >= 0:
+			continue
 		var want := "gold" if has_gold and (i < gold_workers or not has_lumber) else "lumber"
 		if w.is_busy() and w.resource_type == want:
 			continue
 		_assign_gather(w, want, i)
+	# 分矿的农民：已经在分矿干活的不打扰，其余的派过去，交付点用分矿大厅
+	if expansion_start >= 0:
+		for i in range(expansion_start, workers.size()):
+			var w = workers[i]
+			if w.is_constructing() or w.job == WorkerScript.Job.TO_DEPOT:
+				continue
+			if w.is_busy() and w.resource_type == "gold" and w.depot == expansion_hall:
+				continue
+			w.order_gather(mine, expansion_hall, i % 4)
 	# 建到一半没人管的建筑（建造者死了或被叫走）：再派一个
 	for b in World.buildings_of(player):
 		if not b.is_constructed and b.builders.is_empty():
@@ -242,6 +354,10 @@ func _tick_production() -> void:
 		if not b.is_constructed or b.stats.trains.is_empty() or b.stats.is_depot or b.queue.size() >= 2:
 			continue
 		var key := _pick_unit(b)
+		# 给波次导演留人口（V3-11）：空闲人口扣掉排队中的和这一个，不够留的数这一栋就不训，接着看下一栋
+		# （和原来 queue_unit 因为人口不够失败以后一样；reserve_food 是 0 时这里判的就是 queue_unit 自己那条人口检查）
+		if key != "" and player.food_cap - player.food_used - World.queued_food(player) - DataRegistry.get_unit(key).food < reserve_food:
+			continue
 		if key != "" and b.queue_unit(key):
 			army += 1
 		if army >= army_cap:
@@ -258,9 +374,9 @@ func _build_rules() -> void:
 	_rules = [
 		# 人口快满了：最急，攒钱期间也照造。但同一时间只造一个，
 		# 否则上一个还没建完、人口还是不够，AI 会一单接一单地下单
-		{"key": house, "max": 99, "urgent": true,
-			"when": func() -> bool:
-				return player.food_cap - player.food_used < food_margin and not _has_one_under_construction(house)},
+			{"key": house, "max": 99, "urgent": true,
+				"when": func() -> bool:
+					return player.food_cap - player.food_used < food_margin + reserve_food and not _has_one_under_construction(house)},
 		{"key": barracks, "max": 1, "when": func() -> bool: return true},
 		{"key": "tier2", "max": 1,
 			"when": func() -> bool: return GameClock.now >= tier2_minute * 60.0 and World.has_building(player, barracks)},
@@ -300,10 +416,10 @@ func _workers() -> Array:
 
 func _army_count() -> int:
 	var n := 0
-	# 蓝图营房的狗头人援军不占常规养兵名额（V2-03）
-	var kobold_key: String = String(DataRegistry.get_blueprint("kobold_barracks").get("effect", {}).get("unit_key", ""))
+	# 人口是 0 的战斗单位不占常规养兵名额（V3-13 起按数据判断：狗头人援军、雇佣兵都是，
+	# 不再写死狗头人的 key，买了雇佣兵队友自己的兵照常训练）；波次导演的驻军和波次的兵也不占（V3-11）
 	for u in World.alive_units_of(player):
-		if u.stats.kind == "unit" and u.stats.key != kobold_key:
+		if u.stats.kind == "unit" and u.stats.food > 0 and not u.scripted:
 			n += 1
 	return n
 
@@ -415,12 +531,15 @@ func _site_ok(site: Rect2i, from: Vector2) -> bool:
 	var c := PathGrid.cells_to_rect(site).get_center()
 	if c.distance_to(hall.center()) > 520.0:
 		return false
-	# 保护未清的显式营地：工地最近点离营地中心小于 arena_radius + 32 就拒绝（V2-05）
+	# 保护未清的据点：工地最近点离据点中心小于 arena_radius + 32 就拒绝（V2-05；
+	# V3-03 起每个营地都有档位，所有未清的据点周围都不许普通选址）
 	var site_rect: Rect2 = PathGrid.cells_to_rect(site)
+	# 波次路线的入口和路点附近不给工地，别把自己的出击路口盖住（V3-11）
+	for keep: Dictionary in _keep_clear:
+		if site_rect.grow(float(keep["radius"])).has_point(keep["pos"]):
+			return false
 	for camp in World.camps:
 		if not is_instance_valid(camp) or camp.is_captured:
-			continue
-		if String(camp.data.get("tier", "")) == "":
 			continue
 		var nearest: Vector2 = site_rect.position + (camp.global_position - site_rect.position).clamp(Vector2.ZERO, site_rect.size)
 		if nearest.distance_to(camp.global_position) < camp.arena_radius + 32.0:
@@ -458,6 +577,11 @@ func set_blueprint_reserved_sites(sites: Array) -> void:
 	_blueprint_reserved_sites = sites.duplicate()
 
 
+## 波次路线的入口和路点附近不给工地（V3-11，level_builder 摆完混合敌军后调用）
+func set_keep_clear(points: Array) -> void:
+	_keep_clear = points.duplicate()
+
+
 ## 特殊工地入口（V2-03）：在预留地放下蓝图建筑并派工人。返回工地节点，没放下返回 null。
 ## 不调用常规 _start_building（那里有资源开支和自主选址）
 func try_start_blueprint_building(building_key: String, site: Rect2i) -> Node:
@@ -475,6 +599,32 @@ func try_start_blueprint_building(building_key: String, site: Rect2i) -> Node:
 		return null
 	var building := World.spawn_building(building_key, player, site, 0.0)
 	builder.order_construct(building)
+	return building
+
+
+## 记下分矿大厅和归它的农民数（V3-16，expansions.gd 在完工 / 被拆时调）。
+## hall 传 null（分矿没了）以后这些农民下一轮被派回主基地
+func set_expansion(hall_node: Node, workers: int) -> void:
+	expansion_hall = hall_node
+	expansion_workers = workers
+
+
+## 在指定地块放下工地并派人（V3-16，分矿大厅用）。钱已经付过了，这里不查预留地、不扣钱。
+## 没放下（没有工人、地被占了）返回 null
+func build_at_site(building_key: String, site: Rect2i) -> Node:
+	if player == null or hall == null or not is_instance_valid(hall) or hall.dead:
+		return null
+	if not PathGrid.is_rect_free(site, 0):
+		return null
+	var workers := _workers()
+	if workers.is_empty():
+		return null
+	var builder = _pick_builder(workers, PathGrid.cells_to_rect(site))
+	if builder == null:
+		return null
+	var building := World.spawn_building(building_key, player, site, 0.0)
+	builder.order_construct(building)
+	report.emit("%s 开始建造分矿大厅" % faction)
 	return building
 
 

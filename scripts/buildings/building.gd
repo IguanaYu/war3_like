@@ -348,6 +348,8 @@ func _tick_production(delta: float) -> void:
 	var head: UnitStats = DataRegistry.get_unit(queue[0])
 	if head.kind == "unit" and (stats.key == "hu_barracks" or stats.key == "hu_arcane_sanctum"):
 		rate = player.ally_blueprint_training_rate
+	# 天赋按兵种的训练速度（V3-15：步兵操练、民兵制度）
+	rate *= float(player.training_rate_by_unit.get(head.key, 1.0))
 	_train_left -= delta * rate
 	if _train_left > 0.0:
 		return

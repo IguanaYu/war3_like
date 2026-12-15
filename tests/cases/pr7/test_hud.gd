@@ -39,6 +39,7 @@ func teardown() -> void:
 func _open_game(level_key: String = "standard"):
 	game_inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	game_inst.level_key = level_key
+	game_inst.round_seed_override = 53   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(game_inst)
 	await frames(3)
 	return game_inst
@@ -62,8 +63,9 @@ func test_hud_shows_level_hero_and_ally() -> void:
 	var game = await _open_game()
 	var hud = game.hud
 	eq(hud.level_label.text, "第 2 关 · 边境拉锯", "左上角是关名")
-	ok(hud.objective_label.text.contains("兽族主基地"), "左上角是目标：%s" % hud.objective_label.text)
-	ok(hud.alert_label.text.begins_with(">> 双方势均力敌"), "开局显示这一关的简介")
+	ok(hud.objective_label.text.contains("守住友军主基地") and hud.objective_label.text.contains("兽族主堡"),
+		"左上角是目标：%s" % hud.objective_label.text)
+	ok(hud.alert_label.text.begins_with(">> 兽族按时出击"), "开局显示这一关的简介（V3-11 换了标准关的简介）")
 	eq(hud.hero_name_label.text, "大法师  Lv1", "英雄面板：名字和等级")
 	ok(hud.hero_status_label.text.contains("技能点"), "有技能点时提示去学技能")
 	eq(hud.resource_label.text, "金 500    木 150    人口 10 / 12", "右上角是友军的资源")
@@ -192,7 +194,7 @@ func test_victory_unlocks_and_offers_the_next_level() -> void:
 	eq(shell.result_screen.title_text(), "胜 利", "胜利")
 	ok(shell.result_screen.next_level_key == "standard", "下一关是第二关")
 	ok(shell.result_screen._next_button.visible, "有下一关按钮")
-	eq(SaveData.merits - merits_before, 100, "通关功勋记进存档")
+	eq(SaveData.merits - merits_before, 150, "通关功勋记进存档（首通多 50，V3-12）")
 	ok(SaveData.is_level_unlocked("standard"), "第二关解锁了")
 	shell._on_next_level()
 	await frames(3)

@@ -8,9 +8,12 @@ signal camp_clicked(camp)
 const REDRAW_SECONDS := 0.2
 const SIZE := Vector2(200.0, 150.0)
 const TEAM_COLORS := {0: Color(0.3, 0.6, 1.0), 1: Color(1.0, 0.3, 0.25), 2: Color(0.85, 0.75, 0.3)}
+const LOOT_COLOR := Color(1.0, 0.82, 0.3)   # 地上的装备：金黄小点（流派档小包同色）
+const BOOK_COLOR := Color(0.3, 0.6, 1.0)    # 地上的升级书（V3-14）：友军蓝小点
 
 var camera: Camera2D = null
 var _signal_command: Node
+var _loot: Node = null                       # 掉落系统（main.item_loot，V3-04）
 var _timer: float = 0.0
 var _enemy_forecast: Dictionary = {}
 
@@ -28,6 +31,13 @@ func setup(cam: Camera2D) -> void:
 
 func set_ally_signal_source(command: Node) -> void:
 	_signal_command = command
+
+
+## 关卡场景把掉落系统接过来（V3-04）。地上有东西增减时立刻重画（平时每 0.2 秒也会重画）
+func set_loot_source(loot: Node) -> void:
+	_loot = loot
+	if _loot != null:
+		_loot.changed.connect(queue_redraw)
 
 
 func set_enemy_forecast(forecast: Dictionary) -> void:
@@ -110,18 +120,16 @@ func _draw() -> void:
 	for camp in World.camps:
 		if not is_instance_valid(camp):
 			continue
-		var tier := String(camp.data.get("tier", ""))
-		var color: Color = camp.KIND_COLORS.get(camp.kind, Color.WHITE)
+		var tier := String(camp.tier)
+		# 没清时颜色只看档位（V3-03），清了看阵营
+		var color: Color = camp.TIER_COLORS.get(tier, Color.WHITE)
 		var dot := 4.0
 		match tier:
 			"light":
-				color = Color(0.35, 1.0, 0.5)
 				dot = 4.0
 			"medium":
-				color = Color(1.0, 0.7, 0.25)
 				dot = 5.0
 			"heavy":
-				color = Color(1.0, 0.35, 0.25)
 				dot = 6.0
 		if camp.is_captured:
 			if camp.captured_by != null:
@@ -129,6 +137,7 @@ func _draw() -> void:
 			else:
 				color = Color(0.6, 0.6, 0.6)
 		_draw_camp_marker(_to_map(camp.global_position), dot, color, tier, camp.is_captured)
+	_draw_ground_items()
 	_draw_ally_signal_marker()
 	_draw_enemy_forecast()
 	if camera != null and is_instance_valid(camera):
@@ -158,6 +167,19 @@ func _draw_camp_marker(p: Vector2, radius: float, color: Color, tier: String, ca
 		draw_circle(p, radius, Color(color, 0.9))
 
 
+## 地上小点的颜色（V3-14 抽出来给无头测试用）：装备金黄，升级书友军蓝
+func item_dot_color(item_key: String) -> Color:
+	return BOOK_COLOR if String(item_key).begins_with("book_") else LOOT_COLOR
+
+
+## 地上的装备和升级书（V3-04、14）：每件一个 2 像素小点，压在营地标记上面；取不到掉落系统就不画
+func _draw_ground_items() -> void:
+	if _loot == null or not is_instance_valid(_loot):
+		return
+	for item: Dictionary in _loot.ground_items():
+		draw_circle(_to_map(item["pos"]), 2.0, item_dot_color(String(item["key"])))
+
+
 func _draw_ally_signal_marker() -> void:
 	if not is_instance_valid(_signal_command):
 		return
@@ -179,12 +201,19 @@ func _draw_ally_signal_marker() -> void:
 func _draw_enemy_forecast() -> void:
 	if _enemy_forecast.is_empty():
 		return
+	# 平时只预告、不画路线（V3-10）：预警了才画
+	if String(_enemy_forecast.get("state", "")) == "scheduled":
+		return
 	var points: PackedVector2Array = _enemy_forecast["route_points"]
 	var color := Color(1.0, 0.4, 0.24, 0.9)
 	for i in range(1, points.size()):
 		draw_dashed_line(_to_map(points[i - 1]), _to_map(points[i]), color, 1.4, 3.5)
 	_draw_enemy_diamond(_to_map(_enemy_forecast["source_pos"]), 5.0, color)
-	draw_arc(_to_map(_enemy_forecast["target_pos"]), 7.0, 0.0, TAU, 20, color, 1.4)
+	var target := _to_map(_enemy_forecast["target_pos"])
+	draw_arc(target, 7.0, 0.0, TAU, 20, color, 1.4)
+	# 这一波打的是分矿（V3-17）：终点标记落在分矿上，外面再套一圈，和打主基地区分开
+	if String(_enemy_forecast.get("target", "main")) == "expansion":
+		draw_arc(target, 11.0, 0.0, TAU, 24, color, 1.4)
 
 
 func _draw_enemy_diamond(point: Vector2, radius: float, color: Color) -> void:

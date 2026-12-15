@@ -1,5 +1,5 @@
 {
- "_note": "可调目录：调数值页面显示哪些数值、叫什么、改了什么时候生效。path 是 data/ 下的文件名加点号路径：[3] 是数组第 3 项（从 0 数），[名字] 是列表里 key 等于名字的那一项，[字段=值] 按别的字段找，[] 展开成整个列表，* 展开成一个字典里的全部数字字段。each 对每一个（每个技能、每个兵种、每一关）各展开一遍，写成数组就是层层嵌套；where 只留符合条件的。effect：live = 改了立刻生效，restart = 重开本局才生效；可以写在条目、小节或分组上，条目 > 小节 > 分组。判断方法见 docs/design/数值调整方案.md 第 4 节：那个数值是“用到时才去读”还是“开局/生成时抄了一份”，后者要么给刷新函数要么标 restart。新增玩法数值时在这里登记，页面才看得到；没人读的字段不要登记。",
+ "_note": "可调目录：调数值页面显示哪些数值、叫什么、改了什么时候生效。path 是 data/ 下的文件名加点号路径：[3] 是数组第 3 项（从 0 数），[名字] 是列表里 key 等于名字的那一项，[字段=值] 按别的字段找，[] 展开成整个列表，* 展开成一个字典里的全部数字字段（值还是字典的跟着往下走）。each 对每一个（每个技能、每个兵种、每一关）各展开一遍，写成数组就是层层嵌套；where 只留符合条件的。effect：live = 改了立刻生效，restart = 重开本局才生效；可以写在条目、小节或分组上，条目 > 小节 > 分组。判断方法见 docs/design/数值调整方案.md 第 4 节：那个数值是“用到时才去读”还是“开局/生成时抄了一份”，后者要么给刷新函数要么标 restart。新增玩法数值时在这里登记，页面才看得到；没人读的字段不要登记。",
  "item_sets": {
   "unit_stats": [
    {"path": "hp", "name_cn": "血量", "min": 1, "int": true},
@@ -58,6 +58,7 @@
    {"path": "food_margin", "name_cn": "剩余人口少于几就造房子", "int": true},
    {"path": "army_cap_t1", "name_cn": "一本时的兵力上限", "int": true, "min": 0},
    {"path": "army_cap_t2", "name_cn": "二本时的兵力上限", "int": true, "min": 0},
+   {"path": "reserve_food", "name_cn": "给敌军波次留多少人口", "int": true, "min": 0},
    {"path": "think_interval", "name_cn": "思考间隔", "unit": "秒", "min": 0.1}
   ],
   "army_params": [
@@ -121,7 +122,7 @@
     {
      "name_cn": "经验与等级",
      "items": [
-      {"path": "constants.hero.max_level", "name_cn": "最高等级", "int": true, "min": 1, "max": 10},
+      {"path": "constants.hero.max_level", "name_cn": "最高等级", "int": true, "min": 1, "max": 20},
       {"path": "constants.hero.xp_table[]", "name_cn": "需要的累计经验", "int": true, "min": 0, "index_label": "到第 %d 级"},
       {"path": "constants.hero.xp_range_px", "name_cn": "多远内的友军杀人英雄能分到经验", "unit": "像素", "min": 0},
       {"path": "constants.hero.xp_bounty_by_level[]", "name_cn": "杀掉它得到的经验", "int": true, "min": 0, "index_label": "杀 %d 级单位时", "index_from_zero": true},
@@ -184,6 +185,69 @@
    ]
   },
   {
+   "key": "cards",
+   "name_cn": "技能卡",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "抽卡概率",
+     "each": {"path": "skill_upgrades.odds", "label": "第 %d 档"},
+     "items": [
+      {"path": "white", "name_cn": "白卡的机会（0.8 = 80%）", "min": 0, "max": 1},
+      {"path": "blue", "name_cn": "蓝卡的机会", "min": 0, "max": 1},
+      {"path": "gold", "name_cn": "金卡的机会", "min": 0, "max": 1}
+     ],
+     "note": "五档依次是英雄 1、3、6、10、14 级起（起算等级写在 data/skill_upgrades.json 的 min_hero_level，这里调不了）。每一档三个数加起来要等于 1，不然抽出来的比例会不对。改的是以后抽的卡，已经抽好的三张不变"
+    },
+    {
+     "name_cn": "卡片",
+     "each": {"path": "skill_upgrades.cards", "names": {
+      "blizzard_widen": "暴风雪 · 扩大范围", "blizzard_deepen": "暴风雪 · 加深冰雨", "blizzard_save": "暴风雪 · 节省",
+      "blizzard_frost": "暴风雪 · 冰霜减速", "blizzard_fastcast": "暴风雪 · 快速引导", "blizzard_farcast": "暴风雪 · 远掷",
+      "blizzard_delegate": "暴风雪 · 水元素代放", "blizzard_rapid": "暴风雪 · 暴雪连发", "blizzard_focus": "暴风雪 · 聚霜",
+      "water_source": "召唤水元素 · 源泉", "water_long": "召唤水元素 · 悠长", "water_save": "召唤水元素 · 节省",
+      "water_swift": "召唤水元素 · 急流", "water_hard": "召唤水元素 · 坚冰", "water_tide": "召唤水元素 · 战潮",
+      "water_empower": "召唤水元素 · 授能", "aura_power": "辉煌光环 · 光环增效", "aura_widen": "辉煌光环 · 扩大范围",
+      "aura_tide": "辉煌光环 · 法力潮汐", "aura_stopwatch": "辉煌光环 · 秒表", "aura_focus": "辉煌光环 · 聚力",
+      "teleport_save": "群体传送 · 节省", "teleport_quick": "群体传送 · 快速冷却", "teleport_far": "群体传送 · 远行",
+      "teleport_return": "群体传送 · 急返", "bolt_heavy": "风暴之锤 · 加重", "bolt_save": "风暴之锤 · 节省",
+      "bolt_quick": "风暴之锤 · 快速冷却", "bolt_aftershock": "风暴之锤 · 余震", "bolt_chain": "风暴之锤 · 连锁",
+      "bolt_quake": "风暴之锤 · 震地锤", "clap_heavy": "雷霆一击 · 加重", "clap_save": "雷霆一击 · 节省",
+      "clap_quick": "雷霆一击 · 快速冷却", "clap_widen": "雷霆一击 · 扩震", "clap_long": "雷霆一击 · 长震",
+      "clap_double": "雷霆一击 · 二次震击", "bash_heavy": "重击 · 加重", "bash_long": "重击 · 延长",
+      "bash_crush": "重击 · 重碾", "bash_pierce": "重击 · 破甲", "avatar_power": "天神下凡 · 强化",
+      "avatar_save": "天神下凡 · 节省", "avatar_lasting": "天神下凡 · 持久", "avatar_swift": "天神下凡 · 疾行",
+      "avatar_quick": "天神下凡 · 快速化身", "blizzard_deepfreeze": "暴风雪 · 深度冰冻", "water_split": "召唤水元素 · 分裂"}},
+     "items": [
+      {"path": "mods.*.*", "name_cn": "效果", "min": 0.01,
+       "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
+        "brilliance_aura": "辉煌光环", "mass_teleport": "群体传送", "avatar": "天神下凡",
+        "radius_mult": "范围倍率（1.18 = +18%）", "damage_mult": "伤害倍率", "mana_mult": "耗蓝倍率（0.8 = 省 20%）", "cooldown_mult": "冷却倍率",
+        "range_mult": "施法距离倍率", "duration_mult": "持续时间倍率", "summon_hp_mult": "召唤物血量倍率", "summon_damage_mult": "召唤物攻击倍率",
+        "channel_seconds": "引导总时长（秒）", "delegate_radius": "代放时落点离水元素多远（像素）",
+        "mult": "减速后的移速（0.7 = 70%）", "seconds": "持续秒数", "radius": "范围（像素）", "move_speed_mult": "移动速度倍率",
+        "mana_regen_mult": "回蓝倍率", "self_regen_mult": "英雄自己回蓝倍率", "ally_mana_mult": "友军耗蓝倍率",
+        "stun_add": "眩晕加几秒", "stun_mult": "眩晕时间倍率", "bounce_radius": "连锁弹多远（像素）", "bounce_mult": "连锁伤害倍率",
+        "slow_seconds_add": "减速时间加几秒", "recast_seconds": "几秒内能再放", "recast_mult": "第二下伤害倍率",
+        "chance_add": "触发几率加多少（0.1 = 加一成）", "bonus_mult": "加成倍率", "avatar_speed_mult": "期间移动速度倍率",
+        "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率"}},
+      {"path": "mods.*.*.*", "name_cn": "效果", "min": 0.01,
+       "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
+        "brilliance_aura": "辉煌光环", "mass_teleport": "群体传送", "avatar": "天神下凡",
+        "radius_mult": "范围倍率（1.18 = +18%）", "damage_mult": "伤害倍率", "mana_mult": "耗蓝倍率（0.8 = 省 20%）", "cooldown_mult": "冷却倍率",
+        "range_mult": "施法距离倍率", "duration_mult": "持续时间倍率", "summon_hp_mult": "召唤物血量倍率", "summon_damage_mult": "召唤物攻击倍率",
+        "channel_seconds": "引导总时长（秒）", "delegate_radius": "代放时落点离水元素多远（像素）",
+        "mult": "减速后的移速（0.7 = 70%）", "seconds": "持续秒数", "radius": "范围（像素）", "move_speed_mult": "移动速度倍率",
+        "mana_regen_mult": "回蓝倍率", "self_regen_mult": "英雄自己回蓝倍率", "ally_mana_mult": "友军耗蓝倍率",
+        "stun_add": "眩晕加几秒", "stun_mult": "眩晕时间倍率", "bounce_radius": "连锁弹多远（像素）", "bounce_mult": "连锁伤害倍率",
+        "slow_seconds_add": "减速时间加几秒", "recast_seconds": "几秒内能再放", "recast_mult": "第二下伤害倍率",
+        "chance_add": "触发几率加多少（0.1 = 加一成）", "bonus_mult": "加成倍率", "avatar_speed_mult": "期间移动速度倍率",
+        "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率"}}
+     ]
+    }
+   ]
+  },
+  {
    "key": "units",
    "name_cn": "兵种与建筑",
    "effect": "live",
@@ -236,11 +300,6 @@
      "items": [{"items_from": "fighter_stats"}]
     },
     {
-     "name_cn": "巨魔援军",
-     "each": "camps.units",
-     "items": [{"items_from": "fighter_stats"}]
-    },
-    {
      "name_cn": "狗头人援军",
      "each": "ally_blueprints.units",
      "items": [{"items_from": "fighter_stats"}]
@@ -253,13 +312,6 @@
       {"path": "radius", "name_cn": "营地半径", "unit": "像素", "min": 1, "effect": "restart"},
       {"path": "leash_radius", "name_cn": "守卫追击距离", "unit": "像素", "min": 1, "effect": "restart"},
       {"path": "guards[].count", "name_cn": "守卫数量", "int": true, "min": 0, "effect": "restart", "index_name": "camps.creeps"},
-      {"path": "reward.gold", "name_cn": "奖励金币", "int": true, "min": 0},
-      {"path": "reward.lumber", "name_cn": "奖励木材", "int": true, "min": 0},
-      {"path": "reward.income_mult", "name_cn": "采集收入加成（0.2 = +20%）", "min": 0},
-      {"path": "reward.interval", "name_cn": "援军间隔", "unit": "秒", "min": 1},
-      {"path": "reward.count", "name_cn": "每批援军数", "int": true, "min": 1},
-      {"path": "reward.max_alive", "name_cn": "援军同时存在的上限", "int": true, "min": 1},
-      {"path": "reward.hero_stats", "name_cn": "英雄三围各加几点", "int": true, "min": 0},
       {"path": "elite_action.*", "name_cn": "践踏", "min": 0, "effect": "restart", "names": {
         "first_after": "开打几秒后第一次践踏",
         "cooldown": "践踏间隔（秒）",
@@ -270,12 +322,18 @@
         "slow_seconds": "减速持续（秒）"
       }}
      ]
+    },
+    {
+     "name_cn": "雇佣兵的价钱",
+     "each": {"path": "shops.mercenary.sets", "name_field": "key", "names": {"mercenaries_light": "两名步兵", "mercenaries_medium": "两名火枪手", "mercenaries_heavy": "一队混编"}},
+     "effect": "live",
+     "items": [{"path": "price", "name_cn": "价钱", "int": true, "min": 0}]
     }
    ]
   },
   {
    "key": "blueprints",
-   "name_cn": "三选一建筑",
+   "name_cn": "队友建筑",
    "effect": "live",
    "sections": [
     {
@@ -303,6 +361,73 @@
         "regen_ceiling": "最多回到（0.75 = 75%）",
         "attack_vs_building_mult": "对建筑的伤害倍率（1.25 = +25%）"
       }, "note": "还没生效的效果用新值；已经加在单位身上的不会变"}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "techs",
+   "name_cn": "队友科技",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "每一张卡",
+     "each": "ally_techs.techs",
+     "items": [
+      {"path": "ally_cost.gold", "name_cn": "队友要花的金", "int": true, "min": 0, "effect": "restart", "note": "队友攒钱的数在选卡那一刻就抄走了"},
+      {"path": "ally_cost.lumber", "name_cn": "队友要花的木", "int": true, "min": 0, "effect": "restart", "note": "同上"},
+      {"path": "lab_price", "name_cn": "在实验室指定买的价钱（13 起）", "int": true, "min": 0},
+      {"path": "effect.*", "name_cn": "效果里的数", "min": 0, "effect": "restart", "note": "一次性效果：拿了以后再改，已经拿过的那张不变",
+       "names": {"attack": "攻击升几级", "armor": "护甲升几级", "addition": "采集收入加成（0.1 = +10%）", "count": "数量",
+        "gold": "给多少金", "lumber": "给多少木",
+        "attack_mult": "攻击倍率", "attack_flat": "攻击加多少", "armor_flat": "护甲加多少", "mult": "倍率（1.5 = 多五成；0.9 = 少一成）"}}
+     ]
+    }
+   ]
+  },
+  {
+   "key": "equipment",
+   "name_cn": "装备与掉落",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "装备",
+     "each": "equipment.items",
+     "items": [
+      {"path": "price", "name_cn": "价钱", "int": true, "min": 0},
+      {"path": "stats[]", "name_cn": "三围加成", "int": true, "index_names": ["力量", "敏捷", "智力"]},
+      {"path": "hp", "name_cn": "血上限", "int": true, "min": 0},
+      {"path": "mana", "name_cn": "法力上限", "int": true, "min": 0},
+      {"path": "damage", "name_cn": "攻击", "min": 0},
+      {"path": "armor", "name_cn": "护甲", "min": 0},
+      {"path": "move_speed_mult", "name_cn": "移动速度（1.1 = +10%）", "min": 0.1},
+      {"path": "hp_regen", "name_cn": "每秒回血", "min": 0},
+      {"path": "mana_regen", "name_cn": "每秒回蓝", "min": 0},
+      {"path": "skill_mods.*.*", "name_cn": "技能倍率（1.2 = +20%）", "min": 0.1,
+       "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
+        "radius_mult": "范围", "damage_mult": "伤害", "summon_hp_mult": "召唤物血量", "summon_damage_mult": "召唤物攻击"}}
+     ]
+    },
+    {
+     "name_cn": "掉落规则",
+     "items": [
+      {"path": "equipment.sell_ratio", "name_cn": "卖装备拿回几成（0.6 = 六成）", "min": 0, "max": 1},
+      {"path": "equipment.overflow_gold", "name_cn": "物品栏满了或不该掉时换成多少金", "int": true, "min": 0},
+      {"path": "equipment.pickup_radius", "name_cn": "离多近能捡", "unit": "像素", "min": 1},
+      {"path": "equipment.drop_chance_by_type.*", "name_cn": "这种据点掉装备的机会（0.35 = 35%）", "min": 0, "max": 1,
+       "names": {"hero_shop": "英雄商店", "mercenary": "雇佣兵营地", "lab": "地精实验室", "mine": "分矿"}},
+      {"path": "equipment.drop_weights.*.*", "name_cn": "掉各档装备的权重", "min": 0,
+       "names": {"light": "轻档据点", "medium": "中档据点", "heavy": "重档据点", "transitional": "掉过渡装备", "functional": "掉功能装备", "school": "掉流派装备"}}
+     ]
+    },
+    {
+     "name_cn": "升级书",
+     "effect": "live",
+     "items": [
+      {"path": "shops.hero_shop.books[book_random].price", "name_cn": "随机升级书的价钱", "int": true, "min": 0},
+      {"path": "shops.hero_shop.books[book_point].price", "name_cn": "技能点书的价钱", "int": true, "min": 0},
+      {"path": "equipment.rules.book_drop_share", "name_cn": "随机掉落里有多大机会是书（0.4 = 四成）", "min": 0, "max": 1},
+      {"path": "equipment.rules.book_random_share", "name_cn": "掉的书里随机升级书占多少（0.6 = 六成）", "min": 0, "max": 1}
      ]
     }
    ]
@@ -336,28 +461,57 @@
      ]
     },
     {
-     "name_cn": "教学关的敌军波次",
-     "each": {"path": "levels.levels.tutorial.enemy_layout.waves", "name_field": "id", "label": "第 %d 波"},
+     "name_cn": "敌军波次：什么时候来",
+     "each": [
+      {"path": "levels.levels"},
+      {"path": "enemy_layout.waves", "name_field": "id",
+       "names": {"w_0300": "3:00 那波", "w_0530": "5:30 那波", "w_1000": "10:00 大波", "w_1300": "13:00 那波", "w_1600": "16:00 大波"}}
+     ],
      "effect": "restart",
      "items": [
-      {"path": "launch_at", "name_cn": "出击时间（开局后第几秒）", "unit": "秒", "min": 0},
+      {"path": "launch_at", "name_cn": "出发时间（开局后第几秒）", "unit": "秒", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "每一波的兵种方案",
+     "each": [
+      {"path": "levels.levels"},
+      {"path": "enemy_layout.waves", "name_field": "id",
+       "names": {"w_0300": "3:00 那波", "w_0530": "5:30 那波", "w_1000": "10:00 大波", "w_1300": "13:00 那波", "w_1600": "16:00 大波"}},
+      {"path": "variants", "label": "方案 %d"}
+     ],
+     "effect": "restart",
+     "items": [
       {"path": "units[].count", "name_cn": "数量", "int": true, "min": 0, "index_name": "wc3_units_buildings.units"}
      ]
     },
     {
-     "name_cn": "教学关的波次规则",
+     "name_cn": "守住大波的奖励",
+     "each": {"path": "levels.levels"},
      "effect": "restart",
      "items": [
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.warn_seconds", "name_cn": "提前几秒预警", "unit": "秒", "min": 0},
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.launch_grace_seconds", "name_cn": "出击宽限（人没到齐最多等多久）", "unit": "秒", "min": 0},
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.active_limit", "name_cn": "同时在场的波数上限", "int": true, "min": 1},
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.attack_limit_seconds", "name_cn": "出击多久后撤退", "unit": "秒", "min": 0},
-      {"path": "levels.levels.tutorial.enemy_layout.wave_rules.return_limit_seconds", "name_cn": "撤退多久没回去就解散", "unit": "秒", "min": 0}
+      {"path": "enemy_layout.wave_rules.clear_reward.floor_level", "name_cn": "保底到第几级", "int": true, "min": 1, "max": 20},
+      {"path": "enemy_layout.wave_rules.clear_reward.flat_xp", "name_cn": "已经过了保底等级时给多少经验", "int": true, "min": 0}
      ]
     },
     {
-     "name_cn": "教学关的驻军",
-     "each": {"path": "levels.levels.tutorial.enemy_layout.garrisons", "name_field": "structure_id", "names": {"orc_main": "主堡驻军", "mid_post": "前哨驻军"}},
+     "name_cn": "每一关的波次规则",
+     "each": {"path": "levels.levels"},
+     "effect": "restart",
+     "items": [
+      {"path": "enemy_layout.wave_rules.warn_seconds", "name_cn": "提前几秒预警", "unit": "秒", "min": 0},
+      {"path": "enemy_layout.wave_rules.launch_grace_seconds", "name_cn": "出击宽限（人没到齐最多等多久）", "unit": "秒", "min": 0},
+      {"path": "enemy_layout.wave_rules.active_limit", "name_cn": "同时在场的波数上限", "int": true, "min": 1},
+      {"path": "enemy_layout.wave_rules.attack_limit_seconds", "name_cn": "出击多久后撤退", "unit": "秒", "min": 0},
+      {"path": "enemy_layout.wave_rules.return_limit_seconds", "name_cn": "撤退多久没回去就解散", "unit": "秒", "min": 0}
+     ]
+    },
+    {
+     "name_cn": "每一关的驻军",
+     "each": [
+      {"path": "levels.levels"},
+      {"path": "enemy_layout.garrisons", "name_field": "structure_id", "names": {"orc_main": "主堡驻军", "mid_post": "前哨驻军", "lumber_burrow": "伐木区地堡驻军"}}
+     ],
      "effect": "restart",
      "items": [
       {"path": "refill_seconds", "name_cn": "补位间隔", "unit": "秒", "min": 0},
@@ -443,6 +597,40 @@
       {"path": "constants.sustain.field_mana_ratio", "name_cn": "每瓶回蓝比例（0.25 = 25%）", "min": 0},
       {"path": "constants.sustain.float_text_interval", "name_cn": "回血飘字的间隔", "unit": "秒", "min": 0}
      ]
+    },
+    {
+     "name_cn": "分矿",
+     "effect": "live",
+     "items": [
+      {"path": "constants.expansion.workers", "name_cn": "分矿用几个农民", "int": true, "min": 0},
+      {"path": "constants.expansion.reopen_seconds", "name_cn": "分矿丢了多久能重开", "unit": "秒", "min": 0},
+      {"path": "constants.expansion.income_estimate_gold_per_second", "name_cn": "估计出兵变慢时用的每秒采金", "min": 0.1},
+      {"path": "constants.expansion.near_px", "name_cn": "离敌方多近算“近”", "unit": "像素", "min": 0},
+      {"path": "constants.expansion.player_share", "name_cn": "分矿的收入分给玩家多少（0.3 = 三成）", "min": 0, "max": 1},
+      {"path": "constants.expansion.enemy_target_chance", "name_cn": "每一波先打分矿的机会（0.5 = 一半）", "min": 0, "max": 1},
+      {"path": "constants.expansion.account_seconds", "name_cn": "多久对一次账", "unit": "秒", "min": 0.2}
+     ]
+    },
+    {"name_cn": "波前存档", "items": [{"path": "constants.retry.seconds_before_wave", "name_cn": "每一波出发前多少秒存档", "unit": "秒", "min": 21, "max": 600, "effect": "restart"}]}
+   ]
+  },
+  {
+   "key": "wallet",
+   "name_cn": "玩家的钱",
+   "effect": "live",
+   "sections": [
+    {
+     "name_cn": "收入",
+     "items": [
+      {"path": "constants.wallet.start_gold", "name_cn": "开局有多少金币", "int": true, "min": 0, "effect": "restart", "note": "开局时抄进钱包，重开本局才生效"},
+      {"path": "constants.wallet.gold_bounty_by_level[]", "name_cn": "英雄杀掉它得到的金币", "int": true, "min": 0, "index_label": "杀 %d 级单位时", "index_from_zero": true},
+      {"path": "constants.wallet.hero_kill_gold", "name_cn": "杀掉敌方英雄得到的金币", "int": true, "min": 0},
+      {"path": "constants.wallet.hero_kill_xp", "name_cn": "打死敌方英雄另给多少经验", "int": true, "min": 0},
+      {"path": "constants.wallet.camp_gold_by_tier.*", "name_cn": "清掉据点得到的金币", "int": true, "min": 0, "names": {"light": "清掉轻档据点", "medium": "清掉中档据点", "heavy": "清掉重档据点"}},
+      {"path": "constants.wallet.bounty_report_seconds", "name_cn": "赏金战报最少隔多久出一张", "unit": "秒", "min": 0.5},
+      {"path": "constants.wallet.share_report_seconds", "name_cn": "分矿分成战报隔多久出一张", "unit": "秒", "min": 0.5},
+      {"path": "constants.wallet.gain_text_seconds", "name_cn": "金币变化的提示保留多久", "unit": "秒", "min": 0.5}
+     ]
     }
    ]
   },
@@ -457,23 +645,9 @@
      "items": [{"path": "cost", "name_cn": "解锁价格（功勋）", "int": true, "min": 0}]
     },
     {
-     "name_cn": "天赋",
-     "each": "meta.talents",
-     "items": [
-      {"path": "max_level", "name_cn": "最高等级", "int": true, "min": 1},
-      {"path": "costs[]", "name_cn": "要的功勋", "int": true, "min": 0, "index_label": "升到第 %d 级"},
-      {"path": "effect.*", "name_cn": "每级的效果", "effect": "restart", "note": "开局时算进英雄属性或队友收入，正在打的这一局不会变", "names": {
-        "stats": "三围各加几点",
-        "income": "采集收入加成（0.1 = +10%）",
-        "respawn": "复活时间变化（负数 = 更快）"
-      }}
-     ]
-    },
-    {
      "name_cn": "装备",
      "each": "meta.items",
      "items": [
-      {"path": "cost", "name_cn": "价格（功勋）", "int": true, "min": 0},
       {"path": "hp", "name_cn": "血量加成", "min": 0, "effect": "restart"},
       {"path": "mana", "name_cn": "法力加成", "min": 0, "effect": "restart"},
       {"path": "damage", "name_cn": "攻击加成", "min": 0, "effect": "restart"},
@@ -481,8 +655,20 @@
      ]
     },
     {
-     "name_cn": "装备格",
-     "items": [{"path": "meta.equip_slots", "name_cn": "最多带几件装备", "int": true, "min": 0, "max": 6}]
+     "name_cn": "天赋树的价钱",
+     "effect": "live",
+     "items": [
+      {"path": "meta.talent_trees.trees[].prices[]", "name_cn": "这一行每格的价钱", "int": true, "min": 1,
+       "index_name": "meta.talent_trees.trees", "index_label": "第 %d 行"}
+     ]
+    },
+    {
+     "name_cn": "功勋规则",
+     "effect": "live",
+     "items": [
+      {"path": "meta.rules.first_clear_bonus", "name_cn": "第一次通关额外给多少功勋", "int": true, "min": 0},
+      {"path": "meta.rules.defeat_consolation", "name_cn": "输了补多少功勋", "int": true, "min": 0}
+     ]
     }
    ]
   },

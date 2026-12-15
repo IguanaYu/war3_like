@@ -1,22 +1,25 @@
 extends Control
-## 查看卡（V2-04）：右下角只读面板，显示点选的单位 / 建筑 / 营地的信息。
+## 查看卡（V2-04，V3-03 改据点格式）：右下角只读面板，显示点选的单位 / 建筑 / 据点的信息。
 ## 每 0.2 秒刷新，对象死亡 / 释放时自动收起。只读，不把查看对象设为选中。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 const REFRESH_SECONDS := 0.2
+
+signal action_pressed            # 最下面的动作按钮被按下（V3-16，hud 接）
 
 var command: Node = null
 var main: Node = null
 
 var _title: Label
 var _body: Label
+var _action_button: Button
 var _timer: float = 0.0
 
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# 右下锚：x944–1272、y396–644（宽 328 高 248）
+	# 右下锚：x944–1272、y400–644（宽 328 高 244，坐标见 UITheme.RAIL 的 inspect_top）
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	anchor_left = 1.0
 	anchor_right = 1.0
@@ -24,7 +27,7 @@ func _init() -> void:
 	anchor_bottom = 1.0
 	offset_left = -336.0
 	offset_right = -8.0
-	offset_top = -324.0
+	offset_top = -320.0
 	offset_bottom = -76.0
 	grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -61,6 +64,20 @@ func _ready() -> void:
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	scroll.add_child(_body)
+	# 动作按钮行（V3-16）：所有行的最下面，平时藏着。查看卡的高度不变：正文在滚动容器里，
+	# 按钮行固定在最下面（32 高，样式和右上角那几行按钮一样压内边距才装得下）
+	_action_button = UITheme.button("", UITheme.FONT_BODY)
+	_action_button.name = "ActionButton"
+	_action_button.custom_minimum_size = Vector2(0.0, 32.0)
+	_action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for style_name in ["normal", "hover", "pressed", "disabled"]:
+		var button_box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
+		button_box.content_margin_top = 4.0
+		button_box.content_margin_bottom = 4.0
+		_action_button.add_theme_stylebox_override(style_name, button_box)
+	_action_button.visible = false
+	_action_button.pressed.connect(func() -> void: action_pressed.emit())
+	box.add_child(_action_button)
 
 
 func _process(delta: float) -> void:
@@ -68,6 +85,19 @@ func _process(delta: float) -> void:
 	if _timer <= 0.0:
 		_timer = REFRESH_SECONDS
 		_refresh()
+
+
+## 可选的动作按钮行（V3-16）：label 空串隐藏；enabled 是 false 时灰着
+func set_action(label: String, enabled: bool, tooltip: String) -> void:
+	_action_button.visible = label != ""
+	_action_button.text = label
+	_action_button.disabled = not enabled
+	_action_button.tooltip_text = tooltip
+
+
+## 立刻刷一遍（状态变化的信号来了用；平时每 0.2 秒自己刷）
+func refresh_now() -> void:
+	_refresh()
 
 
 func _refresh() -> void:
@@ -173,22 +203,58 @@ func _describe_building(target) -> String:
 func _describe_camp(target) -> String:
 	var details: Dictionary = target.get_inspect_details()
 	var lines: Array[String] = []
-	lines.append("%s · 守卫 %d / %d" % [details["tier_label"], details["guard_count"], details["guard_total"]])
+	lines.append("%s · %s · 守卫 %d / %d" % [details["tier_label"], details["name"], details["guard_count"], details["guard_total"]])
 	var states := {"neutral": "未清", "resetting": "守卫正在回巢", "ally": "友军已占领", "enemy": "敌方已占领", "empty": "已清理"}
 	var status: String = states.get(details["status"], "")
 	lines.append("状态：%s" % status)
+	var camp_type: String = String(details.get("type", ""))
 	if not target.is_captured:
-		var recommendation: String = details["recommendation"]
-		if not recommendation.is_empty():
-			lines.append(recommendation)
+		var intro: String = String(details.get("intro", ""))
+		if not intro.is_empty():
+			lines.append(intro)
+		var guard_names: Array[String] = []
 		for guard in details["guards"]:
-			lines.append("%s %d/%d" % [guard["name"], guard["alive"], guard["total"]])
+			guard_names.append("%s %d/%d" % [guard["name"], guard["alive"], guard["total"]])
+		if not guard_names.is_empty():
+			lines.append("守卫：%s" % "、".join(guard_names))
+		var threats: Array = details.get("threats", [])
+		if not threats.is_empty():
+			lines.append("威胁：%s" % "、".join(threats))
 		for reward in details["reward_lines"]:
 			lines.append(String(reward))
+		if _unlock_shown(camp_type):
+			lines.append(String(details.get("unlock_text", "")))
+	elif String(details.get("status", "")) == "ally":
+		if _unlock_shown(camp_type):
+			lines.append(String(details.get("unlock_text", "")))
+	# 分矿营地（V3-16）：解锁以后把"开矿前列清楚的三样"也列在卡里（守卫没清、这一关
+	# 没有分矿时不列；按钮和它的文字归 hud 管）
+	var expansions = main.get("expansions") if is_instance_valid(main) else null
+	if is_instance_valid(expansions) and camp_type == "mine" \
+			and String(expansions.status()) not in ["none", "locked"]:
+		for row in expansions.info_rows():
+			lines.append("%s：%s" % [String(row.get("label", "")), String(row.get("text", ""))])
 	if is_instance_valid(main) and is_instance_valid(main.sustain):
 		if main.sustain.get_field_pickup_state(target.feedback_source_id()) == "pending":
 			lines.append("有一份野外补给可领取")
 	return "\n".join(lines)
+
+
+## 解锁提示只在对应功能做出来以后才显示（V3-03）：系统没挂上时不写这一行
+func _unlock_shown(camp_type: String) -> bool:
+	if main == null or not is_instance_valid(main):
+		return false
+	match camp_type:
+		"normal":
+			return is_instance_valid(main.get("item_loot"))
+		"hero_shop", "mercenary", "lab":
+			# 商店系统挂上了还不够，要看这一家做出来没有：shops.json 里有哪几家，哪几种据点才显示
+			# （V3-05 只有英雄商店，雇佣兵营地和实验室到 13 加进 shops.json 才显示）
+			var shops = main.get("shops")
+			return is_instance_valid(shops) and shops.handles(camp_type)
+		"mine":
+			return is_instance_valid(main.get("expansions"))
+	return false
 
 
 ## 测试用：当前是否可见

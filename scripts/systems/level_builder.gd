@@ -19,9 +19,11 @@ static func level_keys() -> Array:
 	return DataRegistry.level_keys()
 
 
-## 摆出一关。返回 {"ally": {...}, "enemy": {...}, "camps": [...], "level": 关卡定义, "hero_spawn": 英雄出生点}，
-## 每个势力是 {"player": 势力, "hall": 主基地, "ai": 势力 AI, "army": 军队大脑}
-static func build_level(level_key: String) -> Dictionary:
+## 摆出一关。返回 {"ally": {...}, "enemy": {...}, "camps": [...], "level": 关卡定义,
+## "hero_spawn": 英雄出生点, "ally_blueprint_slots": 预留地, "round_seed": 本局种子}，
+## 每个势力是 {"player": 势力, "hall": 主基地, "ai": 势力 AI, "army": 军队大脑}。
+## round_seed 是本局随机种子（总览 3.1）：挑每波抽哪套兵种组合（10）用，返回值里原样带回
+static func build_level(level_key: String, round_seed: int = 20261128) -> Dictionary:
 	var level: Dictionary = DataRegistry.get_level(level_key)
 	var map: Dictionary = DataRegistry.get_map(String(level.get("map", "")))
 	var cells := Vector2i(int(map["cells"][0]), int(map["cells"][1]))
@@ -50,15 +52,19 @@ static func build_level(level_key: String) -> Dictionary:
 	var ally_trees: Array[Vector2i] = _cells(map.get("ally_trees", []))
 	var sides := {}
 	var blueprint_slots: Array[Rect2i] = []   # 友军建筑的合法预留地（V2-03）
+	var hybrid_cfg: Dictionary = {}          # 混合敌军（V3-11）：镜像基地摆完以后再处理
 	for side in ["ally", "enemy"]:
 		if side == "enemy" and level.has("enemy_layout"):
 			var cfg = level["enemy_layout"]
-			var reason := validate_enemy_layout(cfg, sides["ally"]["hall"], blueprint_slots)
-			if not reason.is_empty():
-				World.reset()
-				return {"error": "关卡 %s，敌军布局：%s" % [level_key, reason]}
-			sides[side] = place_scripted_enemy(cfg, sides["ally"]["hall"])
-			continue
+			if String(cfg.get("mode", "")) == "hybrid_pve":
+				hybrid_cfg = cfg
+			else:
+				var reason := validate_enemy_layout(cfg, sides["ally"]["hall"], blueprint_slots)
+				if not reason.is_empty():
+					World.reset()
+					return {"error": "关卡 %s，敌军布局：%s" % [level_key, reason]}
+				sides[side] = place_scripted_enemy(cfg, sides["ally"]["hall"], round_seed)
+				continue
 		var hall_cells := _rect(map["ally_hall"])
 		var mine_cells := _rect(map["ally_mine"])
 		var rally := _vec2(map["ally_rally"])
@@ -77,32 +83,85 @@ static func build_level(level_key: String) -> Dictionary:
 		if side == "ally":
 			# 预留地在友军基地摆好之后校验：不合法的丢掉并报错，关卡照常可玩（V2-03）
 			blueprint_slots = valid_blueprint_slots(level)
-	# 中立营地：先校验布局，再显式摆放（V2-05：explicit / legacy_mirror）
+		elif not hybrid_cfg.is_empty():
+			# 混合敌军（V3-11）：镜像基地已经摆好，校验通过再摆前哨、地堡和波次导演
+			var reserve := int(options.get("ai", {}).get("reserve_food", 0))
+			var reason := validate_enemy_layout(hybrid_cfg, sides["ally"]["hall"], blueprint_slots,
+				sides[side]["hall"], reserve)
+			if not reason.is_empty():
+				World.reset()
+				return {"error": "关卡 %s，敌军布局：%s" % [level_key, reason]}
+			sides[side] = place_hybrid_enemy(hybrid_cfg, sides[side], sides["ally"]["hall"], round_seed)
+	# 分矿的金矿：先校验再摆放（V3-03）。营地校验要在它之后：分矿营地的中心必须压在一座金矿上
+	var mine_errors := validate_extra_gold_mines(level)
+	if not mine_errors.is_empty():
+		World.reset()
+		return {"error": "关卡 %s，分矿金矿：%s" % [level_key, "、".join(mine_errors)]}
+	place_extra_gold_mines(level)
+	# 分矿大厅的地块（V3-16）：写了就要是合法的一块地，不合法的关卡搭不起来
+	var expansion_errors := validate_expansion_site(level)
+	if not expansion_errors.is_empty():
+		World.reset()
+		return {"error": "关卡 %s，分矿地块：%s" % [level_key, "、".join(expansion_errors)]}
+	# 中立据点：先校验布局，再显式摆放（V3-03：只支持 explicit）
 	var camp_errors := validate_camp_placements(level)
 	if not camp_errors.is_empty():
 		World.reset()
 		return {"error": "、".join(camp_errors)}
 	var camps: Array = place_camps(level)
 	return {"ally": sides["ally"], "enemy": sides["enemy"], "camps": camps, "level": level,
-		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0])), "ally_blueprint_slots": blueprint_slots}
+		"hero_spawn": _vec2(map.get("hero_spawn", [0, 0])), "ally_blueprint_slots": blueprint_slots,
+		"round_seed": round_seed}
 
 
-static func place_scripted_enemy(cfg: Dictionary, ally_hall: Node) -> Dictionary:
+## 路线的入口、路点附近这么宽以内，敌方 AI 不选工地（V3-11）
+const KEEP_CLEAR_PX := {"entry": 48.0, "waypoint": 64.0}
+
+
+## 混合敌军（V3-11）：镜像基地已经摆好（base 是 place_base 的返回），再摆前哨、地堡和波次导演。
+## 金矿、树、农民、势力 AI、军队大脑都照常留在 base 里
+static func place_hybrid_enemy(cfg: Dictionary, base: Dictionary, ally_hall: Node, round_seed: int = 20261128) -> Dictionary:
+	var player: PlayerState = base["player"]
+	var structures := {String(cfg["main_id"]): base["hall"]}
+	for data: Dictionary in cfg["structures"]:
+		structures[data["id"]] = World.spawn_building(data["key"], player, _rect(data["rect"]), 1.0)
+	# 路线的入口和路点附近不给敌方 AI 选工地
+	var keep: Array = []
+	for route: Dictionary in cfg["routes"]:
+		for point in route["entry"]:
+			keep.append({"pos": _vec2(point), "radius": KEEP_CLEAR_PX["entry"]})
+		for point in route["waypoints"]:
+			keep.append({"pos": _vec2(point), "radius": KEEP_CLEAR_PX["waypoint"]})
+	base["ai"].set_keep_clear(keep)
+	var controller := EnemyWaveController.new()
+	controller.name = "EnemyWaveController"
+	controller.configure(player, structures, ally_hall, cfg, round_seed)
+	World.add_level_node(controller)
+	base["wave_controller"] = controller
+	base["structures"] = structures
+	return base
+
+
+static func place_scripted_enemy(cfg: Dictionary, ally_hall: Node, round_seed: int = 20261128) -> Dictionary:
 	var player := World.add_player(World.TEAM_ENEMY, "orc")
 	var structures := {}
 	for data: Dictionary in cfg["structures"]:
 		structures[data["id"]] = World.spawn_building(data["key"], player, _rect(data["rect"]), 1.0)
 	var controller := EnemyWaveController.new()
 	controller.name = "EnemyWaveController"
-	controller.configure(player, structures, ally_hall, cfg)
+	controller.configure(player, structures, ally_hall, cfg, round_seed)
 	World.add_level_node(controller)
 	return {"player": player, "hall": structures[cfg["main_id"]], "ai": null, "army": null,
 		"wave_controller": controller, "structures": structures}
 
 
 ## 预检在友军和地形摆放之后、敌军出生之前运行。临时障碍在返回前还原。
-static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array = []) -> String:
-	if not cfg is Dictionary or cfg.get("mode") != "scripted_pve":
+## existing_hall 不为空 = 混合模式（V3-11）：主堡已由镜像基地摆好，structures 只列额外的建筑，
+## reserve_food 是给波次导演留的人口
+static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array = [], existing_hall: Node = null,
+		reserve_food: int = 0) -> String:
+	var hybrid := existing_hall != null
+	if not cfg is Dictionary or String(cfg.get("mode", "")) != ("hybrid_pve" if hybrid else "scripted_pve"):
 		return "未知 enemy_layout.mode"
 	for field in ["structures", "garrisons", "routes", "waves"]:
 		if not cfg.get(field) is Array or cfg[field].is_empty():
@@ -120,6 +179,14 @@ static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array =
 	var capacity := 0
 	var halls := 0
 	var main_id: String = String(cfg.get("main_id", ""))
+	if hybrid:
+		# 主堡那一本账：先核对，再把它的格子和人口记进来（V3-11）
+		if not existing_hall.stats.is_main_hall:
+			return "混合模式的主堡不是主基地"
+		footprints[main_id] = existing_hall.cells
+		capacity += existing_hall.stats.provides_food
+		halls = 1
+	var temp_tiles: Array[Rect2i] = []    # 校验期间要临时设成障碍的格子（混合模式的主堡本来就是障碍，不碰）
 	for entry in cfg["structures"]:
 		if not entry is Dictionary:
 			return "非法建筑记录"
@@ -127,6 +194,8 @@ static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array =
 		var stats: BuildingStats = DataRegistry.buildings.get(entry.get("key", ""))
 		if id.is_empty() or footprints.has(id) or stats == null or stats.faction != "orc" or not _numeric_array(entry.get("rect"), 4):
 			return "非法或重复的建筑 %s" % id
+		if hybrid and stats.is_main_hall:
+			return "混合模式的 structures 里不要再列主堡"
 		var tile := _rect(entry["rect"])
 		if tile.size != stats.size or not PathGrid.is_rect_free(tile):
 			return "建筑 %s 的占地规格不符或有重叠" % id
@@ -142,17 +211,22 @@ static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array =
 				return "主堡 ID 与 main_id 不一致：%s" % id
 		footprints[id] = tile
 		capacity += stats.provides_food
+		temp_tiles.append(tile)
 	if halls != 1:
 		return "必须恰有一座主堡"
-	for tile: Rect2i in footprints.values():
+	for tile in temp_tiles:
 		PathGrid.set_rect_solid(tile, true)
-	var result := _validate_enemy_roster(cfg, footprints, capacity, ally_hall)
-	for tile: Rect2i in footprints.values():
+	var result := _validate_enemy_roster(cfg, footprints, capacity, ally_hall, reserve_food)
+	for tile in temp_tiles:
 		PathGrid.set_rect_solid(tile, false)
 	return result
 
 
-static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capacity: int, ally_hall: Node) -> String:
+static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capacity: int, ally_hall: Node,
+		reserve_food: int = 0) -> String:
+	# 主堡撤退点两种模式都查：它在主堡路线的入口群里，必须是空的（V3-11）
+	if PathGrid.is_solid_at(EnemyWaveController.MAIN_RETREAT_POINT):
+		return "主堡撤退点被挡"
 	var guard_food := 0
 	var guard_cells := {}
 	var guard_sources := {}
@@ -181,12 +255,14 @@ static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capa
 			guard_cells[cell] = true
 			guard_food += unit.food
 	var routes := {}
+	var route_sources := {}
 	for route in cfg["routes"]:
 		if not route is Dictionary:
 			return "非法进攻路线记录"
 		var id := String(route.get("id", ""))
 		var source := String(route.get("source_id", ""))
-		if id.is_empty() or routes.has(id) or not footprints.has(source) or source == cfg["main_id"] or route.get("target") != "ally_main":
+		# 路线的来源可以是主堡（V3-10：前哨被拆以后，波次改从主堡出发）
+		if id.is_empty() or routes.has(id) or not footprints.has(source) or route.get("target") != "ally_main":
 			return "路线 %s 的 ID 或攻防来源非法" % id
 		var entry = route.get("entry")
 		var points = route.get("waypoints")
@@ -210,6 +286,7 @@ static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capa
 			if not EnemyWaveController.strict_path(_vec2(points[i - 1]), _vec2(points[i])):
 				return "路线 %s 的第 %d 段无法通过" % [id, i]
 		routes[id] = entry.size()
+		route_sources[id] = source
 	var ids := {}
 	var latest := -1.0
 	var max_wave_food := 0
@@ -218,29 +295,64 @@ static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capa
 			return "非法波次记录"
 		var id := String(wave.get("id", ""))
 		var route_id := String(wave.get("route_id", ""))
-		if id.is_empty() or ids.has(id) or not routes.has(route_id) or not _positive_number(wave.get("launch_at")) \
-				or not wave.get("units") is Array or wave["units"].is_empty():
-			return "波次 %s 的 ID、路线、时间或成员非法" % id
+		if id.is_empty() or ids.has(id) or not routes.has(route_id) or not _positive_number(wave.get("launch_at")):
+			return "波次 %s 的 ID、路线或时间非法" % id
 		var when: float = float(wave["launch_at"])
 		if when <= latest or when < float(cfg["wave_rules"]["warn_seconds"]):
 			return "波次 %s 的时间顺序与预警非法" % id
-		var count := 0
+		# 编成：要么直接给 units，要么给 variants（每一套都有自己的 units），两者必有其一
+		var rosters: Array = []
+		if wave.get("units") is Array and not (wave["units"] as Array).is_empty():
+			rosters.append(wave["units"])
+		elif wave.get("variants") is Array and not (wave["variants"] as Array).is_empty():
+			for variant in wave["variants"]:
+				if not variant is Dictionary or not variant.get("units") is Array or (variant["units"] as Array).is_empty():
+					return "波次 %s 的方案缺编成" % id
+				rosters.append(variant["units"])
+		else:
+			return "波次 %s 的 ID、路线、时间或成员非法" % id
+		# 备用路线：必须存在，而且不能和本波路线从同一栋建筑出发
+		var possible: Array[String] = [route_id]
+		var fallback := String(wave.get("fallback_route_id", ""))
+		if not fallback.is_empty():
+			if not routes.has(fallback) or route_sources[fallback] == route_sources[route_id]:
+				return "波次 %s 的备用路线非法" % id
+			possible.append(fallback)
+		# 标了大波的：守住之后的奖励要有、而且合法
+		if bool(wave.get("big", false)):
+			var reward = cfg["wave_rules"].get("clear_reward")
+			if not reward is Dictionary or not _nonnegative_integer(reward.get("floor_level", 0)) \
+					or int(reward.get("floor_level", 0)) < 1 or not _nonnegative_integer(reward.get("flat_xp", -1)):
+				return "大波 %s 缺合法的 clear_reward" % id
+		# 每一套编成分别查：成员合法，人数不超过它可能走的每条路线的入口数
 		var wave_food := 0
-		for members in wave["units"]:
-			if not members is Dictionary:
-				return "波次 %s 的成员非法" % id
-			var stats := _enemy_unit(members.get("key"))
-			var amount = members.get("count", 0)
-			if stats == null or not _nonnegative_integer(amount) or int(amount) <= 0:
-				return "波次 %s 的成员非法" % id
-			count += int(amount)
-			wave_food += stats.food * int(amount)
-		if count > int(routes[route_id]):
-			return "波次 %s 超过同路入口容量" % id
+		for roster in rosters:
+			var count := 0
+			var food := 0
+			for members in roster:
+				if not members is Dictionary:
+					return "波次 %s 的成员非法" % id
+				var stats := _enemy_unit(members.get("key"))
+				var amount = members.get("count", 0)
+				if stats == null or not _nonnegative_integer(amount) or int(amount) <= 0:
+					return "波次 %s 的成员非法" % id
+				count += int(amount)
+				food += stats.food * int(amount)
+			for name in possible:
+				if count > int(routes[name]):
+					return "波次 %s 超过同路入口容量" % id
+			wave_food = maxi(wave_food, food)
 		latest = when
 		ids[id] = true
+		# 人口按所有波、所有方案里最大的一套算
 		max_wave_food = maxi(max_wave_food, wave_food)
-	if guard_food + max_wave_food > capacity:
+	if reserve_food > 0:
+		# 混合模式：敌方自己有经济、房子会跟着造，只要求给最大的一波留够人口（V3-11）
+		if max_wave_food > reserve_food:
+			return "reserve_food（%d）不够最大的一波（%d 人口）" % [reserve_food, max_wave_food]
+		if guard_food > capacity:
+			return "开局人口装不下驻军"
+	elif guard_food + max_wave_food > capacity:
 		return "驻军与最大波次超过开局人口"
 	return ""
 
@@ -330,15 +442,81 @@ static func _check_blueprint_slots(level: Dictionary) -> Dictionary:
 	return {"errors": errors, "valid": valid}
 
 
-## 校验关卡的营地布局（V2-05）。返回错误列表，空 = 通过
+## 校验分矿的金矿（V3-03）。extra_gold_mines 省略或空表示没有。返回错误列表，空 = 通过。
+## 要在两边的基地和地形摆好之后调用：每一项要是 [x, y, 宽, 高] 的非负整数（宽高大于 0）、
+## 在地图内、不压到任何东西（PathGrid.is_rect_free，压到建筑或岩石都会被发现）
+static func validate_extra_gold_mines(level: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	var level_key := String(level.get("key", ""))
+	var raw = level.get("extra_gold_mines", [])
+	if not raw is Array:
+		errors.append("关卡 %s：extra_gold_mines 必须是数组" % level_key)
+		return errors
+	var bounds := Rect2i(Vector2i.ZERO, Vector2i(PathGrid.cols, PathGrid.rows))
+	for i in raw.size():
+		var entry = raw[i]
+		var problem := ""
+		if not _numeric_array(entry, 4) or not _nonnegative_integer(entry[0]) or not _nonnegative_integer(entry[1]) \
+				or not _nonnegative_integer(entry[2]) or not _nonnegative_integer(entry[3]) \
+				or int(entry[2]) <= 0 or int(entry[3]) <= 0:
+			problem = "必须是 [x, y, 宽, 高] 的非负整数，宽和高大于 0"
+		else:
+			var rect := _rect(entry)
+			if not bounds.encloses(rect):
+				problem = "超出地图边界 %s" % rect
+			elif not PathGrid.is_rect_free(rect):
+				problem = "压到了障碍或已有建筑 %s" % rect
+		if not problem.is_empty():
+			errors.append("关卡 %s：extra_gold_mines[%d] %s" % [level_key, i, problem])
+	return errors
+
+
+## 摆分矿的金矿（V3-03）：每一项一座金矿，储量用 economy.mine_gold。
+## 只摆友军这一侧，不做镜像
+static func place_extra_gold_mines(level: Dictionary) -> Array:
+	var placed: Array = []
+	var mine_gold := float(DataRegistry.constants.get("economy", {}).get("mine_gold", 6000))
+	for entry in level.get("extra_gold_mines", []):
+		placed.append(World.spawn_resource(ResourceScript.Kind.GOLD, _rect(entry), mine_gold))
+	return placed
+
+
+## 校验分矿大厅的地块（V3-16）。省略或空表示这一关没有分矿。返回错误列表，空 = 通过。
+## 要是 [x, y, 宽, 高] 的非负整数（宽高大于 0）、在地图内
+static func validate_expansion_site(level: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	var raw = level.get("expansion_site", [])
+	if raw == null or (raw is Array and raw.is_empty()):
+		return errors
+	var level_key := String(level.get("key", ""))
+	if not _numeric_array(raw, 4) or not _nonnegative_integer(raw[0]) or not _nonnegative_integer(raw[1]) \
+			or not _nonnegative_integer(raw[2]) or not _nonnegative_integer(raw[3]) \
+			or int(raw[2]) <= 0 or int(raw[3]) <= 0:
+		errors.append("关卡 %s：expansion_site 必须是 [x, y, 宽, 高] 的非负整数，宽和高大于 0" % level_key)
+		return errors
+	var rect := _rect(raw)
+	if not Rect2i(Vector2i.ZERO, Vector2i(PathGrid.cols, PathGrid.rows)).encloses(rect):
+		errors.append("关卡 %s：expansion_site 超出地图边界 %s" % [level_key, rect])
+	return errors
+
+
+## 分矿营地的中心所在格，是否落在某一座金矿的格子里（V3-03）
+static func _center_on_gold_mine(center: Vector2) -> bool:
+	var cell := PathGrid.to_cell(center)
+	for node in World.resource_nodes:
+		if is_instance_valid(node) and node.kind == ResourceScript.Kind.GOLD \
+				and (node.cells as Rect2i).has_point(cell):
+			return true
+	return false
+
+
+## 校验关卡的营地布局（V2-05 引入，V3-03 起只有 explicit 一种）。返回错误列表，空 = 通过
 static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
 	var errors := PackedStringArray()
 	var level_key := String(level.get("key", ""))
-	var layout: String = String(level.get("camp_layout", "legacy_mirror"))
-	if layout != "explicit" and layout != "legacy_mirror":
-		errors.append("关卡 %s：未知 camp_layout %s" % [level_key, layout])
-		return errors
-	if layout == "legacy_mirror":
+	var layout: String = String(level.get("camp_layout", ""))
+	if layout != "explicit":
+		errors.append("关卡 %s：camp_layout 必须是 explicit，现在是 %s" % [level_key, layout])
 		return errors
 	var placements = level.get("camps", [])
 	if not placements is Array:
@@ -367,30 +545,31 @@ static func validate_camp_placements(level: Dictionary) -> PackedStringArray:
 			errors.append(prefix + "未知营地 key")
 			continue
 		var camp_def: Dictionary = DataRegistry.camps[camp_key]
-		if not _numeric_array(c.get("pos"), 2) or PathGrid.is_solid_at(_vec2(c["pos"])):
+		var camp_type := String(camp_def.get("type", ""))
+		if camp_type != "normal" and camp_type != "hero_shop" and camp_type != "mercenary" \
+				and camp_type != "lab" and camp_type != "mine":
+			errors.append(prefix + "非法 type " + camp_type)
+		var tier := String(camp_def.get("tier", ""))
+		if tier != "light" and tier != "medium" and tier != "heavy":
+			errors.append(prefix + "非法 tier " + tier)
+		if not _numeric_array(c.get("pos"), 2):
 			errors.append(prefix + "pos 必须为地图内可通行的坐标")
 			continue
-		var tier := String(camp_def.get("tier", ""))
-		if tier != "" and tier != "light" and tier != "medium" and tier != "heavy":
-			errors.append(prefix + "非法 tier " + tier)
-		var pool = c.get("blueprint_pool", [])
-		if not pool is Array or (not pool.is_empty() and pool.size() != 6):
-			errors.append(prefix + "blueprint_pool 必须为空或包含 6 项")
-		else:
-			var unique := {}
-			for option in pool:
-				if not option is String or option.is_empty() or unique.has(option):
-					errors.append(prefix + "blueprint_pool 项重复、为空或不是字符串")
-				else:
-					unique[option] = true
+		if camp_type == "mine":
+			# 分矿营地的中心要压在一座金矿上（金矿在 build_level 里先于营地摆放）
+			if not _center_on_gold_mine(_vec2(c["pos"])):
+				errors.append(prefix + "分矿营地的中心必须在一座金矿上")
+				continue
+		elif PathGrid.is_solid_at(_vec2(c["pos"])):
+			errors.append(prefix + "pos 必须为地图内可通行的坐标")
+			continue
 		var reward = camp_def.get("reward", {})
 		if not reward is Dictionary or not _nonnegative_integer(reward.get("field_supply", 0)) \
 				or int(reward.get("field_supply", 0)) > 1:
 			errors.append(prefix + "reward.field_supply 必须为 0 或 1")
-		if tier != "":
-			var problem := _validate_new_camp(camp_def, _vec2(c["pos"]), entry_origin)
-			if not problem.is_empty():
-				errors.append(prefix + problem)
+		var problem := _validate_new_camp(camp_def, _vec2(c["pos"]), entry_origin)
+		if not problem.is_empty():
+			errors.append(prefix + problem)
 	return errors
 
 
@@ -450,19 +629,11 @@ static func _validate_new_camp(camp: Dictionary, center: Vector2, entry_origin: 
 	return ""
 
 
-## 摆放一关的营地（V2-05）。explicit 只摆给出实例一次；legacy_mirror 摆一份 + 镜像
+## 摆放一关的营地（V3-03：只有 explicit，摆给出实例一次）
 static func place_camps(level: Dictionary) -> Array:
 	var camps: Array = []
-	var layout: String = String(level.get("camp_layout", "legacy_mirror"))
-	if layout == "explicit":
-		for c in level.get("camps", []):
-			camps.append(World.spawn_camp(String(c["key"]), _vec2(c["pos"]), c))
-		return camps
-	var rect: Rect2 = World.map_rect
 	for c in level.get("camps", []):
-		var pos := _vec2(c["pos"])
-		camps.append(World.spawn_camp(String(c["key"]), pos))
-		camps.append(World.spawn_camp(String(c["key"]), Vector2(rect.size.x, rect.size.y) - pos))
+		camps.append(World.spawn_camp(String(c["key"]), _vec2(c["pos"]), c))
 	return camps
 
 

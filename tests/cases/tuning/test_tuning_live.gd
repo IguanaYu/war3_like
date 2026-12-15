@@ -290,7 +290,7 @@ func test_level_scene_updates_buildings_and_blueprint_effects() -> void:
 func _open_game(level_key: String):
 	var inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	inst.level_key = level_key
-	inst.blueprint_seed_override = 1
+	inst.round_seed_override = 1
 	tree.root.add_child(inst)
 	await frames(2)
 	return inst

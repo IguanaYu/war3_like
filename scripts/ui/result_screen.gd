@@ -11,6 +11,7 @@ signal save_requested
 
 var _title: Label
 var _lines: VBoxContainer
+var _advice: VBoxContainer
 var _merit_label: Label
 var _next_button: Button
 var _save_button: Button
@@ -49,6 +50,10 @@ func _ready() -> void:
 	_lines = VBoxContainer.new()
 	_lines.add_theme_constant_override("separation", 4)
 	box.add_child(_lines)
+	_advice = VBoxContainer.new()
+	_advice.add_theme_constant_override("separation", 4)
+	_advice.visible = false
+	box.add_child(_advice)
 	var merit_row := HBoxContainer.new()
 	merit_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	merit_row.add_theme_constant_override("separation", 8)
@@ -99,12 +104,33 @@ func show_result(result: String, stats: Dictionary, merit_gain: int, level: Dict
 	_save_button.visible = not saved
 	_next_button.visible = victory and next_key != ""
 	visible = true
+	for child in _advice.get_children():
+		_advice.remove_child(child)
+		child.queue_free()
+	_advice.visible = not victory
+	if not victory:
+		_add_advice("差一点什么", UITheme.COLOR_DIM)
+		var next := int(stats.get("next_key_level", 0))
+		if next > 0:
+			_add_advice("离 %d 级还差 %d 经验" % [next, int(stats.get("xp_to_key_level", 0.0))], UITheme.COLOR_TEXT)
+		else:
+			_add_advice("能学大招的等级都到了", UITheme.COLOR_TEXT)
+		var lost := String(stats.get("lost_wave", ""))
+		_add_advice("没守住：%s" % lost if lost != "" else "主基地不是被波次打掉的", UITheme.COLOR_TEXT)
+		_add_advice("这局的钱：给自己 %d，给队友 %d" % [int(stats.get("spent_self", 0)), int(stats.get("spent_ally", 0))], UITheme.COLOR_TEXT)
+		_add_advice("想换个打法再试一次吗", UITheme.COLOR_DIM)
 
 
 func _add_line(text: String) -> void:
 	var l := UITheme.label(text, UITheme.FONT_BODY)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lines.add_child(l)
+
+
+func _add_advice(text: String, color: Color) -> void:
+	var l := UITheme.label(text, UITheme.FONT_BODY, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_advice.add_child(l)
 
 
 func title_text() -> String:

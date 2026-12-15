@@ -10,6 +10,7 @@ const MAP := Rect2(0, 0, 1600, 1600)
 var ally: PlayerState
 var enemy: PlayerState
 var alerts: Array[String] = []
+var _commands: Array = []   # 本用例造出来的指令节点（都挂在 root 下），teardown 要放掉
 
 
 func setup() -> void:
@@ -19,8 +20,19 @@ func setup() -> void:
 	ally = World.add_player(World.TEAM_ALLY, "human", 5000, 5000)
 	enemy = World.add_player(World.TEAM_ENEMY, "orc", 5000, 5000)
 	alerts = []
+	_commands = []
 	listen(EventBus.alert, func(message: String, _pos: Vector2) -> void:
 		alerts.append(message))
+
+
+## 指令节点是往 root 下加的，用完要放掉：不放的话它会一直活在树里、连着输入和全局信号，
+## 干扰后面的测试文件（2026-12-08 排查“测试跑完 root 下还留着节点”时查出来的）
+func teardown() -> void:
+	for command in _commands:
+		if is_instance_valid(command):
+			command.free()
+	_commands = []
+	super.teardown()
 
 
 ## 造英雄和指令节点
@@ -28,6 +40,7 @@ func _make(key: String) -> Dictionary:
 	var hero = World.spawn_unit(key, ally, Vector2(800, 800))
 	var command: HeroCommandScript = HeroCommandScript.new()
 	tree.root.add_child(command)
+	_commands.append(command)
 	command.bind_hero(hero)
 	await frames(2)
 	return {"hero": hero, "command": command}
@@ -142,6 +155,9 @@ func test_ultimate_needs_level_6() -> void:
 	command._press_skill(3)
 	eq(hero.skill_level(3), 1, "6 级学了大招")
 	ok(not command.is_aiming(), "这一下只是学")
+	command._try_learn(3)
+	eq(hero.skill_level(3), 1, "6 级学不了大招第 2 级")
+	ok(alerts[alerts.size() - 1].contains("11 级"), "提示要 11 级：%s" % alerts[alerts.size() - 1])
 	command._press_skill(3)
 	ok(command.is_aiming(), "再按一次才进入选目标：群体传送要选一个己方单位或建筑")
 
@@ -160,6 +176,7 @@ func test_hero_lines_when_dead() -> void:
 func test_main_scene_shows_hero_panel() -> void:
 	# 主场景里的英雄是英雄脚本，HUD 的英雄面板里有他的名字、等级、技能点提示和四个技能按钮（PR7 换成了 HUD）
 	var inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	inst.round_seed_override = 41   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(inst)
 	await frames(6)
 	var hero = null

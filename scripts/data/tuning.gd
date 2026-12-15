@@ -450,7 +450,8 @@ func _expand_item(group: Dictionary, label: String, base: PackedStringArray, ite
 	_expand_wildcards(group, label, segs, item, "")
 
 
-## 条目路径里的 [] 展开成整个列表（每一级技能、每一波），* 展开成一个字典里的全部数字字段。
+## 条目路径里的 [] 展开成整个列表（每一级技能、每一波），* 展开成一个字典里的全部数字字段，
+## 值还是字典的也跟着往下走（V3-04：equipment 的 skill_mods.*.* 和 drop_weights.*.*）。
 ## 数据里没有这个字段的条目自动跳过（比如只有风暴之锤有 stun）。
 ## variant 是同一条目在各次展开之间的区别（"1 级"、"第 2 波"），页面按它排成几列
 func _expand_wildcards(group: Dictionary, label: String, segs: PackedStringArray, item: Dictionary,
@@ -473,7 +474,8 @@ func _expand_wildcards(group: Dictionary, label: String, segs: PackedStringArray
 				_expand_wildcards(group, label, next, item, part if variant == "" else variant + " · " + part)
 		elif node is Dictionary:
 			for field in node:
-				if node[field] is float or node[field] is int:
+				# 数字字段直接落条目；字典字段继续往下展开，最后不是数字的候选 _add_entry 会淘汰
+				if node[field] is float or node[field] is int or node[field] is Dictionary:
 					var next := PackedStringArray(segs)
 					next[i] = String(field)
 					# 字典通配展开出来的每一项，名字就是那个字段的中文名
@@ -599,6 +601,29 @@ func live_slots(segs: PackedStringArray) -> Array:
 					for id in DataRegistry.blueprints:
 						var building_key := String(DataRegistry.blueprints[id].get("building_key", ""))
 						_add_slot(result, DataRegistry.buildings.get(building_key), rest.slice(1))
+		"equipment":
+			if first == "items":
+				_add_slot(result, DataRegistry.equipment.get(_plain(rest[1])), rest.slice(2))
+			else:
+				_add_slot(result, DataRegistry.equipment_rules, rest)
+		"skill_upgrades":
+			# 技能卡表（V3-06）：cards 是字典、key 是卡的 key（skill_upgrades.cards.<卡 key>.mods.…）；
+			# odds 是列表（skill_upgrades.odds[4].gold），和 equipment 的写法一样
+			if first == "cards":
+				_add_slot(result, DataRegistry.skill_upgrades.get(_plain(rest[1])), rest.slice(2))
+			else:
+				_add_slot(result, DataRegistry.skill_upgrade_rules, rest)
+		"shops":
+			# 商店表（V3-05）：文件顶层就是各家商店（key 是商店类型），和 heroes 的 heroes.、
+			# equipment 的 items. 不一样，没有中间那层容器。这一步还没有数字，分支先占好位置
+			# （13 加的雇佣兵和实验室也在这里）
+			_add_slot(result, DataRegistry.shops.get(_plain(first)), rest.slice(1))
+		"ally_techs":
+			# 队友科技表（V3-08）：ally_techs.techs.<卡 key>.… 落到那张卡上；其余（categories 等）落规则
+			if first == "techs":
+				_add_slot(result, DataRegistry.ally_techs.get(_plain(rest[1])), rest.slice(2))
+			else:
+				_add_slot(result, DataRegistry.ally_tech_rules, rest)
 	return result
 
 
