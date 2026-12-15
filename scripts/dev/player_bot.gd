@@ -564,7 +564,7 @@ func _enemies_near(pos: Vector2, radius: float) -> int:
 
 
 ## 三选一（5.6）。第一次看到这份候选记下时间，等够才选
-## 【诊断补丁】V3-08 起清掉据点给的是“队友科技”的三选一（ally_techs），不再是建筑蓝图。
+## V3-08 起清掉据点给的是“队友科技”的三选一（ally_techs），不再是建筑蓝图。
 ## 临时改接 ally_techs；画像参数名和轨迹里的 kind 沿用 blueprint 的，正式更新时再定
 func _pick_blueprint() -> void:
 	if game.ally_techs == null or not is_instance_valid(game.ally_techs):

@@ -22,6 +22,8 @@ extends Node
 
 const MAIN_SCENE := "res://scenes/main.tscn"
 const ARENA_SAVE := "user://arena_save.json"   # 这一轮用的存档文件，不碰玩家的真存档
+const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
+const ARENA_LEVEL_SAVE_DIR := "user://arena_level_save/"   # 打一架用的局内存档目录，不碰玩家的真目录
 const ErrorLogger := preload("res://tests/support/error_logger.gd")
 
 ## 参数默认值；options 里缺的键当它用
@@ -94,6 +96,10 @@ static func _parse_one(arg: String, options: Dictionary) -> void:
 
 
 ## 跑一轮。返回退出码：0 正常；2 参数错误（一架都不打）；1 这一局里有引擎报错。
+var _real_level_save_dir := ""    # 局内存档目录，收尾时改回去
+var _level_key := ""              # 这一轮的关卡 key，收尾时用它删掉测试目录里这一关的档
+
+
 func run(raw: PackedStringArray) -> int:
 	# 1 参数解析就发现的问题：列出全部原因，一架都不打
 	var options: Dictionary = parse_args(raw)
@@ -143,6 +149,12 @@ func run(raw: PackedStringArray) -> int:
 	_real_save_path = SaveData.file_path
 	SaveData.file_path = ARENA_SAVE
 	SaveData.reset()
+	# 局内存档（V3-19B）：开着真实关卡、时钟在走，到存档点游戏就会往本地写档。
+	# 指到打一架自己的目录，先清掉上一轮留下的
+	_real_level_save_dir = LevelSaveScript.dir
+	LevelSaveScript.dir = ARENA_LEVEL_SAVE_DIR
+	_level_key = level
+	LevelSaveScript.erase(level)
 	# 7 数这一轮自己报的错
 	_logger = ErrorLogger.new()
 	OS.add_logger(_logger)
@@ -476,6 +488,10 @@ func _cleanup() -> void:
 		SaveData.file_path = _real_save_path
 		SaveData.load_data()
 		_real_save_path = ""
+	if _real_level_save_dir != "":
+		LevelSaveScript.erase(_level_key)
+		LevelSaveScript.dir = _real_level_save_dir
+		_real_level_save_dir = ""
 	Tuning.forget_saved()
 	DataRegistry.reload_all()
 	if _logger != null:

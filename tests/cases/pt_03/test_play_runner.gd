@@ -3,8 +3,10 @@ extends "res://tests/support/test_case.gd"
 ## run() 会改内存里的数据表和存档路径，teardown 把它们恢复干净；测试自己不开局。
 
 const Runner := preload("res://scripts/dev/play_runner.gd")
-const TEST_RECORD := "user://test_pt_03_record.json"
-const TEST_SAVE := "user://test_pt_03_save.json"
+## 测试自己的目录：不往玩家的真目录里写东西（以前记录直接写在 user:// 下，跑一次留一个文件）
+const TEST_DIR := "user://test_runs_pt/"
+const TEST_RECORD := TEST_DIR + "record.json"
+const TEST_SAVE := TEST_DIR + "save.json"
 
 var real_save_path: String = ""
 
@@ -15,6 +17,7 @@ func setup() -> void:
 	World.rng.seed = 61
 	tree.paused = false
 	tree.root.size = Vector2i(1280, 720)
+	DirAccess.make_dir_recursive_absolute(TEST_DIR)
 	real_save_path = SaveData.file_path
 	SaveData.file_path = TEST_SAVE
 	SaveData.reset()
@@ -23,6 +26,7 @@ func setup() -> void:
 func teardown() -> void:
 	super.teardown()
 	tree.paused = false
+	DirAccess.remove_absolute(TEST_RECORD)
 	World.reset()
 	GameClock.reset()
 	Tuning.reset_all()
@@ -48,18 +52,18 @@ func _read_record() -> Dictionary:
 	return parsed if parsed is Dictionary else {}
 
 
-## --level=tutorial --seed=7 --minutes=2.5 --profile=novice --talent=might:2 --item=ring
+## --level=tutorial --seed=7 --minutes=2.5 --profile=novice --talent=gen_3 --talent=gen_1:1 --item=ring
 ## --bot=daze_after_camp=4 --bot=route=a,b --tune=…income_mult=0.8
 func test_parse_args() -> void:
 	var options: Dictionary = Runner.parse_args(PackedStringArray([
 		"--level=tutorial", "--seed=7", "--minutes=2.5", "--profile=novice",
-		"--talent=might:2", "--item=ring", "--bot=daze_after_camp=4", "--bot=route=a,b",
+		"--talent=gen_3", "--talent=gen_1:1", "--item=ring", "--bot=daze_after_camp=4", "--bot=route=a,b",
 		"--tune=levels.levels.{level}.sides.ally.income_mult=0.8",
 	]))
 	eq(String(options["level"]), "tutorial", "level 是 tutorial")
 	eq(int(options["seed"]), 7, "seed 是 7")
 	near(float(options["minutes"]), 2.5, 0.0001, "minutes 是 2.5")
-	eq(options["talents"], {"might": 2}, "talents 是 {\"might\": 2}")
+	eq(options["talents"], {"gen_3": 1, "gen_1": 1}, "talents 是 {\"gen_3\": 1, \"gen_1\": 1}（V3-15 起天赋没有等级，带 :1 也认）")
 	eq(options["items"], ["ring"], "items 是 [\"ring\"]")
 	near(float(options["bot"]["daze_after_camp"]), 4.0, 0.0001, "bot 的 daze_after_camp 是 4.0")
 	eq(options["bot"]["route"], ["a", "b"], "bot 的 route 是 [\"a\", \"b\"]")
@@ -72,8 +76,8 @@ func test_parse_args() -> void:
 
 
 func test_parse_args_reports_problems() -> void:
-	var first: Dictionary = Runner.parse_args(PackedStringArray(["--nonsense=1", "--talent=bad", "--tune=abc"]))
-	eq(first["errors"].size(), 3, "第一次 errors 有 3 条（未知参数、talent 格式、tune 格式）")
+	var first: Dictionary = Runner.parse_args(PackedStringArray(["--nonsense=1", "--talent=bad:2", "--tune=abc"]))
+	eq(first["errors"].size(), 3, "第一次 errors 有 3 条（未知参数、talent 的级数不是 1、tune 格式）")
 	var second: Dictionary = Runner.parse_args(PackedStringArray(["--tune=a=b"]))
 	eq(second["errors"].size(), 1, "第二次 errors 有 1 条（tune 的值不是数字）")
 
@@ -143,3 +147,91 @@ func test_run_with_bot_records_profile() -> void:
 	else:
 		fail("run_meta.bot 里没有 daze_after_camp")
 	ok(record.has("bot_trace") and record["bot_trace"] is Array, "记录里有 bot_trace，是数组")
+
+
+## 天赋和开局装备（V3-15）：--talent 记成“买过的格子”，--item 只带一件、自动当作买了 gen_1；
+## 都写进记录的 run_meta。以前 --item 会调到已经不存在的 SaveData.equip_slot_count()，运行时才炸
+func test_run_applies_talents_and_start_item() -> void:
+	var summary: Dictionary = await _run_once({
+		"level": "tutorial", "minutes": 0.1, "profile": "none", "seed": 20261128, "out": TEST_RECORD,
+		"talents": {"gen_3": 1}, "items": ["ring"],
+	})
+	eq(int(summary["exit_code"]), 0, "退出码 0")
+	var record: Dictionary = _read_record()
+	var run_meta: Dictionary = record.get("run_meta", {})
+	eq(run_meta.get("talents", {}), {"gen_3": true, "gen_1": true},
+		"run_meta.talents：给了的 gen_3 和带装备用的 gen_1 都在")
+	eq(run_meta.get("items", []), ["ring"], "run_meta.items 是开局带的那一件")
+
+
+## 认不出的天赋、带两件装备：一局都不跑，退出码 2
+func test_run_rejects_bad_talent_or_two_items() -> void:
+	var first: Dictionary = await _run_once({
+		"level": "tutorial", "minutes": 0.1, "profile": "none", "seed": 20261128,
+		"talents": {"no_such_talent": 1},
+	})
+	eq(int(first["exit_code"]), 2, "认不出的天赋：退出码 2")
+	ok(World.units.is_empty(), "没有实例化关卡")
+	var second: Dictionary = await _run_once({
+		"level": "tutorial", "minutes": 0.1, "profile": "none", "seed": 20261128,
+		"items": ["ring", "tome"],
+	})
+	eq(int(second["exit_code"]), 2, "带两件装备：退出码 2")
+	ok(World.units.is_empty(), "也没有实例化关卡")
+
+
+## “这一波没守住”的面板（V3-19B）：战场停住、不发 level_ended，等玩家选。
+## 启动器要把这一下的情况记进记录（顶层的 not_held），再按「放弃本局」收场，这一局记成败局。
+## 这里直接把面板的状态摆出来，不真的去拆友军主基地
+func test_run_stops_at_retry_panel() -> void:
+	var runner: Node = Runner.new()
+	tree.root.add_child(runner)
+	var box := {"done": false, "summary": {}}
+	_run_in_background(runner, {
+		"level": "tutorial", "minutes": 0.5, "profile": "none", "seed": 20261128, "out": TEST_RECORD,
+	}, box)
+	for i in 90:
+		await frames(1)
+	eq(bool(box["done"]), false, "局还在打（上限 0.5 分钟，没到）")
+	ok(runner.game != null and is_instance_valid(runner.game), "局已经开起来了")
+	if runner.game == null or not is_instance_valid(runner.game):
+		runner.free()
+		return
+	runner.game.awaiting_retry = true
+	tree.paused = true
+	var finished := false
+	for i in 600:
+		await frames(1)
+		if bool(box["done"]):
+			finished = true
+			break
+	eq(finished, true, "面板出来以后启动器收了场（没有一直等下去）")
+	if not finished:
+		# 没收场（测试失败）：把战场放开，等这一局到时间上限自然结束，别把没跑完的局留给后面的测试
+		tree.paused = false
+		if runner.game != null and is_instance_valid(runner.game):
+			runner.game.awaiting_retry = false
+		for i in 2400:
+			await frames(1)
+			if bool(box["done"]):
+				break
+	eq(tree.paused, false, "收场以后战场不再是停着的")
+	if finished:
+		var summary: Dictionary = box["summary"]
+		eq(String(summary.get("result", "")), "defeat", "这一局记成败局")
+		var record: Dictionary = _read_record()
+		ok(record.has("not_held") and record["not_held"] is Dictionary, "记录顶层有 not_held")
+		if record.has("not_held") and record["not_held"] is Dictionary:
+			var held: Dictionary = record["not_held"]
+			ok(float(held.get("t", -1.0)) > 0.0, "not_held.t 是没守住那一刻的时间（实际 %s）" % str(held.get("t")))
+			ok(held.has("hero_level") and held.has("camps_cleared") and held.has("gold")
+				and held.has("cards") and held.has("techs") and held.has("items"),
+				"not_held 里有英雄等级、清营数、钱、卡、科技、装备")
+	ok(World.units.is_empty(), "跑完 World.units 是空的")
+	runner.free()
+
+
+## 在后台跑一局（不等它）：跑完把 run() 的摘要放进 box["summary"]，再把 box["done"] 置真
+func _run_in_background(runner: Node, options: Dictionary, box: Dictionary) -> void:
+	box["summary"] = await runner.run(options)
+	box["done"] = true

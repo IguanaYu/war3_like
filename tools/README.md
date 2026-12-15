@@ -81,9 +81,10 @@ python -I tools/combat_power.py fight "hu_footman*6,hu_priest*2" "or_grunt*6,or_
 | `--seed=N` | 随机种子：世界随机、三选一抽签、机器人随机都用它（20261128）。同一个种子、同一套参数，两次的记录除 `wall_seconds` 外完全一样 |
 | `--profile=KEY` | 机器人画像：`expert` / `average` / `novice`；`none` 不挂机器人 |
 | `--out=路径` | 记录写到哪（不写） |
-| `--minutes=N` | 最长跑多少分钟游戏时间，提前分出胜负就提前停（15） |
+| `--minutes=N` | 最长跑多少分钟游戏时间，提前分出胜负就提前停（20） |
 | `--hero=KEY` | 英雄，直接当作已解锁：`hu_archmage` 大法师（默认）、`hu_mountain_king` 山丘之王 |
-| `--talent=KEY:级`、`--item=KEY` | 天赋、装备，可写多次 |
+| `--talent=KEY` | 买了的天赋格子，可写多次；V3-15 起天赋没有等级 |
+| `--item=KEY` | 开局带的装备，最多一件（`amulet` `tome` `boots` `ring` `sapphire` `blade`）；游戏里要天赋 `gen_1` 才能带，没给 `--talent=gen_1` 就当作买了 |
 | `--bot=键=值` | 覆盖画像里的一个参数，可写多次 |
 | `--tune=路径=值` | 临时改一个可调数值，可写多次；`{level}` 换成本局关卡；**不保存、不动 `data/tuning.json`** |
 | `--tag=文本` | 写进记录的标记 |
@@ -104,7 +105,7 @@ python -I tools/run_batch.py --out F:/godot_game/pt_runs/<实验名> [参数…]
 | `--levels a,b,c` | 关卡（三关） |
 | `--profiles a,b,c` | 画像（`expert,average,novice`；可以写 `none`） |
 | `--seeds A-B` 或 `a,b,c` | 种子，两头都算（`20261128-20261147`，20 个） |
-| `--minutes N` | 每局最长多少分钟游戏时间（15） |
+| `--minutes N` | 每局最长多少分钟游戏时间（20） |
 | `--jobs N` | 同时开几个引擎（6） |
 | `--timeout 秒` | 每局最多多少真实秒，到了连引擎一起结束、这一局算失败（900） |
 | `--tune 路径=值` | 每一局临时改一个可调数值，可写多次 |

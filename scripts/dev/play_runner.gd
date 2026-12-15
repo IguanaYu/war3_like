@@ -11,16 +11,17 @@ const PLAY_SAVE := "user://play_one_save.json"   # 这一批对局用的存档�
 const ErrorLogger := preload("res://tests/support/error_logger.gd")
 const Bot := preload("res://scripts/dev/player_bot.gd")
 const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
-## 【诊断补丁】这一批对局用的局内存档目录（V3-19B 起每一波出发前会往本地写档），不碰玩家的真目录
+## 这一批对局用的局内存档目录（V3-19B 起每一波出发前会往本地写档），不碰玩家的真目录
 const PLAY_LEVEL_SAVE_DIR := "user://play_one_level_save/"
 
-## 2.1 表里的默认值；options 里缺的键当它用
+## 2.1 表里的默认值；options 里缺的键当它用。
+## minutes 原来是 15：V3-11 的时间轴要到 16:00 的大波守住、再反攻才分得出胜负，15 分钟装不下一局，改成 20
 const DEFAULTS := {
 	"level": "standard",
 	"seed": 20261128,
 	"profile": "none",
 	"out": "",
-	"minutes": 15.0,
+	"minutes": 20.0,
 	"hero": "hu_archmage",
 	"tag": "",
 }
@@ -31,15 +32,15 @@ var bot: Node = null
 var _end_result := ""                 # level_ended 记下的结果；空 = 还没分出胜负
 var _logger = null                    # 这局的引擎报错记录器；装上了才卸
 var _real_save_path := ""             # 玩家存档路径，收尾时改回去
-var _real_level_save_dir := ""        # 【诊断补丁】局内存档目录，收尾时改回去
-var _level_key := ""                  # 【诊断补丁】这一局的关卡 key，收尾时用它删掉测试目录里这一关的档
+var _real_level_save_dir := ""        # 局内存档目录，收尾时改回去
+var _level_key := ""                  # 这一局的关卡 key，收尾时用它删掉测试目录里这一关的档
 
 
 ## 解析命令行参数（"--" 后面的那些）。不认识的参数、格式不对的值往 errors 里加一条，不中断
 static func parse_args(raw: PackedStringArray) -> Dictionary:
 	var options: Dictionary = DEFAULTS.duplicate()
-	options["talents"] = {}      # 天赋 key -> 级数
-	options["items"] = []        # 装备 key
+	options["talents"] = {}      # 买了的天赋格子：key -> 1（V3-15 起天赋没有等级）
+	options["items"] = []        # 开局带的装备 key（V3-15 起最多一件）
 	options["bot"] = {}          # 覆盖画像的参数：键 -> 值
 	options["tune"] = []         # 每项 {"path": 路径, "value": 浮点}；路径里的 {level} 在 run() 时才换
 	options["errors"] = []       # 解析时发现的问题
@@ -77,11 +78,14 @@ static func _parse_one(arg: String, options: Dictionary) -> void:
 			else:
 				errors.append("minutes 不是数字：%s" % arg)
 		"talent":
+			# V3-15 起天赋是“买没买的格子”，没有等级：写成 --talent=天赋key；带着 :1 也认，别的级数报错
 			var colon := value.find(":")
-			if eq < 0 or colon <= 0 or not value.substr(colon + 1).is_valid_int():
-				errors.append("talent 格式不对（写成 --talent=天赋key:级数）：%s" % arg)
+			var talent_key := value if colon < 0 else value.substr(0, colon)
+			var level_text := "" if colon < 0 else value.substr(colon + 1)
+			if eq < 0 or talent_key == "" or (level_text != "" and level_text != "1"):
+				errors.append("talent 格式不对（写成 --talent=天赋key；V3-15 起天赋没有等级）：%s" % arg)
 			else:
-				options["talents"][value.substr(0, colon)] = int(value.substr(colon + 1))
+				options["talents"][talent_key] = 1
 		"item":
 			if eq < 0 or value == "":
 				errors.append("item 缺少值（写成 --item=装备key）")
@@ -167,7 +171,7 @@ func run(options: Dictionary) -> Dictionary:
 	_real_save_path = SaveData.file_path
 	SaveData.file_path = PLAY_SAVE
 	SaveData.reset()
-	# 【诊断补丁】局内存档（V3-19B）：指到这一批自己的目录，先清掉这一关上一次留下的
+	# 局内存档（V3-19B）：指到这一批自己的目录，先清掉这一关上一次留下的
 	_real_level_save_dir = LevelSaveScript.dir
 	LevelSaveScript.dir = PLAY_LEVEL_SAVE_DIR
 	_level_key = level
@@ -178,26 +182,25 @@ func run(options: Dictionary) -> Dictionary:
 		problem = "没有这个英雄：%s" % hero_key
 	else:
 		SaveData.heroes[hero_key] = true
+	# 天赋（V3-15）：天赋是“买没买的格子”，直接记上；不看功勋够不够、前一行开没开
+	# （实验要什么给什么，带了哪些都记在记录的 run_meta.talents 里）
 	for talent_key in options.get("talents", {}):
-		if problem != "":
-			break
-		var want_level := int(options["talents"][talent_key])
-		var max_level := int(DataRegistry.talents.get(talent_key, {}).get("max_level", 0))
-		if max_level <= 0:
+		if DataRegistry.get_talent_node(String(talent_key)).is_empty():
 			problem = "没有这个天赋：%s" % String(talent_key)
-		elif want_level < 1 or want_level > max_level:
-			problem = "天赋 %s 的级数要在 1 到 %d 之间：%d" % [String(talent_key), max_level, want_level]
-		else:
-			SaveData.talents[talent_key] = want_level
-	for item_key in options.get("items", []):
-		if problem != "":
 			break
-		if not DataRegistry.items.has(String(item_key)):
-			problem = "没有这个装备：%s" % String(item_key)
+		SaveData.talents[String(talent_key)] = true
+	# 开局带的装备（V3-04 的过渡装备；V3-15 起最多带一件，游戏里要买了 gen_1 才能带）。
+	# 没给 --talent=gen_1 就当作买了，记录的 run_meta.talents 里看得到
+	var item_keys: Array = options.get("items", [])
+	if problem == "" and not item_keys.is_empty():
+		var item_key := String(item_keys[0])
+		if item_keys.size() > 1:
+			problem = "开局最多带一件装备（V3-15），给了 %d 件" % item_keys.size()
+		elif not DataRegistry.items.has(item_key):
+			problem = "没有这件装备：%s" % item_key
 		else:
-			SaveData.items[String(item_key)] = true
-			if SaveData.equipped.size() < SaveData.equip_slot_count():
-				SaveData.equipped.append(String(item_key))
+			SaveData.talents["gen_1"] = true
+			SaveData.equipped = [item_key]
 	if problem != "":
 		print("PLAY ONE: 参数错误：%s" % problem)
 		_cleanup()
@@ -261,10 +264,17 @@ func run(options: Dictionary) -> Dictionary:
 	# 11 跑到分出胜负或到时间
 	var minutes: float = float(opt["minutes"])
 	while game != null and is_instance_valid(game) and not game.ended and GameClock.now < minutes * 60.0:
-		# 【诊断补丁】“这一波没守住”的面板（V3-19B）：战场停住等玩家选重打还是放弃，这期间不发 level_ended。
-		# 机器人先按「放弃本局」处理（走正式入口，这一局记成败局）；要不要让它回到存档点重打，正式更新时再定
+		# “这一波没守住”的面板（V3-19B）：战场停住等玩家选重打还是放弃，这期间不发 level_ended。
+		# 先把这一下的情况抄下来（记进记录顶层的 not_held），再按「放弃本局」收场。
+		# 记完是收场还是回到存档点重打，等用户定
 		if game.awaiting_retry:
-			print("PLAY ONE: 这一波没守住，机器人放弃本局")
+			var held: Dictionary = _not_held_details()
+			var held_t := float(held.get("t", 0.0))
+			print("PLAY ONE: 这一波没守住（%s，%d 分 %02d 秒），机器人放弃本局" % [
+				String(held.get("wave_id", "")), int(held_t) / 60, int(held_t) % 60])
+			# 先挂到记录器上再放弃：记录器自己监听着 level_ended，放弃的那一刻它就把记录写完了
+			if recorder != null and is_instance_valid(recorder):
+				recorder.extras["not_held"] = func() -> Dictionary: return held
 			game.on_retry_give_up()
 			break
 		await get_tree().physics_frame
@@ -334,6 +344,52 @@ func _ensure_recorder():
 	game.add_child(recorder)
 	recorder.setup(game)
 	return recorder
+
+
+## “这一波没守住”那一刻的情况（V3-19B 的面板弹出来时）：记的是数值，不是输赢。
+## 哪一波、存档点在几分钟、英雄几级多少血、清了几个营地、多少钱、几张卡、几项科技、几件装备、双方还有多少兵
+func _not_held_details() -> Dictionary:
+	var details: Dictionary = {
+		"t": GameClock.now, "wave_id": "", "wave_launch_at": -1.0, "big": false, "checkpoint_time": -1.0,
+		"hero_level": 0, "hero_hp_ratio": -1.0, "hero_dead": false,
+		"camps_cleared": 0, "camps_total": 0,
+		"gold": 0, "cards": 0, "techs": 0, "items": 0, "ally_units": 0, "enemy_units": 0,
+	}
+	if game == null or not is_instance_valid(game):
+		return details
+	details["wave_id"] = String(game.checkpoint_wave_id)
+	details["checkpoint_time"] = float(game.checkpoint_state.get("time", -1.0))
+	var waves = game.enemy_wave_controller()
+	if waves != null and is_instance_valid(waves):
+		var wave: Dictionary = waves.snapshot().get("waves", {}).get(String(details["wave_id"]), {})
+		details["wave_launch_at"] = float(wave.get("launch_at", -1.0))
+		details["big"] = bool(wave.get("big", false))
+	if game.hero != null and is_instance_valid(game.hero):
+		details["hero_level"] = int(game.hero.level)
+		details["hero_dead"] = bool(game.hero.dead)
+		var max_hp: float = game.hero.max_hp()
+		details["hero_hp_ratio"] = 0.0 if max_hp <= 0.0 else float(game.hero.hp) / max_hp
+		if game.hero.items != null and is_instance_valid(game.hero.items):
+			details["items"] = int(game.hero.items.used())
+	details["camps_cleared"] = int(game.camps_cleared_by(game.ally_player()))
+	details["camps_total"] = World.camps.size()
+	if game.wallet != null and is_instance_valid(game.wallet):
+		details["gold"] = int(game.wallet.gold)
+	if game.skill_upgrades != null and is_instance_valid(game.skill_upgrades):
+		details["cards"] = (game.skill_upgrades.owned_cards() as Array).size()
+	if game.ally_techs != null and is_instance_valid(game.ally_techs):
+		details["techs"] = (game.ally_techs.owned_techs() as Array).size()
+	# 双方还有多少兵（农民不算）：按“属于哪个玩家”分，同记录器的 _timeline_side_row
+	var ally_player = game.side("ally").get("player")
+	var enemy_player = game.side("enemy").get("player")
+	for unit in World.units:
+		if not is_instance_valid(unit) or unit.dead or unit.get("stats") == null or String(unit.stats.kind) != "unit":
+			continue
+		if ally_player != null and is_instance_valid(ally_player) and unit.player == ally_player:
+			details["ally_units"] = int(details["ally_units"]) + 1
+		elif enemy_player != null and is_instance_valid(enemy_player) and unit.player == enemy_player:
+			details["enemy_units"] = int(details["enemy_units"]) + 1
+	return details
 
 
 ## 这局跑在哪一版代码上：工程目录下 git rev-parse --short HEAD。取不到给空串，不报错

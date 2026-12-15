@@ -116,7 +116,7 @@ func setup(game_node: Node) -> void:
 			"key": String(camp.camp_key),
 			"name": String(camp.name_cn),
 			"tier": String(camp.data.get("tier", "")),
-			"kind": String(camp.camp_type),   # 【诊断补丁】V3-03 起营地的 kind 换成了 camp_type
+			"kind": String(camp.camp_type),   # V3-03 起营地的 kind 换成了 camp_type
 			"first_enter_at": -1.0,
 			"first_fight_at": -1.0,
 			"t_cleared": -1.0,
