@@ -59,7 +59,7 @@
   "_note": "sides.X.ai 是势力 AI 的参数覆盖（target_workers、gold_workers、tier2_minute、army_cap_t1、army_cap_t2、think_interval），sides.X.army 是军队大脑的参数覆盖（attack_size、attack_size_t2、retreat_ratio、defend_radius 等）。没写的用 data/constants.json 里的默认值；reserve_food 是给敌军波次留的人口，只有写了 enemy_layout 且 mode 是 hybrid_pve 的关卡用",
   "tutorial": {
    "key": "tutorial", "order": 1, "name_cn": "初到边境", "tag": "教学", "map": "field",
-   "briefing": "先清友军基地附近的豺狼人斥候营，右上角选一项队友升级。兽族按时出击：3:00、5:30 各来一波轻的，10:00 来一波大的。拆掉中路前哨，以后的敌人就得从远处的兽族主堡出发。",
+   "briefing": "先清友军基地附近的豺狼人斥候营，右下角选一项队友升级。兽族按时出击：3:00、5:30 各来一波轻的，10:00 来一波大的。拆掉中路前哨，以后的敌人就得从远处的兽族主堡出发。",
    "objective": "守住友军主基地，摧毁东北的兽族主堡",
    "camp_layout": "explicit",
    "camps": [

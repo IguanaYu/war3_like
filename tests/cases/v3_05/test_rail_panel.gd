@@ -355,18 +355,18 @@ func test_drawer_closes_at_level_end() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 右上角的位置（补 RailPanel 那一条）
+# 位置（补 RailPanel 那一条；V3-22 起贴着底栏往上弹）
 # ---------------------------------------------------------------------------
 
-## 抽屉打开时占 x 944–1272、y 232–644 这一整块。
-## 规格写的是 x 920–1272，但英雄面板在 1280 宽下是 x 283–940，那样抽屉会压住面板右上角 20 像素
-## （第 4 个技能按钮被截掉一截），所以抽屉窄 24，和下面的查看卡对齐（见 UITheme.RAIL 的 drawer_width）
+## 抽屉打开时占 x 944–1272、y 132–544 这一整块（V3-22 以前在右上，y 232–644）：底边贴着底栏的顶边。
+## 宽 328 不是 352：英雄面板在 1280 宽下是 x 283–940，再宽会压住面板右上角 20 像素
+## （第 4 个技能按钮被截掉一截），所以窄 24，和查看卡、详情面板对齐（见 UITheme.CONSOLE 的 width）
 func test_rail_position() -> void:
 	var game = await _open_game()
 	await _clear_shop()
 	game.hud.open_rail("shop")
 	await frames(5)      # 布局要过几帧才稳定
-	_check_rect(game.hud.rail, 944.0, 232.0, 1272.0, 644.0, "抽屉")
+	_check_rect(game.hud.rail, 944.0, 132.0, 1272.0, 544.0, "抽屉")
 	# 不压英雄面板：面板的右边缘在抽屉左边以外
 	var panel: Control = game.hud.get_node("Root/HeroPanel")
 	var rail_rect: Rect2 = game.hud.rail.get_global_rect()
@@ -382,7 +382,7 @@ func test_rail_position() -> void:
 func test_shop_button_opens_drawer() -> void:
 	var game = await _open_game()
 	var hud = game.hud
-	var hero_button: Button = hud.get_node("Root/ShopRow/ShopButton_hero_shop")
+	var hero_button: Button = hud.get_node("Root/ConsoleRight/ConsolePanel/ConsoleBody/CommandCard/ShopRow/ShopButton_hero_shop")
 	await frames(2)
 	eq(hero_button.disabled, true, "没清商店：按钮是灰的")
 	hero_button.pressed.emit()

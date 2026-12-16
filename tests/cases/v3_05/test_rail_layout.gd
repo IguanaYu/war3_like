@@ -1,5 +1,6 @@
 extends "res://tests/support/test_case.gd"
-## V3-05 第二块（右上角排版）：工具栏 / 商店行 / 待选行 / 战报卡 / 查看卡都在 UITheme.RAIL 的位置上、
+## V3-05 第二块（排版）：工具栏 / 商店行 / 待选行 / 战报卡 / 查看卡都在 UITheme 的位置上（V3-22 起是
+## 右下指令区 UITheme.CONSOLE，以前在右上一列 RAIL）、
 ## 商店行按关卡据点决定显示哪几个按钮、按开门状态设灰、清掉商店以后能点、
 ## 蓝图入口挪进待选行以后入口还在。抽屉（RailPanel）和"点一下抽屉打开"在 test_rail_panel.gd 里测。
 
@@ -78,19 +79,22 @@ func _check_rect(control: Control, left: float, top: float, right: float, bottom
 
 
 # ---------------------------------------------------------------------------
-# 右上角的位置
+# 位置（V3-22 起在右下指令区里，坐标见 UITheme.CONSOLE）
 # ---------------------------------------------------------------------------
 
-## 教学关：工具栏 y 120–156、商店行 y 160–192、待选行 y 196–228、战报卡 y 232–392、
-## 查看卡（显示时）y 400–644，都在 x 920–1272 这一条上（查看卡按总览 3.5 是 x 944–1272）
+## 教学关：工具栏 y 654–686、商店行 y 618–650、待选行 y 582–614，都在右下指令区的底板内沿 x 952–1264 上
+## （底板本身 x 944–1272、y 554–712；节点路径是 ConsoleRight/ConsolePanel/ConsoleBody/CommandCard/…）；
+## 战报消息在左上 x 8–408、y 240 起（没有底板）；查看卡（显示时）x 944–1272、y 300–544
 func test_rail_positions() -> void:
 	var game = await _open_game()
 	var root: Control = game.hud.get_node("Root")
 	await frames(5)      # 布局要过几帧才稳定
-	_check_rect(root.get_node("BattleFeedback/BattleToolbar"), 920.0, 120.0, 1272.0, 156.0, "工具栏")
-	var shop_row: Control = root.get_node("ShopRow")
-	_check_rect(shop_row, 920.0, 160.0, 1272.0, 192.0, "商店行")
-	_check_rect(root.get_node("PendingRow"), 920.0, 196.0, 1272.0, 228.0, "待选行")
+	var body := "ConsoleRight/ConsolePanel/ConsoleBody/CommandCard"
+	_check_rect(root.get_node(body + "/InfoRow/BattleToolbar"), 952.0, 654.0, 1264.0, 686.0, "工具栏")
+	var shop_row: Control = root.get_node(body + "/ShopRow")
+	_check_rect(shop_row, 952.0, 618.0, 1264.0, 650.0, "商店行")
+	# 待选行里两个入口都藏着：行还在原位，占满底板的内沿
+	_check_rect(root.get_node(body + "/PendingRow"), 952.0, 582.0, 1264.0, 614.0, "待选行")
 	# 教学关只有英雄商店一个按钮：另两家没有对应据点，隐藏
 	eq((shop_row.get_node("ShopButton_hero_shop") as Button).visible, true, "教学关有英雄商店按钮")
 	eq((shop_row.get_node("ShopButton_mercenary") as Button).visible, false, "教学关没有雇佣兵按钮")
@@ -108,7 +112,10 @@ func test_rail_positions() -> void:
 	})
 	var card: Control = root.get_node("BattleFeedback/FeedbackCard")
 	ok(await wait_until(func() -> bool: return card.visible, 30), "战报卡上台了")
-	_check_rect(card, 920.0, 232.0, 1272.0, 392.0, "战报卡")
+	# 高度随文字多少变，只查左边、顶边和右边（宽 400）
+	near(card.global_position.x, 8.0, 0.5, "战报消息左边在 8")
+	near(card.global_position.y, 240.0, 0.5, "战报消息顶边在 240")
+	near(card.get_global_rect().end.x, 408.0, 0.5, "战报消息右边在 408")
 	# 查看卡：查看一个营地让它显示
 	var camp = _camp_of("tutorial_scouts")
 	ok(camp != null, "教学关有营地可查看")
@@ -116,15 +123,15 @@ func test_rail_positions() -> void:
 		game.hero_command.inspect_target(camp)
 		var inspect: Control = root.get_node("InspectPanel")
 		ok(await wait_until(func() -> bool: return inspect.visible, 30), "查看卡显示了")
-		_check_rect(inspect, 944.0, 400.0, 1272.0, 644.0, "查看卡")
+		_check_rect(inspect, 944.0, 300.0, 1272.0, 544.0, "查看卡")
 
 
 ## 标准关：三家商店的按钮都在（英雄商店 / 雇佣兵 / 实验室），都是灰的，行还在原位
 func test_standard_level_shows_all_shop_buttons() -> void:
 	var game = await _open_game("standard")
-	var shop_row: Control = game.hud.get_node("Root/ShopRow")
+	var shop_row: Control = game.hud.get_node("Root/ConsoleRight/ConsolePanel/ConsoleBody/CommandCard/ShopRow")
 	await frames(5)
-	_check_rect(shop_row, 920.0, 160.0, 1272.0, 192.0, "商店行")
+	_check_rect(shop_row, 952.0, 618.0, 1264.0, 650.0, "商店行")
 	var hero: Button = shop_row.get_node("ShopButton_hero_shop")
 	var mercenary: Button = shop_row.get_node("ShopButton_mercenary")
 	var lab: Button = shop_row.get_node("ShopButton_lab")
@@ -142,7 +149,7 @@ func test_standard_level_shows_all_shop_buttons() -> void:
 ## "点一下抽屉打开"是下一个界面块的事，不在这里测
 func test_shop_button_locks_until_cleared() -> void:
 	var game = await _open_game()
-	var hero_button: Button = game.hud.get_node("Root/ShopRow/ShopButton_hero_shop")
+	var hero_button: Button = game.hud.get_node("Root/ConsoleRight/ConsolePanel/ConsoleBody/CommandCard/ShopRow/ShopButton_hero_shop")
 	await frames(2)      # 等每帧的刷新跑过
 	eq(game.shops.is_open("hero_shop"), false, "没清商店：商店没开门")
 	eq(hero_button.disabled, true, "没清商店：按钮是灰的")
@@ -158,7 +165,7 @@ func test_shop_button_locks_until_cleared() -> void:
 # 队友升级待选入口还在（V3-08：原蓝图弹窗的入口，改成开抽屉）
 # ---------------------------------------------------------------------------
 
-## 清掉教学第一营以后：入口可见、文字照旧、位置在待选行的左半边（x 920–1094）
+## 清掉教学第一营以后：入口可见、文字照旧、位置在待选行的左半边（右下指令区，x 952–1106、y 582–614）
 func test_blueprint_entry_stays_in_pending_row() -> void:
 	var game = await _open_game()
 	var hud = game.hud
@@ -175,5 +182,5 @@ func test_blueprint_entry_stays_in_pending_row() -> void:
 	await frames(2)
 	ok(button.visible, "清掉第一营：待选入口出现了")
 	eq(String(button.text), "友军升级待选 ×1", "文字照旧")
-	eq(button.get_parent(), hud.get_node("Root/PendingRow"), "入口在待选行里")
-	_check_rect(button, 920.0, 196.0, 1094.0, 228.0, "待选入口")
+	eq(button.get_parent(), hud.get_node("Root/ConsoleRight/ConsolePanel/ConsoleBody/CommandCard/PendingRow"), "入口在待选行里")
+	_check_rect(button, 952.0, 582.0, 1106.0, 614.0, "待选入口")

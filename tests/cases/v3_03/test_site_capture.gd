@@ -417,12 +417,13 @@ func test_camp_xp_follows_tuning() -> void:
 # 界面
 # ---------------------------------------------------------------------------
 
-## HUD 右上角的营地进度行：按类型统计清掉的据点。
+## 营地进度：指令区那一行只写数字，按类型统计的那一行在「友军」面板里（camp_progress_text，V3-22）。
 ## 标签是 main 的 _process 帧刷新的，清营之后要等它真正变过来再核对
 func test_hud_camp_label_counts_types() -> void:
 	var game = await _open_game()
 	var hero = game.hero
-	eq(String(game.hud.camp_label.text), "营地 已清 0 / 3（还没清）", "开局一个都没清")
+	eq(String(game.hud.camp_label.text), "营地 0 / 3", "开局一个都没清")
+	eq(game.camp_progress_text(), "已清 0 / 3（还没清）", "开局一个都没清（连类型的那一行）")
 	var camp = _camp_of("tutorial_scouts")
 	ok(camp != null, "教学关有 tutorial_scouts")
 	if camp == null:
@@ -431,8 +432,8 @@ func test_hud_camp_label_counts_types() -> void:
 	await frames(1)
 	await _kill_guards(camp, hero)
 	ok(await wait_until(func() -> bool:
-		return String(game.hud.camp_label.text) == "营地 已清 1 / 3（普通 1）", 60),
-		"清掉第一营后：%s" % game.hud.camp_label.text)
+		return String(game.hud.camp_label.text) == "营地 1 / 3" and game.camp_progress_text() == "已清 1 / 3（普通 1）", 60),
+		"清掉第一营后：%s / %s" % [game.hud.camp_label.text, game.camp_progress_text()])
 	camp = _camp_of("tutorial_shop")
 	ok(camp != null, "教学关有英雄商店")
 	if camp == null:
@@ -441,5 +442,6 @@ func test_hud_camp_label_counts_types() -> void:
 	await frames(1)
 	await _kill_guards(camp, hero)
 	ok(await wait_until(func() -> bool:
-		return String(game.hud.camp_label.text) == "营地 已清 2 / 3（普通 1、商店 1）", 60),
-		"清掉英雄商店后：%s" % game.hud.camp_label.text)
+		return String(game.hud.camp_label.text) == "营地 2 / 3" \
+			and game.camp_progress_text() == "已清 2 / 3（普通 1、商店 1）", 60),
+		"清掉英雄商店后：%s / %s" % [game.hud.camp_label.text, game.camp_progress_text()])

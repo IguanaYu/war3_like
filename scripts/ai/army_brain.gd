@@ -682,6 +682,11 @@ func status_line() -> String:
 	return "军队 %s%d 人%s" % [state_name(), _army().size(), extra]
 
 
+## 状态和人数，不带坐标（V3-22：「友军」面板用；坐标对玩家没有意义）
+func status_summary() -> String:
+	return "%s · %d 人" % [state_name(), _army().size()]
+
+
 ## 存档（V3-19B）：状态、进攻次数、各个截止时刻、进攻点 / 防守点 / 集结点、
 ## 信号小队（写出生号）、点名的营地（写实例 ID）、主基地的占地。
 ## 截止时刻都按"开局算起的游戏时钟读数"存（读档时时钟先被设成存档时刻，直接放回去就对）；

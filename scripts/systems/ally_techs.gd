@@ -367,7 +367,7 @@ func _on_camp_capture_rewards(camp, lines: Array) -> void:
 		return
 	_pending.append({"camp": String(camp.camp_instance_id), "source_name": String(camp.name_cn),
 		"options": options})
-	lines.append({"audience": "ally", "label": "队友三选一", "text": "清掉后可以选一项队友升级（右上角）"})
+	lines.append({"audience": "ally", "label": "队友三选一", "text": "清掉后可以选一项队友升级（右下角）"})
 	state_changed.emit()
 
 

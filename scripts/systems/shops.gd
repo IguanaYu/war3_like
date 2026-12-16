@@ -1,6 +1,6 @@
 extends Node
 ## 商店（V3-05 起 hero_shop；13 起三家都做了：雇佣兵营地买成套的兵，地精实验室指定买队友科技）。
-## 清掉对应类型的据点就开门，买卖走右上角的抽屉。开不开门每次都现数 World.camps，不抄状态：
+## 清掉对应类型的据点就开门，买卖走抽屉（从右下指令区的商店按钮打开，V3-22）。开不开门每次都现数 World.camps，不抄状态：
 ## 有这种类型的据点被友军清掉就是开着，开着的据点里档位最高的决定货架。
 ## 现价 = 装备底表价钱 × game.shop_price_mult()（这一步恒 1.0，15 的天赋"商店便宜一成"会改它），
 ## 卖价 = 现价 × sell_ratio 向下取整到 10。买卖的战报自己发（item_bought / item_sold /
@@ -477,7 +477,7 @@ func _book_of(book_key: String) -> Dictionary:
 
 
 ## 有据点被清掉（谁清的都算）。和商店同类型的据点变了，开门状态就可能变，
-## 通知界面刷新（右上角的按钮每帧也会查 is_open，这里主要给开着的抽屉用）。
+## 通知界面刷新（指令区的商店按钮每帧也会查 is_open，这里主要给开着的抽屉用）。
 ## 真正报"解锁"在 camp_capture_rewards 里做，那时还能往清营卡里加行
 func _on_camp_captured(camp) -> void:
 	if _finished or camp == null or not is_instance_valid(camp):
@@ -501,7 +501,7 @@ func _on_camp_capture_rewards(camp, lines: Array) -> void:
 	if shop_type == "" or _opened.has(shop_type):
 		return
 	var shop: Dictionary = DataRegistry.get_shop(shop_type)
-	var text := "%s可以用了（右上角）" % String(shop.get("name_cn", shop_type))
+	var text := "%s可以用了（右下角）" % String(shop.get("name_cn", shop_type))
 	_opened[shop_type] = true
 	lines.append({"audience": "hero", "label": "解锁", "text": text})
 	EventBus.alert.emit(text, camp.global_position)

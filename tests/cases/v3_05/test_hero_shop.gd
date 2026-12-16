@@ -182,7 +182,7 @@ func test_unlock_and_report_once() -> void:
 	ok(not unlock.is_empty(), "清营卡里有'解锁'一行")
 	if not unlock.is_empty():
 		eq(String(unlock.get("audience", "")), "hero", "受众是英雄")
-		eq(String(unlock.get("text", "")), "英雄商店可以用了（右上角）", "解锁行写商店名")
+		eq(String(unlock.get("text", "")), "英雄商店可以用了（右下角）", "解锁行写商店名")
 	ok(changes[0] >= 1, "开门时发了 state_changed（%d 次）" % changes[0])
 	eq(_unlock_alert_count(), 1, "发了一条 alert")
 	if _unlock_alert_count() == 1:
@@ -190,7 +190,7 @@ func test_unlock_and_report_once() -> void:
 		for item in _alerts:
 			if String(item).contains("可以用了"):
 				message = String(item)
-		eq(message, "英雄商店可以用了（右上角）", "alert 就是同一句话")
+		eq(message, "英雄商店可以用了（右下角）", "alert 就是同一句话")
 	# 只报一次：再造一个同类型的营地清掉
 	var camp2 = World.spawn_camp("camp_shop_medium", SPOT_SHOP_2)
 	await frames(1)

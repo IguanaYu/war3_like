@@ -61,7 +61,8 @@ func _clear_camp(camp, game) -> void:
 # 入口按钮和抽屉里的三张卡
 # ---------------------------------------------------------------------------
 
-## 清掉教学第一营：入口可见、文字「友军升级待选 ×1」、钉在待选行左半（x 920–1094）；
+## 清掉教学第一营：入口可见、文字「友军升级待选 ×1」、钉在待选行左半（右下指令区，x 952–1106、y 582–614，
+## V3-22 起在底栏里）；
 ## 按一下抽屉打开，标题"选一项队友升级"、小标题是营地名，三张卡的标签是类别、
 ## 右下是 cost_text，三张卡和页脚不用滚动放得下；抽屉开着 is_world_input_blocked 仍是假
 func test_pending_button_and_drawer_cards() -> void:
@@ -80,10 +81,10 @@ func test_pending_button_and_drawer_cards() -> void:
 	eq(String(button.text), "友军升级待选 ×1", "文字带数量")
 	# 位置：待选行的左半边（右半边的英雄技能按钮这时是藏着的）
 	var rect: Rect2 = button.get_global_rect()
-	near(rect.position.x, 920.0, 0.5, "入口左边在 920")
-	near(rect.position.y, 196.0, 0.5, "入口顶边在 196")
-	near(rect.end.x, 1094.0, 0.5, "入口右边在 1094（左半行）")
-	near(rect.end.y, 228.0, 0.5, "入口底边在 228")
+	near(rect.position.x, 952.0, 0.5, "入口左边在 952（底板的内沿）")
+	near(rect.position.y, 582.0, 0.5, "入口顶边在 582")
+	near(rect.end.x, 1106.0, 0.5, "入口右边在 1106（左半行）")
+	near(rect.end.y, 614.0, 0.5, "入口底边在 614")
 	button.pressed.emit()
 	await frames(3)
 	ok(hud.rail.is_open() and hud.rail.visible, "按一下入口，抽屉打开")

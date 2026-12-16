@@ -76,6 +76,33 @@ func _run() -> void:
 	for guard in first_camp.guards.duplicate():
 		guard.take_damage(10000.0, shell.game.hero, "spell", true)
 	problems += await _check(validator, "ally pending button")
+	# 右下指令区（V3-22）：一个待选入口亮着的时候；「友军」「英雄属性」详情各开一次。
+	# 1280 x 720 和 1024 x 768 各查一遍（窗口变高时底栏整体下移，面板要跟着走）
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+		root.size = viewport_size
+		await process_frame
+		await process_frame
+		problems += await _check(validator, "command card %s" % viewport_size)
+		shell.game.hud.battle_feedback._open_detail("ally")
+		problems += await _check(validator, "ally detail %s" % viewport_size)
+		shell.game.hud.battle_feedback._open_detail("hero")
+		problems += await _check(validator, "hero detail %s" % viewport_size)
+		shell.game.hud.battle_feedback.close_detail()
+	root.size = Vector2i(1280, 720)
+	# 战报消息（V3-22 起是左上的几行字）：发一条，趁它在台上查一遍，再等它消失
+	bus.battle_feedback.emit({
+		"kind": "camp_capture",
+		"title": "已占领豺狼人营地",
+		"source_id": "camp:test:message",
+		"world_pos": Vector2(640, 520),
+		"lines": [
+			{"audience": "hero", "label": "清营经验", "before": 0.0, "after": 120.0, "delta": 120.0, "unit": "点"},
+			{"audience": "ally", "label": "采集收入", "before": 100.0, "after": 120.0, "delta": 20.0, "unit": "%"},
+		],
+	})
+	problems += await _check(validator, "battle message")
+	for i in 250:
+		await physics_frame
 	# 队友科技抽屉（V3-08）：清掉教学第一营以后开抽屉，1280 x 720 和 1024 x 768 各查一遍
 	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
 		root.size = viewport_size
@@ -100,9 +127,11 @@ func _run() -> void:
 			problems += await _check(validator, "hero shop sell %s" % viewport_size)
 			shell.game.hud.close_rail()
 		root.size = Vector2i(1280, 720)
-		# 技能卡抽屉（V3-06）：让英雄学一次暴风雪，右上角亮出入口，抽屉开起来查两个尺寸
+		# 技能卡抽屉（V3-06）：让英雄学一次暴风雪，右下指令区亮出入口，抽屉开起来查两个尺寸
 		shell.game.hero.skill_points += 1
 		shell.game.hero.learn_skill(0)
+		# 两个待选入口都亮着的时候（V3-22：都在右下指令区的待选行上）
+		problems += await _check(validator, "command card with both pending")
 		for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768)]:
 			root.size = viewport_size
 			shell.game.hud.open_rail("hero_cards")

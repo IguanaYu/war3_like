@@ -51,7 +51,7 @@ func _rarity(card_key: String) -> String:
 # ---------------------------------------------------------------------------
 
 ## 开教学关让英雄学一次暴风雪：入口可见、文字「英雄技能待选 ×1」、钉在待选行右半
-## （x 1098–1272、y 196–228）；按一下抽屉打开，三张卡的标签是稀有度、颜色和表里一致、
+## （右下指令区，x 1110–1264、y 582–614；V3-22 起在底栏里）；按一下抽屉打开，三张卡的标签是稀有度、颜色和表里一致、
 ## 1 级没有金卡；三张卡和页脚不用滚动就放得下
 func test_pending_button_and_drawer_cards() -> void:
 	var game = await _open_game()
@@ -67,10 +67,10 @@ func test_pending_button_and_drawer_cards() -> void:
 	eq(String(button.text), "英雄技能待选 ×1", "文字带数量")
 	# 位置：待选行的右半边（左半边的蓝图按钮这时是藏着的）
 	var rect: Rect2 = button.get_global_rect()
-	near(rect.position.x, 1098.0, 0.5, "入口左边在 1098")
-	near(rect.position.y, 196.0, 0.5, "入口顶边在 196")
-	near(rect.end.x, 1272.0, 0.5, "入口右边在 1272（离屏幕右边 8）")
-	near(rect.end.y, 228.0, 0.5, "入口底边在 228")
+	near(rect.position.x, 1110.0, 0.5, "入口左边在 1110")
+	near(rect.position.y, 582.0, 0.5, "入口顶边在 582")
+	near(rect.end.x, 1264.0, 0.5, "入口右边在 1264（底板的内沿，再往外 8 是屏幕右边距）")
+	near(rect.end.y, 614.0, 0.5, "入口底边在 614")
 	# 按一下：抽屉打开
 	button.pressed.emit()
 	await frames(3)

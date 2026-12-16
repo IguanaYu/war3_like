@@ -17,22 +17,26 @@ const COLOR_ALLY := Color(0.25, 0.55, 1.0)
 const COLOR_ENEMY := Color(1.0, 0.25, 0.2)
 const COLOR_NEUTRAL := Color(0.85, 0.75, 0.3)
 
-## 右上角这一列的坐标（1280×720 下）。宽 352、右边距 8，也就是 x 920–1272
-const RAIL := {
-	"width": 352.0,
+## 右下角指令区和它的弹出面板的坐标（1280×720 下，V3-22）。宽 328、右边距 8，也就是 x 944–1272。
+## 底栏 y 544–712 是镜头留出来的（main.tscn 里 game_camera 的 bottom_ui_px），band_height 要和它相等。
+## 窗口比 4:3 更高时底栏整体下移（拉伸方式是 expand），所以这里的东西都用贴着底边的锚点
+const CONSOLE := {
+	"band_height": 176.0,
+	"width": 328.0,
 	"right": 8.0,
-	"toolbar_top": 120.0,     # 工具栏，高 36
-	"row_height": 32.0,       # 下面两行每一行的高
-	"shop_top": 160.0,        # 商店行
-	"pending_top": 196.0,     # 待选行
-	"card_top": 232.0,        # 战报卡 / 战报详情
-	"card_height": 160.0,
-	"drawer_top": 232.0,      # 抽屉：打开时占这一整块
-	"drawer_bottom": 644.0,
-	# 抽屉比上面几行窄 24：英雄面板在 1280 宽下是 x 283–940，抽屉按 352 宽（从 920 起）会压住
-	# 面板右上角 20 像素（第 4 个技能按钮被截掉一截）。328 宽（x 944–1272）和下面的查看卡对齐
-	"drawer_width": 328.0,
-	"inspect_top": 400.0,     # 查看卡，到 644
+	"bottom": 8.0,
+	"pad_x": 8.0,             # 指令区底板的内边距：左右 8、上下 4（主题默认四边都是 8，那样整块高 166，离底栏顶边只剩 2）
+	"pad_y": 4.0,
+	"gap": 4.0,
+	"row_height": 32.0,       # 三行按钮每一行的高
+	"info_height": 20.0,      # 信息行（时间、营地进度）
+	"help_height": 18.0,      # 按键提示那一行
+	"drawer_height": 412.0,   # 抽屉：y 132–544
+	"inspect_height": 244.0,  # 查看卡：y 300–544
+	"detail_height": 160.0,   # 友军 / 战报 / 英雄属性详情：y 384–544
+	"message_left": 8.0,      # 战报消息：左上、预警框下面
+	"message_top": 240.0,
+	"message_width": 400.0,   # 360 的时候“（右下角）”会被折成两行
 }
 
 static var _theme: Theme = null
@@ -104,6 +108,19 @@ static func button(text: String, font_size: int = FONT_BODY, min_width: float = 
 	return b
 
 
+## 指令区那一行按钮（高 32）：内边距上下压到 4 才装得进 32 高的行（默认内边距最小高 36）。
+## 右下指令区的待选、商店、详情按钮都用它（V3-22）
+static func compact_button(text: String, font_size: int = FONT_BODY) -> Button:
+	var b := button(text, font_size)
+	b.custom_minimum_size = Vector2(0.0, float(CONSOLE.row_height))
+	for style_name in ["normal", "hover", "pressed", "disabled"]:
+		var box: StyleBox = build().get_stylebox(style_name, "Button").duplicate()
+		box.content_margin_top = 4.0
+		box.content_margin_bottom = 4.0
+		b.add_theme_stylebox_override(style_name, box)
+	return b
+
+
 ## 把一个控件钉在父控件的某个角上：anchor 是 0 到 1，offset 是离那个角的像素
 static func anchor(control: Control, anchor_x: float, anchor_y: float, offset: Vector2) -> void:
 	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -115,6 +132,55 @@ static func anchor(control: Control, anchor_x: float, anchor_y: float, offset: V
 	control.offset_top = offset.y
 	control.offset_right = offset.x
 	control.offset_bottom = offset.y
+
+
+## 指令区整块的高（连底板的上下内边距）：信息行 + 三行按钮 + 按键提示，行间都是 gap（V3-22）
+static func console_height() -> float:
+	return float(CONSOLE.info_height) + float(CONSOLE.row_height) * 3.0 \
+		+ float(CONSOLE.help_height) + float(CONSOLE.gap) * 4.0 + float(CONSOLE.pad_y) * 2.0
+
+
+## 指令区里按钮能用的宽（扣掉底板左右的内边距）：312
+static func console_inner_width() -> float:
+	return float(CONSOLE.width) - float(CONSOLE.pad_x) * 2.0
+
+
+## 指令区里第 row_index 行按钮（0 待选、1 商店、2 详情）的顶边，从底板内沿的顶边往下算（V3-22）
+static func console_row_top(row_index: int) -> float:
+	return float(CONSOLE.info_height) + float(CONSOLE.gap) \
+		+ float(row_index) * (float(CONSOLE.row_height) + float(CONSOLE.gap))
+
+
+## 把一个控件钉在屏幕右下、贴着底栏顶边往上的地方：宽读 CONSOLE 的 width，高是 height，
+## 底边在底栏的顶边（1280×720 下是 y 544）。抽屉、查看卡、详情面板用它（V3-22）
+static func pin_above_console(control: Control, height: float) -> void:
+	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	control.anchor_left = 1.0
+	control.anchor_right = 1.0
+	control.anchor_top = 1.0
+	control.anchor_bottom = 1.0
+	control.offset_left = -float(CONSOLE.width) - float(CONSOLE.right)
+	control.offset_right = -float(CONSOLE.right)
+	control.offset_top = -float(CONSOLE.band_height) - height
+	control.offset_bottom = -float(CONSOLE.band_height)
+	control.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	control.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+
+## 把一个控件钉在屏幕右下角、指令区的某一行按钮上（0 待选、1 商店、2 详情）：
+## 宽 width、右缘贴着指令区的右缘。单独建的 battle_feedback 用它给自己排工具栏（V3-22）
+static func pin_console_row(control: Control, row_index: int, width: float) -> void:
+	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	control.anchor_left = 1.0
+	control.anchor_right = 1.0
+	control.anchor_top = 1.0
+	control.anchor_bottom = 1.0
+	control.offset_left = -width - float(CONSOLE.right)
+	control.offset_right = -float(CONSOLE.right)
+	control.offset_top = float(CONSOLE.pad_y) + console_row_top(row_index) - console_height() - float(CONSOLE.bottom)
+	control.offset_bottom = control.offset_top + float(CONSOLE.row_height)
+	control.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	control.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 
 ## 秒数 -> m:ss

@@ -1,11 +1,11 @@
 extends CanvasLayer
 ## 关卡里的 HUD（PR7）。只读状态、不直接发游戏指令：
-##   左上   关名、目标、提示（队友回应、学会技能、清掉营地……停 5 秒）
-##   右上   友军的金木人口、队友的军队状态、营地进度、用时；商店行、待选行（V3-05）
+##   左上   关名、目标、提示（队友回应、学会技能、清掉营地……停 5 秒）、下一波预告（V3-10）
 ##   底中   英雄面板：头像、名字等级、血 / 法力 / 经验条、Q W E R 四个技能按钮
 ##   左下   小地图
-##   右下   按键提示
-##   Esc    暂停菜单
+##   右下   指令区（V3-22）：时间、营地进度；待选行、商店行、友军 / 战报 / 英雄属性；一行按键提示
+##   Esc    暂停菜单（里面还有完整的按键提示）
+## 以前常驻在右上的文字（队友的金木人口、军队状态）V3-22 起进了「友军」面板，右上角平时是空的。
 ## 技能按钮转给 hero_command，暂停菜单的"重新开始 / 返回"发 EventBus 信号，由 shell.gd 处理。
 ## 所有控件在 _ready 里用代码建，外观统一走 ui_theme.gd。
 
@@ -24,8 +24,9 @@ const RailPanelScript := preload("res://scripts/ui/rail_panel.gd")
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
 const ITEM_SLOT_COUNT := 6
-const TYPE_NAMES := {"normal": "普通", "hero_shop": "商店", "mercenary": "雇佣兵", "lab": "实验室", "mine": "分矿"}
-const RESOURCE_DELTA_SECONDS := 1.5
+## 完整的按键提示（三行）：在暂停菜单里。指令区最下面只留 HELP_SHORT 一行（V3-22）
+const HELP_TEXT := "右键移动 · A 攻击移动 · QWER 技能\nAlt+左键 进攻 · Alt+右键 防守\nEsc 菜单 · 空格 回到英雄"
+const HELP_SHORT := "右键移动 · A 攻击移动 · QWER 技能 · Esc 菜单"
 
 var main: Node                       # 关卡场景（main.gd）
 var level_label: Label
@@ -35,11 +36,8 @@ var _wave_warning: VBoxContainer
 var _wave_title: Label
 var _wave_detail: Label
 var _next_wave_refresh_at := 0.0
-var resource_label: Label
-var resource_delta_label: Label
-var team_label: Label
-var camp_label: Label
-var time_label: Label
+var camp_label: Label                # 指令区信息行：营地进度，只写“营地 3 / 8”（V3-22）
+var time_label: Label                # 指令区信息行：用时
 var hero_name_label: Label
 var hero_status_label: Label
 var portrait: TextureRect
@@ -59,19 +57,13 @@ var inspect_panel: InspectPanel
 var command_hint_label: Label
 var ally_pending_button: Button       # 队友升级待选入口（V3-08），待选行的左半边
 var hero_pending_button: Button       # 英雄技能待选入口（V3-06），待选行的右半边
-var rail: RailPanel                       # 右上抽屉（V3-05）：商店、06 技能三选一、08 队友三选一
+var rail: RailPanel                       # 抽屉（V3-05）：商店、06 技能三选一、08 队友三选一；V3-22 起贴着底栏往上弹
 var shop_buttons: Dictionary = {}        # 商店类型 -> 按钮（V3-05）
 var _level_camp_types: Dictionary = {}   # 关卡里有的据点类型：setup 算一次，商店行按它决定显示哪几个按钮
 var _rail_kind := ""                     # 抽屉现在开着哪种内容："shop" / "hero_cards" / "ally_techs"（choice_made 按它分给谁）
 var _rail_shop := ""                     # 抽屉开着商店时是哪一家："hero_shop" / "mercenary" / "lab"（V3-13，action 按它分给谁）
 
 var _alert_until: float = -1.0
-var _last_gold: int = -1
-var _last_lumber: int = -1
-var _gold_delta: int = 0
-var _lumber_delta: int = 0
-var _gold_delta_until: float = -1.0
-var _lumber_delta_until: float = -1.0
 var _wallet_last: int = -1
 var _wallet_delta: int = 0
 var _wallet_delta_until: float = -1.0
@@ -114,6 +106,8 @@ func setup(game: Node) -> void:
 	if game.expansions != null and is_instance_valid(game.expansions):
 		game.expansions.state_changed.connect(_on_expansions_changed)
 	game.hero_command.command_hint_changed.connect(_on_command_hint_changed)
+	# 查看到一个对象时收起详情面板和抽屉（V3-22）：抽屉、查看卡、详情叠在同一列里，只留查看卡
+	game.hero_command.inspected_changed.connect(_on_inspected_changed)
 	if game.skill_upgrades != null and is_instance_valid(game.skill_upgrades):
 		game.skill_upgrades.state_changed.connect(_refresh_hero_pending)
 		_refresh_hero_pending()
@@ -146,13 +140,8 @@ func refresh() -> void:
 		return
 	var hero = main.hero
 	var ally: PlayerState = main.ally_player()
-	var side: Dictionary = main.side("ally")
-	resource_label.text = "金 %d    木 %d    人口 %d / %d" % [ally.gold, ally.lumber, ally.food_used, ally.food_cap]
-	_refresh_resource_delta(ally)
-	# 退出关卡时世界先被清空、关卡场景帧末才释放：这一帧里军队大脑已经没了
-	var army = side.get("army")
-	team_label.text = "队友  " + (String(army.status_line()) if army != null and is_instance_valid(army) else "")
-	camp_label.text = "营地 已清 %d / %d（%s）" % [main.camps_cleared_by(ally), World.camps.size(), _camp_types_text(ally)]
+	# 信息行（V3-22）：营地进度只写数字，类型明细在「友军」面板里（main.get_ally_bonus_rows()）
+	camp_label.text = "营地 %d / %d" % [main.camps_cleared_by(ally), World.camps.size()]
 	time_label.text = UITheme.clock(GameClock.now)
 	if GameClock.now >= _next_wave_refresh_at:
 		_next_wave_refresh_at = GameClock.now + 0.2
@@ -213,38 +202,8 @@ func _refresh_enemy_wave() -> void:
 	_wave_detail["theme_override_colors/font_color"] = UITheme.COLOR_BAD if to_expansion else UITheme.COLOR_TEXT
 
 
-## 右上资源差值：金 / 木的正增加保留 1.5 秒，短时间多个同类奖励合并（V2-01）
-func _refresh_resource_delta(ally: PlayerState) -> void:
-	var now := GameClock.now
-	if _last_gold >= 0:
-		if ally.gold > _last_gold:
-			_gold_delta += ally.gold - _last_gold
-			_gold_delta_until = now + RESOURCE_DELTA_SECONDS
-		elif ally.gold < _last_gold:
-			_gold_delta = maxi(0, _gold_delta - (_last_gold - ally.gold))
-		if ally.lumber > _last_lumber:
-			_lumber_delta += ally.lumber - _last_lumber
-			_lumber_delta_until = now + RESOURCE_DELTA_SECONDS
-		elif ally.lumber < _last_lumber:
-			_lumber_delta = maxi(0, _lumber_delta - (_last_lumber - ally.lumber))
-	_last_gold = ally.gold
-	_last_lumber = ally.lumber
-	var parts: Array[String] = []
-	if _gold_delta_until >= now and _gold_delta > 0:
-		parts.append("+金 %d" % _gold_delta)
-	if _lumber_delta_until >= now and _lumber_delta > 0:
-		parts.append("+木 %d" % _lumber_delta)
-	if _gold_delta_until < now:
-		_gold_delta = 0
-	if _lumber_delta_until < now:
-		_lumber_delta = 0
-	resource_delta_label.visible = not parts.is_empty()
-	resource_delta_label.text = "  ".join(parts)
-
-
-## 英雄面板第二行的金币（V3-02）。变化提示照资源差值的做法：
-## 增加累进 _wallet_delta 并保留 wallet.gain_text_seconds（可调，立刻生效），
-## 减少只把累计减掉、最少到 0，到期归零。钱包不在时显示"金币 0"
+## 英雄面板第二行的金币（V3-02）。变化提示：增加累进 _wallet_delta 并保留
+## wallet.gain_text_seconds（可调，立刻生效），减少只把累计减掉、最少到 0，到期归零。钱包不在时显示"金币 0"
 func _refresh_wallet() -> void:
 	var wallet = main.wallet
 	var gold := int(wallet.gold) if wallet != null and is_instance_valid(wallet) else 0
@@ -294,7 +253,7 @@ func _refresh_shop_row() -> void:
 			button.tooltip_text = ""
 
 
-## 打开右上抽屉（V3-05 商店；06 加 "hero_cards"，08 加 "ally_techs"）。
+## 打开右下的抽屉（贴着指令区往上弹；V3-05 商店；06 加 "hero_cards"，08 加 "ally_techs"）。
 ## 商店的三家（V3-13）："hero_shop" 是英雄商店，"shop" 是它的旧写法，"mercenary"、"lab" 是另外两家。
 ## 不是弹窗：不暂停、不挡世界操作；抽屉自己的矩形会吃掉落在它上面的鼠标
 func open_rail(kind: String) -> void:
@@ -342,7 +301,8 @@ func open_rail(kind: String) -> void:
 		rail.show_choices(main.ally_techs.request_for(entry))
 
 
-## 打开抽屉前的统一动作：收掉待选的命令、查看和拖拽，让战报卡给抽屉让位
+## 打开抽屉前的统一动作：收掉待选的命令、查看和拖拽；详情、战报卡让位
+## （set_drawer_open 会关掉详情、把正在播的消息收起来。详情、查看卡、抽屉叠在同一列里，只留抽屉）
 func _prepare_rail_open() -> void:
 	main.hero_command.cancel_pending_targeting()
 	main.hero_command.clear_inspection()
@@ -350,7 +310,7 @@ func _prepare_rail_open() -> void:
 	battle_feedback.set_drawer_open(true)
 
 
-## 关闭右上抽屉。「关闭」按钮和 Esc 都走这里。没开返回 false
+## 关闭抽屉。「关闭」按钮和 Esc 都走这里。没开返回 false
 func close_rail() -> bool:
 	if rail == null or not is_instance_valid(rail) or not rail.is_open():
 		return false
@@ -528,28 +488,24 @@ func _on_expansions_changed() -> void:
 	_refresh_inspect_action()
 
 
-## 友方清掉的据点按类型汇总，没清返回"还没清"
-func _camp_types_text(ally: PlayerState) -> String:
-	var got := {}
-	for camp in World.camps:
-		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == ally:
-			got[camp.camp_type] = int(got.get(camp.camp_type, 0)) + 1
-	if got.is_empty():
-		return "还没清"
-	var parts: Array[String] = []
-	for camp_type in ["normal", "hero_shop", "mercenary", "lab", "mine"]:
-		if got.has(camp_type):
-			parts.append("%s %d" % [TYPE_NAMES.get(camp_type, camp_type), got[camp_type]])
-	return "、".join(parts)
+## 查看到一个对象时收起详情面板和抽屉（V3-22）：「友军 / 战报 / 英雄属性」详情、抽屉和查看卡
+## 占同一块地方（贴着指令区上方），抽屉在最上层。反过来，开详情会清掉查看、关掉抽屉（battle_feedback），
+## 开抽屉会清掉查看、关掉详情（_prepare_rail_open）
+func _on_inspected_changed(target) -> void:
+	if not is_instance_valid(target):
+		return
+	if is_instance_valid(battle_feedback) and battle_feedback.is_detail_open():
+		battle_feedback.close_detail()
+	close_rail()
 
 
 func is_paused() -> bool:
 	return pause_menu.is_open
 
 
-## 右下角的按键提示；测试用
+## 完整的按键提示（三行，在暂停菜单里）；测试用。指令区最下面只有一行 HELP_SHORT
 func help_text() -> String:
-	return String((get_node("Root/Help") as Label).text)
+	return HELP_TEXT
 
 
 func toggle_pause() -> void:
@@ -643,20 +599,6 @@ func _build() -> void:
 	_wave_warning.add_child(_wave_detail)
 	_wave_warning.hide()
 	root.add_child(_wave_warning)
-
-	# 右上：友军资源、军队、营地、时间
-	var top_right := VBoxContainer.new()
-	top_right.name = "TopRight"
-	UITheme.anchor(top_right, 1.0, 0.0, Vector2(-8.0, 8.0))
-	top_right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	top_right.alignment = BoxContainer.ALIGNMENT_BEGIN
-	root.add_child(top_right)
-	resource_label = _right_label(top_right, UITheme.FONT_BODY)
-	resource_delta_label = _right_label(top_right, UITheme.FONT_SMALL, UITheme.COLOR_GOOD)
-	resource_delta_label.visible = false
-	team_label = _right_label(top_right, UITheme.FONT_BODY)
-	camp_label = _right_label(top_right, UITheme.FONT_BODY)
-	time_label = _right_label(top_right, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
 
 	# 底中：英雄面板（V3-02 起两行，y 572–712，底边距 -8 不变）
 	var panel := PanelContainer.new()
@@ -757,83 +699,122 @@ func _build() -> void:
 	minimap = Minimap.new()
 	map_frame.add_child(minimap)
 
-	# 右下：按键提示
-	var help := UITheme.label("右键移动 · A 攻击移动 · QWER 技能\nAlt+左键 进攻 · Alt+右键 防守\nEsc 菜单 · 空格 回到英雄", UITheme.FONT_SMALL, UITheme.COLOR_DIM)
-	help.name = "Help"
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	UITheme.anchor(help, 1.0, 1.0, Vector2(-8.0, -8.0))
-	help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	help.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	root.add_child(help)
+	# 右下指令区（V3-22）：贴着右下角的一块深色底板（和英雄面板一样的样子），里面从上到下是信息行、
+	# 待选行、商店行、详情按钮行（友军 / 战报 / 英雄属性，由 battle_feedback 建）、一行按键提示。
+	# 宽 328（x 944–1272），不压英雄面板（面板右边到 940）；整个在镜头留出来的底栏里，
+	# 所以底板挡住鼠标没关系。以前这些在右上一列，挡着右上角的兽族主基地。坐标都在 UITheme.CONSOLE
+	var console := Control.new()
+	console.name = "ConsoleRight"
+	UITheme.anchor(console, 1.0, 1.0, Vector2(-UITheme.CONSOLE.right, -UITheme.CONSOLE.bottom))
+	console.offset_left = -UITheme.CONSOLE.width - UITheme.CONSOLE.right
+	console.offset_top = -UITheme.console_height() - UITheme.CONSOLE.bottom
+	console.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	console.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	console.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(console)
+	var console_panel := PanelContainer.new()
+	console_panel.name = "ConsolePanel"
+	console_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	console_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var console_style: StyleBox = UITheme.build().get_stylebox("panel", "PanelContainer").duplicate()
+	console_style.content_margin_left = UITheme.CONSOLE.pad_x
+	console_style.content_margin_right = UITheme.CONSOLE.pad_x
+	console_style.content_margin_top = UITheme.CONSOLE.pad_y
+	console_style.content_margin_bottom = UITheme.CONSOLE.pad_y
+	console_panel.add_theme_stylebox_override("panel", console_style)
+	console.add_child(console_panel)
+	# PanelContainer 会把每个子控件都铺满：按钮行和钉死的待选入口要叠在一起，所以中间垫一层普通 Control
+	var console_body := Control.new()
+	console_body.name = "ConsoleBody"
+	console_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	console_panel.add_child(console_body)
+	var command_card := VBoxContainer.new()
+	command_card.name = "CommandCard"
+	command_card.set_anchors_preset(Control.PRESET_FULL_RECT)
+	command_card.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
+	command_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	console_body.add_child(command_card)
+	# 信息行：用时、营地进度（营地只写数字，类型明细在「友军」面板）
+	var info_line := HBoxContainer.new()
+	info_line.name = "InfoLine"
+	info_line.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
+	info_line.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.info_height)
+	info_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	command_card.add_child(info_line)
+	time_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+	time_label.name = "TimeLabel"
+	info_line.add_child(time_label)
+	camp_label = UITheme.label("", UITheme.FONT_SMALL)
+	camp_label.name = "CampLabel"
+	info_line.add_child(camp_label)
 
-	# 战报与反馈（V2-01）：右上工具栏区域
-	battle_feedback = BattleFeedback.new()
-	battle_feedback.name = "BattleFeedback"
-	root.add_child(battle_feedback)
+	# 待选行：左半边是队友升级待选入口（V3-08，原蓝图弹窗的入口改的），右半边 06 放英雄技能待选。
+	# 行高固定：两个入口都是有待选才显示，藏起来时行不塌，别的行不跳
+	var pending_row := HBoxContainer.new()
+	pending_row.name = "PendingRow"
+	pending_row.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
+	pending_row.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.row_height)
+	pending_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	command_card.add_child(pending_row)
+	var half_width := (UITheme.console_inner_width() - UITheme.CONSOLE.gap) / 2.0
+	ally_pending_button = UITheme.compact_button("友军升级待选")
+	ally_pending_button.name = "AllyPendingButton"
+	ally_pending_button.custom_minimum_size = Vector2(half_width, UITheme.CONSOLE.row_height)
+	ally_pending_button.visible = false
+	ally_pending_button.pressed.connect(open_rail.bind("ally_techs"))
+	pending_row.add_child(ally_pending_button)
+	# 右半边（V3-06）：不放进 HBox，钉死在待选行的右半——左半边的待选按钮藏起来时
+	# HBox 会把唯一可见的子控件挪到最左，要的是固定半宽的右半
+	hero_pending_button = UITheme.compact_button("英雄技能待选")
+	hero_pending_button.name = "HeroPendingButton"
+	hero_pending_button.anchor_left = 1.0
+	hero_pending_button.anchor_right = 1.0
+	hero_pending_button.offset_left = -half_width
+	hero_pending_button.offset_right = 0.0
+	hero_pending_button.offset_top = UITheme.console_row_top(0)
+	hero_pending_button.offset_bottom = UITheme.console_row_top(0) + UITheme.CONSOLE.row_height
+	hero_pending_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	hero_pending_button.visible = false    # 有待选的卡才显示（refresh / state_changed 里更新）
+	hero_pending_button.pressed.connect(open_rail.bind("hero_cards"))
+	console_body.add_child(hero_pending_button)
 
-	# 商店行（V3-05）：右上 x=920–1272、y=160–192。关卡里没有对应据点的按钮隐藏，
-	# 清掉守卫以前是灰的；按下去开右上抽屉（各自的店，V3-13）
+	# 商店行（V3-05）：关卡里没有对应据点的按钮隐藏，清掉守卫以前是灰的；
+	# 按下去开抽屉（各自的店，V3-13）
 	var shop_row := HBoxContainer.new()
 	shop_row.name = "ShopRow"
-	shop_row.add_theme_constant_override("separation", 4)
-	_pin_rail(shop_row, UITheme.RAIL.shop_top, UITheme.RAIL.row_height)
+	shop_row.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
+	shop_row.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.row_height)
 	shop_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(shop_row)
+	command_card.add_child(shop_row)
 	for entry in [["hero_shop", "英雄商店"], ["mercenary", "雇佣兵"], ["lab", "实验室"]]:
-		var shop_button := UITheme.button(String(entry[1]), UITheme.FONT_BODY)
+		var shop_button := UITheme.compact_button(String(entry[1]))
 		shop_button.name = "ShopButton_%s" % entry[0]
-		shop_button.custom_minimum_size = Vector2(0.0, UITheme.RAIL.row_height)
 		shop_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for style_name in ["normal", "hover", "pressed", "disabled"]:
-			var box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
-			box.content_margin_top = 4.0
-			box.content_margin_bottom = 4.0
-			shop_button.add_theme_stylebox_override(style_name, box)
 		shop_button.disabled = true
 		shop_button.pressed.connect(open_rail.bind(String(entry[0])))
 		shop_row.add_child(shop_button)
 		shop_buttons[String(entry[0])] = shop_button
 
-	# 待选行（V3-05）：右上 y=196–228。左半边是队友升级待选入口（V3-08，原蓝图弹窗的入口改的），
-	# 右半边 06 放英雄技能待选
-	var pending_row := HBoxContainer.new()
-	pending_row.name = "PendingRow"
-	pending_row.add_theme_constant_override("separation", 4)
-	_pin_rail(pending_row, UITheme.RAIL.pending_top, UITheme.RAIL.row_height)
-	pending_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(pending_row)
-	var half_width := (UITheme.RAIL.width - 4.0) / 2.0
-	ally_pending_button = UITheme.button("友军升级待选", UITheme.FONT_BODY)
-	ally_pending_button.name = "AllyPendingButton"
-	ally_pending_button.custom_minimum_size = Vector2(half_width, 32.0)
-	for style_name in ["normal", "hover", "pressed", "disabled"]:
-		var box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
-		box.content_margin_top = 4.0
-		box.content_margin_bottom = 4.0
-		ally_pending_button.add_theme_stylebox_override(style_name, box)
-	ally_pending_button.visible = false
-	ally_pending_button.pressed.connect(open_rail.bind("ally_techs"))
-	pending_row.add_child(ally_pending_button)
-	# 右半边（V3-06）：不放进 HBox，钉死在待选行的右半（x 1098–1272）——
-	# 左半边的待选按钮藏起来时 HBox 会把唯一可见的子控件挪到最左，规格要的是固定半宽的右半
-	hero_pending_button = UITheme.button("英雄技能待选", UITheme.FONT_BODY)
-	hero_pending_button.name = "HeroPendingButton"
-	hero_pending_button.custom_minimum_size = Vector2(half_width, UITheme.RAIL.row_height)
-	# 和左半边的队友待选按钮同一套样式：内边距压到 4，按钮才装得进 32 高的行（默认内边距最小高 36）
-	for style_name in ["normal", "hover", "pressed", "disabled"]:
-		var hero_box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
-		hero_box.content_margin_top = 4.0
-		hero_box.content_margin_bottom = 4.0
-		hero_pending_button.add_theme_stylebox_override(style_name, hero_box)
-	hero_pending_button.anchor_left = 1.0
-	hero_pending_button.anchor_right = 1.0
-	hero_pending_button.offset_left = -half_width - UITheme.RAIL.right
-	hero_pending_button.offset_right = -UITheme.RAIL.right
-	hero_pending_button.offset_top = UITheme.RAIL.pending_top
-	hero_pending_button.offset_bottom = UITheme.RAIL.pending_top + UITheme.RAIL.row_height
-	hero_pending_button.visible = false    # 有待选的卡才显示（refresh / state_changed 里更新）
-	hero_pending_button.pressed.connect(open_rail.bind("hero_cards"))
-	root.add_child(hero_pending_button)
+	# 详情按钮行：里面的三个按钮由 battle_feedback 建（开合和刷新归它管）
+	var info_row := HBoxContainer.new()
+	info_row.name = "InfoRow"
+	info_row.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
+	info_row.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.row_height)
+	info_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	command_card.add_child(info_row)
+
+	# 战报与反馈（V2-01）：三个按钮建在指令区的详情按钮行里，战报消息在左上，详情面板贴着底栏
+	battle_feedback = BattleFeedback.new()
+	battle_feedback.name = "BattleFeedback"
+	battle_feedback.toolbar_parent = info_row
+	root.add_child(battle_feedback)
+
+	# 按键提示：一行最常用的；完整的三行在暂停菜单里（V3-22）
+	var help := UITheme.label(HELP_SHORT, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+	help.name = "Help"
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	help.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.help_height)
+	command_card.add_child(help)
 
 	# 补给条（V2-02）：底中
 	sustain_strip = SustainStrip.new()
@@ -858,15 +839,15 @@ func _build() -> void:
 	command_hint_label.visible = false
 	root.add_child(command_hint_label)
 
-	# 查看卡（V2-04）：右下
+	# 查看卡（V2-04）：贴着底栏的右下（V3-22 起），和详情面板占同一块地方、互相收起对方
 	inspect_panel = InspectPanel.new()
 	inspect_panel.name = "InspectPanel"
 	root.add_child(inspect_panel)
 	# 查看卡最下面的动作按钮（V3-16）：分矿营地的"开矿"，按下转给分矿系统
 	inspect_panel.action_pressed.connect(_on_inspect_action)
 
-	# 右上抽屉（V3-05）：打开时盖住战报卡和查看卡的位置，暂停菜单还在它上面。
-	# 直接挂在 Root 下：界面越界检查要能如实查它和别的控件重不重叠（宽 328，不压英雄面板）
+	# 抽屉（V3-05）：贴着底栏往上弹（V3-22 起），打开时占着详情面板和查看卡的位置（那两块会先收起来），
+	# 暂停菜单还在它上面。直接挂在 Root 下：界面越界检查要能如实查它和别的控件重不重叠
 	rail = RailPanelScript.new()
 	rail.name = "RailPanel"
 	root.add_child(rail)
@@ -875,28 +856,8 @@ func _build() -> void:
 	rail.choice_made.connect(_on_rail_choice)
 	rail.later_requested.connect(close_rail)
 
-	# 暂停菜单
+	# 暂停菜单：里面有完整的按键提示（V3-22）
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
+	pause_menu.set_help_text(HELP_TEXT)
 	root.add_child(pause_menu)
-
-
-## 把一个控件钉在父控件的右上角：宽和右边距读 UITheme.RAIL，顶部 top、高 height（V3-05）
-func _pin_rail(control: Control, top: float, height: float) -> void:
-	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	control.anchor_left = 1.0
-	control.anchor_right = 1.0
-	control.anchor_top = 0.0
-	control.anchor_bottom = 0.0
-	control.offset_left = -UITheme.RAIL.width - UITheme.RAIL.right
-	control.offset_right = -UITheme.RAIL.right
-	control.offset_top = top
-	control.offset_bottom = top + height
-
-
-func _right_label(parent: Control, font_size: int, color: Color = UITheme.COLOR_TEXT) -> Label:
-	var l := UITheme.label("", font_size, color)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(l)
-	return l

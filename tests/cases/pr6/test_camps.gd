@@ -297,12 +297,13 @@ func test_camp_circles_clear_the_routes_in_every_level() -> void:
 
 
 func test_main_scene_lists_camps() -> void:
-	# PR7 起调试文字换成了 HUD：营地进度在右上角那一行
+	# PR7 起调试文字换成了 HUD：营地进度在指令区的信息行（V3-22 起只写数字，连类型的那一行在「友军」面板里）
 	var inst = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	inst.round_seed_override = 43   # 本局种子定死（V3-03，总览 3.1）
 	tree.root.add_child(inst)
 	await frames(6)
 	var hud = inst.get_node("Hud")
-	eq(hud.camp_label.text, "营地 已清 0 / 8（还没清）", "HUD 上的营地进度：%s" % hud.camp_label.text)
+	eq(hud.camp_label.text, "营地 0 / 8", "HUD 上的营地进度：%s" % hud.camp_label.text)
+	eq(inst.camp_progress_text(), "已清 0 / 8（还没清）", "营地进度连类型：%s" % inst.camp_progress_text())
 	inst.free()
 	World.reset()

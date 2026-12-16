@@ -1,7 +1,7 @@
 class_name RailPanel
 extends Control
-## 右上角抽屉（V3-05）：右上角那块地方展开成的面板，x 944–1272、y 232–644（宽 328，和查看卡对齐）。
-## 商店用它买卖装备，06 的技能三选一、08 的队友三选一也用它。
+## 抽屉（V3-05）：贴着底栏往上弹的面板，x 944–1272、y 132–544（宽 328，和查看卡、详情面板对齐）。
+## V3-22 以前在右上角（y 232–644）。商店用它买卖装备，06 的技能三选一、08 的队友三选一也用它。
 ## 它不是弹窗：不暂停、不挡世界操作（点在面板上被面板拦住，点别处照常进世界）。
 ## 同一时间只显示一种内容；再调一次显示函数就是替换（先把上一次的控件清掉）。
 
@@ -31,16 +31,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	theme = UITheme.build()
-	# 位置：右上角 x 944–1272、y 232–644，坐标读 UITheme.RAIL
-	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	anchor_left = 1.0
-	anchor_right = 1.0
-	anchor_top = 0.0
-	anchor_bottom = 0.0
-	offset_left = -UITheme.RAIL.drawer_width - UITheme.RAIL.right
-	offset_right = -UITheme.RAIL.right
-	offset_top = UITheme.RAIL.drawer_top
-	offset_bottom = UITheme.RAIL.drawer_bottom
+	# 位置：贴着底栏往上弹，x 944–1272、y 132–544（坐标读 UITheme.CONSOLE）
+	UITheme.pin_above_console(self, UITheme.CONSOLE.drawer_height)
 
 	var panel := PanelContainer.new()
 	panel.name = "Panel"

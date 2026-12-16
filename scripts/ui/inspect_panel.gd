@@ -19,18 +19,8 @@ var _timer: float = 0.0
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# 右下锚：x944–1272、y400–644（宽 328 高 244，坐标见 UITheme.RAIL 的 inspect_top）
-	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	anchor_left = 1.0
-	anchor_right = 1.0
-	anchor_top = 1.0
-	anchor_bottom = 1.0
-	offset_left = -336.0
-	offset_right = -8.0
-	offset_top = -320.0
-	offset_bottom = -76.0
-	grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# 贴着底栏的右下：x944–1272、y300–544（宽 328 高 244；V3-22 起底边在底栏顶边，坐标见 UITheme.CONSOLE）
+	UITheme.pin_above_console(self, UITheme.CONSOLE.inspect_height)
 
 
 func setup(command_node: Node, main_node: Node) -> void:
@@ -65,7 +55,7 @@ func _ready() -> void:
 	_body.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	scroll.add_child(_body)
 	# 动作按钮行（V3-16）：所有行的最下面，平时藏着。查看卡的高度不变：正文在滚动容器里，
-	# 按钮行固定在最下面（32 高，样式和右上角那几行按钮一样压内边距才装得下）
+	# 按钮行固定在最下面（32 高，样式和指令区那几行按钮一样压内边距才装得下）
 	_action_button = UITheme.button("", UITheme.FONT_BODY)
 	_action_button.name = "ActionButton"
 	_action_button.custom_minimum_size = Vector2(0.0, 32.0)

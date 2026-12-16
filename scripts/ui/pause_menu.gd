@@ -1,6 +1,7 @@
 extends Control
 ## 暂停菜单（PR7）：Esc 呼出。打开时暂停整棵场景树（逻辑和游戏时钟都停），菜单自己照常响应。
 ## 按钮只发信号：继续、重新开始、返回关卡选择。后两个由游戏流程壳（shell.gd）处理。
+## 按钮下面有完整的按键提示（V3-22：指令区里只留一行，三行完整的在这里）。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 
@@ -10,6 +11,7 @@ signal quit_requested
 signal save_requested       # “保存并退出”（V3-19B）：把这一局存到本地再回选关画面，由 shell.gd 处理
 
 var is_open: bool = false
+var _help_text: String = ""
 
 
 func _init() -> void:
@@ -53,6 +55,21 @@ func _ready() -> void:
 	var quit := UITheme.button("返回关卡选择", UITheme.FONT_BODY, 256.0)
 	quit.pressed.connect(func() -> void: quit_requested.emit())
 	box.add_child(quit)
+	# 完整的按键提示（V3-22）：HUD 在把菜单加进场景树之前用 set_help_text() 设好
+	if _help_text != "":
+		var help := UITheme.label(_help_text, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+		help.name = "Help"
+		box.add_child(help)
+
+
+## 完整的按键提示。HUD 在 add_child 之前调；要在 _ready() 里建，所以先存着
+func set_help_text(text: String) -> void:
+	_help_text = text
+
+
+## 菜单里显示的按键提示；测试用
+func help_text() -> String:
+	return _help_text
 
 
 func open() -> void:

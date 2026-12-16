@@ -1,7 +1,8 @@
 extends Control
-## 战报与反馈（V2-01）：挂在 HUD 的 Root 下，占据右侧工具栏区域。
-## 监听 EventBus.battle_feedback，维护最近战报历史（最多 30 条）和通知队列（最多 6 张），
-## 提供「友军」「战报」「英雄属性」三个按钮，以及通知卡和可展开的详情面板。
+## 战报与反馈（V2-01）：挂在 HUD 的 Root 下。
+## 监听 EventBus.battle_feedback，维护最近战报历史（最多 30 条）和通知队列（最多 6 张）。
+## 「友军」「战报」「英雄属性」三个按钮在右下指令区的详情按钮行里（HUD 把那一行交给 toolbar_parent）；
+## 战报消息是左上的几行字（没有底板）；详情面板贴着底栏（V3-22。以前这三样都在右上，挡着战场）。
 ## 只接收纯值数据，不存 Node / WeakRef / Callable，界面显示和定位不要求来源还活着。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
@@ -20,6 +21,9 @@ const AUDIENCE_COLORS := {
 }
 
 var main: Node = null            # 关卡场景，取友军 / 英雄加成详情
+## 三个按钮建在哪个容器里：HUD 建好指令区的详情按钮行以后交过来。没设（单独建的测试实例）
+## 就建在自己里面，钉到指令区那一行的位置上（V3-22）
+var toolbar_parent: Control = null
 
 var _history: Array = []         # 最近战报（含 seq、time、payload）
 var _queue: Array = []           # 待播通知
@@ -36,7 +40,7 @@ var _next_refresh := 0.0
 var _ally_button: Button
 var _report_button: Button
 var _hero_button: Button
-var _card_panel: PanelContainer
+var _card_panel: VBoxContainer
 var _card_title: Label
 var _card_body: Label
 var _detail_panel: PanelContainer
@@ -63,57 +67,57 @@ func setup(game: Node) -> void:
 
 
 func _build() -> void:
-	# 按钮行：右上，x=920–1272，y=120–156
+	# 按钮行：指令区的详情按钮行（x 952–1264、y 654–686）。HUD 交了容器就建在里面；
+	# 没交（单独建的实例）建在自己里面，钉到同一行的位置上
 	var buttons := HBoxContainer.new()
 	buttons.name = "BattleToolbar"
-	buttons.add_theme_constant_override("separation", 4)
-	_pin_right(buttons, UITheme.RAIL.toolbar_top, 36.0)
-	buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	buttons.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
+	buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(buttons)
-	_ally_button = UITheme.button("友军", UITheme.FONT_BODY)
+	if toolbar_parent != null:
+		toolbar_parent.add_child(buttons)
+	else:
+		UITheme.pin_console_row(buttons, 2, UITheme.CONSOLE.width)
+		add_child(buttons)
+	_ally_button = UITheme.compact_button("友军")
 	_ally_button.name = "AllyButton"
 	_ally_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ally_button.pressed.connect(func() -> void: _open_detail("ally"))
 	buttons.add_child(_ally_button)
-	_report_button = UITheme.button("战报", UITheme.FONT_BODY)
+	_report_button = UITheme.compact_button("战报")
 	_report_button.name = "ReportButton"
 	_report_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_report_button.pressed.connect(func() -> void: _open_detail("report"))
 	buttons.add_child(_report_button)
-	_hero_button = UITheme.button("英雄属性", UITheme.FONT_BODY)
+	_hero_button = UITheme.compact_button("英雄属性")
 	_hero_button.name = "HeroButton"
 	_hero_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hero_button.pressed.connect(func() -> void: _open_detail("hero"))
 	buttons.add_child(_hero_button)
 
-	# 通知卡：和详情面板共用同一块区域
-	_card_panel = PanelContainer.new()
+	# 战报消息（V3-22）：左上、预警框下面的几行字，没有底板。标题一行，正文最多显示 6 行
+	_card_panel = VBoxContainer.new()
 	_card_panel.name = "FeedbackCard"
-	_pin_right(_card_panel, UITheme.RAIL.card_top, UITheme.RAIL.card_height)
-	_card_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_card_panel.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
 	_card_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_panel.visible = false
 	add_child(_card_panel)
-	var card_box := VBoxContainer.new()
-	card_box.add_theme_constant_override("separation", 4)
-	card_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card_panel.add_child(card_box)
 	_card_title = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
 	_card_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	card_box.add_child(_card_title)
+	_card_panel.add_child(_card_title)
 	_card_body = UITheme.label("", UITheme.FONT_BODY)
 	_card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_body.max_lines_visible = 6
 	_card_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_card_body.custom_minimum_size = Vector2(UITheme.RAIL.width - 16.0, 0.0)
-	card_box.add_child(_card_body)
+	_card_body.custom_minimum_size = Vector2(UITheme.CONSOLE.message_width, 0.0)
+	_card_panel.add_child(_card_body)
+	UITheme.anchor(_card_panel, 0.0, 0.0,
+		Vector2(UITheme.CONSOLE.message_left, UITheme.CONSOLE.message_top))
 
-	# 详情面板：打开时替换通知卡
+	# 详情面板：贴着底栏（y 384–544），打开时替换战报消息
 	_detail_panel = PanelContainer.new()
 	_detail_panel.name = "FeedbackDetail"
-	_pin_right(_detail_panel, UITheme.RAIL.card_top, UITheme.RAIL.card_height)
-	_detail_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	UITheme.pin_above_console(_detail_panel, UITheme.CONSOLE.detail_height)
 	_detail_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_detail_panel.visible = false
 	add_child(_detail_panel)
@@ -141,19 +145,7 @@ func _build() -> void:
 	_detail_scroll.add_child(_detail_box)
 
 
-## 把一个控件钉在父控件右上角：宽和右边距读 UITheme.RAIL，顶部 top、高 height
-func _pin_right(control: Control, top: float, height: float) -> void:
-	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	control.anchor_left = 1.0
-	control.anchor_right = 1.0
-	control.anchor_top = 0.0
-	control.anchor_bottom = 0.0
-	control.offset_left = -UITheme.RAIL.width - UITheme.RAIL.right
-	control.offset_right = -UITheme.RAIL.right
-	control.offset_top = top
-	control.offset_bottom = top + height
-
-
+## 每一拍：按钮跟着门控设灰；战报消息倒计时，播完一张从队列里取下一张
 func _process(_delta: float) -> void:
 	var now := GameClock.now
 	var elapsed := maxf(0.0, now - _last_tick)
@@ -284,6 +276,14 @@ func _show_card(payload: Dictionary) -> void:
 func _open_detail(mode: String) -> void:
 	if _is_blocked():
 		return
+	# 详情、查看卡、抽屉占同一块地方（V3-22）：开详情先收掉另外两个。
+	# 抽屉在最上层，不收的话详情在它底下打开，看不见（回执 30 记过的毛病）
+	var command = main.hero_command if main != null and is_instance_valid(main) else null
+	if command != null and is_instance_valid(command) and command.get_inspected_target() != null:
+		command.clear_inspection()
+	var hud = main.hud if main != null and is_instance_valid(main) else null
+	if hud != null and is_instance_valid(hud):
+		hud.close_rail()
 	if _detail_mode != mode:
 		_detail_rows = []
 	_detail_mode = mode
@@ -322,8 +322,8 @@ func close_detail() -> bool:
 	return true
 
 
-## 右上抽屉开合（V3-05）。打开：关掉详情、把正在播的卡收起来（队列不动，
-## 之后进来的战报照常排队）；关闭：队列里的卡接着播
+## 抽屉开合（V3-05）。打开：关掉详情、把正在播的消息收起来（队列不动，
+## 之后进来的战报照常排队）；关闭：队列里的消息接着播
 func set_drawer_open(open: bool) -> void:
 	_drawer_open = open
 	if open:

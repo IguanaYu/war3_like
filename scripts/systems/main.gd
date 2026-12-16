@@ -23,6 +23,9 @@ const Fx := preload("res://scripts/fx/fx.gd")
 ## 多久看一次双方的主基地还在不在
 const END_CHECK_SECONDS := 0.5
 
+## 据点类型的中文名：营地进度连类型时用（V3-22 从 hud.gd 挪过来）
+const CAMP_TYPE_NAMES := {"normal": "普通", "hero_shop": "商店", "mercenary": "雇佣兵", "lab": "实验室", "mine": "分矿"}
+
 ## 状态放回去以后发一次（V3-19B）：壳用它拿掉"正在读档…"的遮罩
 signal restored
 
@@ -155,7 +158,7 @@ func _ready() -> void:
 	item_loot.name = "ItemLoot"
 	add_child(item_loot)
 	item_loot.configure(self, round_seed)
-	# 商店（V3-05）：清掉对应据点以后开门，买卖走右上角的抽屉
+	# 商店（V3-05）：清掉对应据点以后开门，买卖走抽屉（V3-22 起贴着底栏、从右下指令区打开）
 	shops = ShopsScript.new()
 	shops.name = "Shops"
 	add_child(shops)
@@ -423,10 +426,18 @@ func get_hero_bonus_rows() -> Array:
 	return rows
 
 
-## 友军当前状态（采集来源、攻防档、三选一建筑的效果），供「友军」详情（V2-01）
+## 友军当前状态，供「友军」详情（V2-01）。头三行是概况（V3-22：队友的资源、军队、营地，
+## 以前常驻在右上的文字）；后面是采集来源、攻防档、三选一建筑的效果、拿到的队友科技
 func get_ally_bonus_rows() -> Array:
 	var rows: Array = []
 	var ally := ally_player()
+	rows.append({"audience": "ally", "label": "资源",
+		"text": "金 %d · 木 %d · 人口 %d / %d" % [ally.gold, ally.lumber, ally.food_used, ally.food_cap]})
+	# 退出关卡时世界先被清空、关卡场景帧末才释放：这一帧里军队大脑已经没了
+	var army = side("ally").get("army")
+	rows.append({"audience": "ally", "label": "军队",
+		"text": String(army.status_summary()) if army != null and is_instance_valid(army) else "—"})
+	rows.append({"audience": "ally", "label": "营地", "text": camp_progress_text()})
 	var sources := ally.income_bonus_rows()
 	rows.append({"audience": "ally", "label": "采集收入", "text": "当前 %.0f%%" % (ally.income_mult * 100.0)})
 	for row in sources:
@@ -458,6 +469,23 @@ func _physics_process(delta: float) -> void:
 		_end_timer = END_CHECK_SECONDS
 		_check_end()
 	_check_checkpoint()
+
+
+## 营地进度连类型（V3-22 起给「友军」面板用；常驻在指令区的 camp_label 只写数字）。
+## 友方清掉的据点按类型汇总，没清返回"还没清"
+func camp_progress_text() -> String:
+	var ally := ally_player()
+	var got := {}
+	for camp in World.camps:
+		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == ally:
+			got[camp.camp_type] = int(got.get(camp.camp_type, 0)) + 1
+	if got.is_empty():
+		return "已清 0 / %d（还没清）" % World.camps.size()
+	var parts: Array[String] = []
+	for camp_type in ["normal", "hero_shop", "mercenary", "lab", "mine"]:
+		if got.has(camp_type):
+			parts.append("%s %d" % [CAMP_TYPE_NAMES.get(camp_type, camp_type), got[camp_type]])
+	return "已清 %d / %d（%s）" % [camps_cleared_by(ally), World.camps.size(), "、".join(parts)]
 
 
 func ally_player() -> PlayerState:

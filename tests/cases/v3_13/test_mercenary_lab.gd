@@ -194,7 +194,7 @@ func test_clear_opens() -> void:
 	var unlock := _line_of(_last_capture(), "解锁")
 	ok(not unlock.is_empty(), "清营卡里有'解锁'一行")
 	if not unlock.is_empty():
-		eq(String(unlock.get("text", "")), "雇佣兵营地可以用了（右上角）", "解锁行写雇佣兵营地的名字")
+		eq(String(unlock.get("text", "")), "雇佣兵营地可以用了（右下角）", "解锁行写雇佣兵营地的名字")
 	eq(_unlock_alert_count(), 1, "发了一条 alert")
 	var lab = _camp_of("std_lab")
 	ok(lab != null, "标准关有 std_lab（实验室·重档）")
@@ -205,7 +205,7 @@ func test_clear_opens() -> void:
 	eq(shops.is_open("lab"), true, "清掉 std_lab：实验室开门")
 	unlock = _line_of(_last_capture(), "解锁")
 	if not unlock.is_empty():
-		eq(String(unlock.get("text", "")), "地精实验室可以用了（右上角）", "解锁行写实验室的名字")
+		eq(String(unlock.get("text", "")), "地精实验室可以用了（右下角）", "解锁行写实验室的名字")
 	eq(_unlock_alert_count(), 2, "两种类型各报一次，一共两条 alert")
 	# 教学关没有这两种据点：两个按钮不显示
 	game.free()

@@ -68,11 +68,14 @@ func test_hud_shows_level_hero_and_ally() -> void:
 	ok(hud.alert_label.text.begins_with(">> 兽族按时出击"), "开局显示这一关的简介（V3-11 换了标准关的简介）")
 	eq(hud.hero_name_label.text, "大法师  Lv1", "英雄面板：名字和等级")
 	ok(hud.hero_status_label.text.contains("技能点"), "有技能点时提示去学技能")
-	eq(hud.resource_label.text, "金 500    木 150    人口 10 / 12", "右上角是友军的资源")
-	ok(hud.team_label.text.contains("集结0 人"), "右上角是队友的军队状态：%s" % hud.team_label.text)
-	ok(hud.camp_label.text.begins_with("营地 已清 0 / 8"), "营地进度：%s" % hud.camp_label.text)
+	# V3-22 起友军的资源、军队状态不常驻在右上，进了「友军」面板（get_ally_bonus_rows 的头三行）
+	var ally_rows: Array = game.get_ally_bonus_rows()
+	eq(String(ally_rows[0]["text"]), "金 500 · 木 150 · 人口 10 / 12", "「友军」面板里有友军的资源")
+	ok(String(ally_rows[1]["text"]).contains("集结 · 0 人"), "「友军」面板里有队友的军队状态：%s" % ally_rows[1]["text"])
+	eq(hud.camp_label.text, "营地 0 / 8", "指令区信息行的营地进度，只写数字：%s" % hud.camp_label.text)
+	eq(String(ally_rows[2]["text"]), "已清 0 / 8（还没清）", "营地进度连类型的那一行在「友军」面板里")
 	eq(hud.time_label.text, "0:00", "用时")
-	ok(hud.help_text().contains("Alt+左键") and hud.help_text().contains("Esc 菜单"), "右下角是按键提示")
+	ok(hud.help_text().contains("Alt+左键") and hud.help_text().contains("Esc 菜单"), "完整的按键提示（V3-22 起在暂停菜单里）")
 
 
 func test_hud_tracks_hp_mana_xp_and_cooldowns() -> void:
