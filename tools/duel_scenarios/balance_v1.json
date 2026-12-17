@@ -1,0 +1,275 @@
+[
+ {
+  "id": "L1 大法师 A地板",
+  "hero": "hu_archmage",
+  "hero_level": 1,
+  "build": "",
+  "camp": "camp_normal_light",
+  "tactic": "amove",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "L1 山丘 A地板",
+  "hero": "hu_mountain_king",
+  "hero_level": 1,
+  "build": "",
+  "camp": "camp_normal_light",
+  "tactic": "amove",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "L1 大法师 普通风筝",
+  "hero": "hu_archmage",
+  "hero_level": 1,
+  "build": "",
+  "camp": "camp_normal_light",
+  "tactic": "kite",
+  "help": "",
+  "think": 0.5,
+  "fumble": 0.1,
+  "cap": 240
+ },
+ {
+  "id": "L1 大法师 熟练风筝",
+  "hero": "hu_archmage",
+  "hero_level": 1,
+  "build": "",
+  "camp": "camp_normal_light",
+  "tactic": "kite",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0,
+  "cap": 240
+ },
+ {
+  "id": "L1 大法师 普通风筝+暴风雪",
+  "hero": "hu_archmage",
+  "hero_level": 1,
+  "build": "blizzard:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.5,
+  "fumble": 0.1
+ },
+ {
+  "id": "L1 大法师 熟练风筝+暴风雪",
+  "hero": "hu_archmage",
+  "hero_level": 1,
+  "build": "blizzard:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0
+ },
+ {
+  "id": "L1 山丘 雷霆一击",
+  "hero": "hu_mountain_king",
+  "hero_level": 1,
+  "build": "thunder_clap:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": ""
+ },
+ {
+  "id": "L1 山丘 风暴之锤",
+  "hero": "hu_mountain_king",
+  "hero_level": 1,
+  "build": "storm_bolt:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": ""
+ },
+ {
+  "id": "L3 大法师 水元素2+暴风雪 打轻营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "water_elemental:2,blizzard:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0,
+  "cap": 120
+ },
+ {
+  "id": "M3 大法师 带水元素 打商店营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "water_elemental:2,blizzard:1",
+  "camp": "camp_shop_medium",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0
+ },
+ {
+  "id": "M3 大法师 带水元素 打豺狼人营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "water_elemental:2,blizzard:1",
+  "camp": "camp_normal_medium",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0
+ },
+ {
+  "id": "L3 大法师 单挑硬打 商店营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "blizzard:2,brilliance_aura:1",
+  "camp": "camp_shop_medium",
+  "tactic": "amove_skills",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "L3 大法师 单挑硬打 豺狼人营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "blizzard:2,brilliance_aura:1",
+  "camp": "camp_normal_medium",
+  "tactic": "amove_skills",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "M2 大法师 单挑熟练风筝 商店营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "blizzard:2,brilliance_aura:1",
+  "camp": "camp_shop_medium",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0
+ },
+ {
+  "id": "M2 大法师 单挑熟练风筝 豺狼人营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "blizzard:2,brilliance_aura:1",
+  "camp": "camp_normal_medium",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0
+ },
+ {
+  "id": "M3 大法师 带2步兵不召唤 打商店营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "blizzard:2,brilliance_aura:1",
+  "camp": "camp_shop_medium",
+  "tactic": "kite_skills",
+  "help": "hu_footman*2",
+  "think": 0.25,
+  "fumble": 0.0
+ },
+ {
+  "id": "H1 L6 大法师 带满召唤 单挑重营",
+  "hero": "hu_archmage",
+  "hero_level": 6,
+  "build": "water_elemental:3,blizzard:2",
+  "camp": "camp_normal_heavy",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0,
+  "repeats": 10
+ },
+ {
+  "id": "H2 L6 大法师 带4个队友兵 打重营",
+  "hero": "hu_archmage",
+  "hero_level": 6,
+  "build": "water_elemental:3,blizzard:2",
+  "camp": "camp_normal_heavy",
+  "tactic": "kite_skills",
+  "help": "hu_footman*2,hu_rifleman*2",
+  "think": 0.25,
+  "fumble": 0.0,
+  "repeats": 10,
+  "cap": 420
+ },
+ {
+  "id": "L3 山丘 锤子2+雷霆 打轻营",
+  "hero": "hu_mountain_king",
+  "hero_level": 3,
+  "build": "storm_bolt:2,thunder_clap:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "L3 山丘 单挑硬打 豺狼人营",
+  "hero": "hu_mountain_king",
+  "hero_level": 3,
+  "build": "storm_bolt:2,thunder_clap:1",
+  "camp": "camp_normal_medium",
+  "tactic": "amove_skills",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "L3 山丘 单挑硬打 商店营",
+  "hero": "hu_mountain_king",
+  "hero_level": 3,
+  "build": "storm_bolt:2,thunder_clap:1",
+  "camp": "camp_shop_medium",
+  "tactic": "amove_skills",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "M2 山丘 单挑会走位 豺狼人营",
+  "hero": "hu_mountain_king",
+  "hero_level": 3,
+  "build": "storm_bolt:2,thunder_clap:1",
+  "camp": "camp_normal_medium",
+  "tactic": "kite_skills",
+  "help": ""
+ },
+ {
+  "id": "M2 山丘 单挑会走位 商店营",
+  "hero": "hu_mountain_king",
+  "hero_level": 3,
+  "build": "storm_bolt:2,thunder_clap:1",
+  "camp": "camp_shop_medium",
+  "tactic": "kite_skills",
+  "help": ""
+ },
+ {
+  "id": "M3 山丘 带2步兵 打豺狼人营",
+  "hero": "hu_mountain_king",
+  "hero_level": 3,
+  "build": "storm_bolt:2,thunder_clap:1",
+  "camp": "camp_normal_medium",
+  "tactic": "kite_skills",
+  "help": "hu_footman*2"
+ },
+ {
+  "id": "M3 山丘 带2步兵 打商店营",
+  "hero": "hu_mountain_king",
+  "hero_level": 3,
+  "build": "storm_bolt:2,thunder_clap:1",
+  "camp": "camp_shop_medium",
+  "tactic": "kite_skills",
+  "help": "hu_footman*2"
+ },
+ {
+  "id": "H2 L6 山丘 带4个队友兵 打重营",
+  "hero": "hu_mountain_king",
+  "hero_level": 6,
+  "build": "storm_bolt:2,thunder_clap:2,avatar:1",
+  "camp": "camp_normal_heavy",
+  "tactic": "kite_skills",
+  "help": "hu_footman*2,hu_rifleman*2",
+  "repeats": 10,
+  "cap": 420
+ }
+]

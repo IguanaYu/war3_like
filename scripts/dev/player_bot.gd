@@ -407,7 +407,10 @@ func _cast(camp, guards: Array) -> bool:
 	for i in hero.skill_count():
 		if hero.skill_level(i) <= 0:
 			continue
-		if not hero.can_cast(i):
+		# 只问“冷却好没有、蓝够不够”。can_cast(i) 不带目标时等于问“能不能对地图原点 (0,0) 放”，
+		# 离原点超过射程就永远是假：2026-12-17 查出来，在这以前要选目标的技能（暴风雪、风暴之锤）
+		# 只有英雄在地图左上角附近时才放得出来
+		if not hero.cannot_cast_reason(i, null, null).is_empty():
 			continue
 		var data: SkillData = hero.skill_data(i)
 		var kind: String = data.target
