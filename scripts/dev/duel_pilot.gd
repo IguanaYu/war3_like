@@ -18,7 +18,7 @@ extends Node
 ##     （反应越慢，这条界线越远，所以慢的人也不会因为来不及反应而白挨打，慢的代价是打得少）
 ##   2 守卫在射程里、冷却好了：开火
 ##   3 冷却没好、守卫正在追：边退边等（不朝它走）
-##   4 守卫没过来（在槽位上站着）：走到射程边上
+##   4 守卫够不着：它在朝我来就原地等它进射程；没在追（在槽位上站着）就走到射程边上
 ## 圈里退无可退就退出追击圈（守卫追到边界就回头）。远程守卫（巨魔猎头者）射程和大法师一样，
 ## 躲不开，只能对射——风筝对它们没有优势，这是有意的。
 
@@ -105,8 +105,12 @@ func _think_amove_skills(smart: bool) -> void:
 	if _cast_skills(smart):
 		return
 	var target = hero.attack_target
-	if (target == null or not is_instance_valid(target) or target.dead) and hero.state != hero.State.ATTACK_MOVE:
-		_attack_move_to_camp()
+	if target == null or not is_instance_valid(target) or target.dead:
+		var nearest = _nearest(_hittable())
+		if nearest != null and hero.stats.attack_range_px <= MELEE_RANGE:
+			hero.issue_attack(nearest)   # 近战：走到最近的守卫跟前打，不一头扎进营地中间
+		elif hero.state != hero.State.ATTACK_MOVE:
+			_attack_move_to_camp()
 
 
 ## 风筝（远程英雄）。近战英雄转到 _think_melee。规矩见文件头
@@ -139,8 +143,11 @@ func _think_kite(smart: bool) -> void:
 		if hero.state != hero.State.MOVE:
 			_back_off(nearest, WAIT_BACK)
 		return
-	# 4 守卫够不着：走到射程边上（站在营地外侧、追击圈里）
+	# 4 守卫够不着：它在朝我来、冷却也好了，就原地等它进射程（不迎上去，省得冲过头）；
+	#   没在追（站在槽位上）就走到射程边上（站在营地外侧、追击圈里）
 	if d_near > hero.stats.attack_range_px - 25.0:
+		if ready and nearest.attack_target == hero and d_near <= hero.stats.attack_range_px + 80.0:
+			return
 		_approach(nearest)
 	# 其余：冷却好了、守卫正在进射程：原地等它进来
 
