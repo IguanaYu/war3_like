@@ -63,7 +63,7 @@ def main():
         if target.exists():
             print("DUEL SWEEP: 跳过 %s（%s 已经有了）" % (name, target))
         else:
-            cmd = [sys.executable, "-I", str(HERE / "duel_batch.py"), "--scenarios", args.scenarios, "--out", str(target),
+            cmd = [sys.executable, "-I", "-X", "utf8", str(HERE / "duel_batch.py"), "--scenarios", args.scenarios, "--out", str(target),
                    "--repeats", str(args.repeats), "--jobs", str(args.jobs), "--level", args.level,
                    "--seed", str(args.seed), "--timeout", str(args.timeout)]
             for tune in entry.get("tune", []):
@@ -77,7 +77,7 @@ def main():
             if code != 0:
                 bad += 1
                 print("DUEL SWEEP: 组 %s 的批量跑器退出码 %d" % (name, code))
-        code, text = run([sys.executable, "-I", str(HERE / "duel_judge.py"), str(target)] + args.judge_args.split())
+        code, text = run([sys.executable, "-I", "-X", "utf8", str(HERE / "duel_judge.py"), str(target)] + args.judge_args.split())
         summary = [line for line in text.splitlines() if line.startswith("DUEL JUDGE:")]
         verdict = summary[-1] if summary else "（没有判定结果）"
         lines.append("## %s\n\n调参：%s\n\n%s\n" % (name, "，".join(entry.get("tune", [])) or "无（底表）", text.strip()))
@@ -88,7 +88,7 @@ def main():
         if not (target / "duels.json").is_file():
             table.append("| %s | 没跑成 |" % name)
             continue
-        code, text = run([sys.executable, "-I", str(HERE / "duel_judge.py"), str(target)] + args.judge_args.split())
+        code, text = run([sys.executable, "-I", "-X", "utf8", str(HERE / "duel_judge.py"), str(target)] + args.judge_args.split())
         passed = [line.split("|")[1].strip() for line in text.splitlines()
                   if line.startswith("| ") and "**达标**" in line]
         failed = [line.split("|")[1].strip() for line in text.splitlines()

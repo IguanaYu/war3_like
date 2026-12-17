@@ -13,7 +13,8 @@ extends Node
 ##   --build=技能:级,技能:级（英雄学了什么）、--help=兵种*数量,兵种*数量（开打时在英雄身边的队友兵，
 ##   营地同时被“点名”）、--think=0.25（“玩家”多久操作一次，秒）、--fumble=0（每一次操作点空了的概率，
 ##   0 到 1）、--tune=路径=值（临时改一个可调数值，可以写多次；不保存、不动 data/tuning.json）、
-##   --out=F:/.../duels.json（把每一场的结果写成 JSON）。
+##   --out=F:/.../duels.json（把每一场的结果写成 JSON）、--trace（每一步“操作”打一行过程，--trace=0.5 每 0.5 秒
+##   打一行；调打法时看它和谁在打谁）。
 ## 清单是一个 JSON 数组，每一项一场（或 repeats 场）：{"hero", "hero_level", "build", "camp", "tactic",
 ##   "help", "repeats", "cap", "think", "fumble", "id"}，缺的用命令行上的值。每一场从满血满蓝、技能都没有冷却开始，
 ##   英雄的经验冻结（营地和击杀给的经验不会让它在中途升级）。每一场换一个随机种子和出发方向。
@@ -46,6 +47,7 @@ const DEFAULTS := {
 	"help": "",
 	"out": "",
 	"plan": "",
+	"trace": 0.0,                  # 过程追踪：隔多少秒打一行；0 不打
 }
 
 const START_GAP := 170.0        # 出发点离追击圈边缘多远
@@ -112,6 +114,13 @@ static func _parse_one(arg: String, options: Dictionary) -> void:
 				options[key] = value.to_float()
 			else:
 				errors.append("fumble 要是 0 到 1 之间的数字：%s" % arg)
+		"trace":
+			if eq < 0:
+				options[key] = 1.0
+			elif value.is_valid_float() and value.to_float() > 0.0:
+				options[key] = value.to_float()
+			else:
+				errors.append("trace 要么不带值（每一步都打），要么是大于 0 的数字：%s" % arg)
 		"tune":
 			var teq := value.find("=")
 			if eq < 0 or teq <= 0 or not value.substr(teq + 1).is_valid_float():
@@ -175,6 +184,7 @@ func run(raw: PackedStringArray) -> int:
 	OS.add_logger(_logger)
 	pilot = Pilot.new()
 	pilot.name = "DuelPilot"
+	pilot.trace_seconds = float(options["trace"])
 	add_child(pilot)
 	# 7 挨个打：英雄配置（哪个英雄、几级、学了什么）变了就重载关卡场景
 	var results: Array = []
