@@ -1,16 +1,10 @@
 extends "res://tests/support/test_case.gd"
-## V3-22 验收（底部指令区）：右下指令区的各行都在镜头留出的底栏里；平时右上角是空的；
-## 信息行只有时间和营地数字；「友军」面板里有队友的资源、军队、营地连类型；战报是左上的几行字；
-## 抽屉、查看卡、详情面板贴着底栏，窗口变高时跟着底栏走；三个叠在同一列里，同一时间只开一个；
-## 完整的按键提示在暂停菜单里；队友资源的闪现没了。
-## 存档目录和功勋存档都指到测试目录，不碰玩家的真存档。
+## 战斗 HUD 排布和互动。战场与底栏必须在同一个逻辑分界线上，
+## 并检查详情互斥、通知、暂停菜单及原有友军信息。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 
 const TEST_SAVE := "user://test_v3_22_console_save.json"
-## 平时右上角这一块不该有任何可见控件：x 944–1272、y 0–544
-const TOP_RIGHT := Rect2(944.0, 0.0, 336.0, 544.0)
-
 var game_inst = null
 var _save_path: String
 
@@ -66,67 +60,42 @@ func _camp_of(instance_id: String):
 	return null
 
 
-## 量一个控件的全局矩形，四边误差不超过 0.5
-func _check_rect(control: Control, left: float, top: float, right: float, bottom: float, label: String) -> void:
-	var rect: Rect2 = control.get_global_rect()
-	near(rect.position.x, left, 0.5, "%s 左边在 %d" % [label, int(left)])
-	near(rect.position.y, top, 0.5, "%s 顶边在 %d" % [label, int(top)])
-	near(rect.end.x, right, 0.5, "%s 右边在 %d" % [label, int(right)])
-	near(rect.end.y, bottom, 0.5, "%s 底边在 %d" % [label, int(bottom)])
-
-
 func _root() -> Control:
 	return game_inst.hud.get_node("Root")
 
 
-## node 下面看得见的控件（只看一层），BattleFeedback 自己是铺满全屏的空壳，要看它的子控件
-func _visible_controls(node: Node) -> Array:
-	var out := []
-	for child in node.get_children():
-		if child is Control and child.visible:
-			if child.name == "BattleFeedback":
-				out.append_array(_visible_controls(child))
-			else:
-				out.append(child)
-	return out
+func _in_dock(control: Control, label: String) -> void:
+	var rect := control.get_global_rect()
+	var viewport := tree.root.get_visible_rect()
+	ok(rect.has_area() and viewport.encloses(rect), "%s 在视口内：%s" % [label, rect])
+	ok(not rect.intersects(game_inst.camera.view_rect()), "%s 不进战场：%s" % [label, rect])
 
 
-# ---------------------------------------------------------------------------
-# 指令区
-# ---------------------------------------------------------------------------
-
-## 右下指令区（连底板）x 944–1272、y 554–712，里面从上到下：信息行、待选行、商店行、详情按钮行、按键提示，
-## 都在底板内沿 x 952–1264 上，整块在镜头留出的底栏（y 544 起）里
 func test_command_card_rows_are_in_the_bottom_band() -> void:
 	var game = await _open_game()
-	var body := "ConsoleRight/ConsolePanel/ConsoleBody/CommandCard"
 	var root := _root()
-	await frames(5)      # 布局要过几帧才稳定
-	_check_rect(root.get_node("ConsoleRight/ConsolePanel"), 944.0, 554.0, 1272.0, 712.0, "指令区的底板")
-	_check_rect(root.get_node(body + "/InfoLine"), 952.0, 558.0, 1264.0, 578.0, "信息行")
-	_check_rect(root.get_node(body + "/PendingRow"), 952.0, 582.0, 1264.0, 614.0, "待选行")
-	_check_rect(root.get_node(body + "/ShopRow"), 952.0, 618.0, 1264.0, 650.0, "商店行")
-	_check_rect(root.get_node(body + "/InfoRow/BattleToolbar"), 952.0, 654.0, 1264.0, 686.0, "详情按钮行")
-	_check_rect(root.get_node(body + "/Help"), 952.0, 690.0, 1264.0, 708.0, "按键提示")
-	# 两个待选入口各占待选行的一半（平时没有待选的东西，是隐藏的，位置照样排好）
-	_check_rect(root.get_node(body + "/PendingRow/AllyPendingButton"), 952.0, 582.0, 1106.0, 614.0, "队友待选入口")
-	_check_rect(root.get_node("ConsoleRight/ConsolePanel/ConsoleBody/HeroPendingButton"), 1110.0, 582.0, 1264.0, 614.0, "英雄待选入口")
-	# 不压英雄面板：面板的右边缘在指令区左边以外
-	var panel_rect: Rect2 = root.get_node("HeroPanel").get_global_rect()
-	ok(panel_rect.end.x <= 944.0, "指令区不压英雄面板（面板右边 %.0f）" % panel_rect.end.x)
+	for control_name in ["InfoLine", "ShopRow", "BattleToolbar", "HeroPanel", "MapFrame", "EnemyWaveWarning"]:
+		_in_dock(root.find_child(control_name, true, false), control_name)
+	_in_dock(game.hud.ally_pending_button, "友军待选入口")
+	_in_dock(game.hud.hero_pending_button, "英雄待选入口")
+	var hero: Control = root.find_child("HeroPanel", true, false)
+	var shop: Control = root.find_child("ShopRow", true, false)
+	ok(not hero.get_global_rect().intersects(shop.get_global_rect()), "商店行不压英雄面板")
 
 
-## 开局过几帧，HUD 上没有任何看得见的控件伸进右上角那一块
-func test_top_right_is_empty_in_steady_state() -> void:
+func test_world_is_clear_of_visible_hud() -> void:
 	var game = await _open_game()
-	await frames(30)
-	ok(_root().get_node_or_null("TopRight") == null, "右上的文字块没有了")
-	var offenders := []
-	for control in _visible_controls(_root()):
-		var rect: Rect2 = control.get_global_rect()
-		if rect.intersects(TOP_RIGHT):
-			offenders.append("%s %s" % [control.name, str(rect)])
-	eq(offenders, [], "右上角 x 944–1272、y 0–544 里没有看得见的控件")
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(1920, 720)]:
+		tree.root.size = viewport_size
+		await frames(5)
+		var offenders := []
+		var view: Rect2 = game.camera.view_rect()
+		for control in _root().find_children("*", "Control", true, false):
+			if control.get_class() == "Control" or not control.is_visible_in_tree():
+				continue
+			if control.get_global_rect().intersects(view):
+				offenders.append("%s %s" % [control.name, control.get_global_rect()])
+		eq(offenders, [], "%s 的可见 HUD 不覆盖战场" % str(viewport_size))
 
 
 ## 信息行：时间、“营地 0 / 8”（不带类型）；连类型的那一行在「友军」面板里
@@ -170,7 +139,7 @@ func test_ally_detail_lists_resources_army_and_camps() -> void:
 	game.hud.battle_feedback._open_detail("ally")
 	await frames(3)
 	var texts := []
-	for row in _root().get_node("BattleFeedback/FeedbackDetail").find_children("*", "Label", true, false):
+	for row in _root().find_child("FeedbackDetail", true, false).find_children("*", "Label", true, false):
 		texts.append(String(row.text))
 	# 队友的钱一直在变（它会花钱造东西），所以只查行的开头，不查具体的数
 	ok(texts.any(func(t: String) -> bool: return t.contains("资源：金 ")),
@@ -183,10 +152,10 @@ func test_ally_detail_lists_resources_army_and_camps() -> void:
 # 战报消息
 # ---------------------------------------------------------------------------
 
-## 战报是左上的几行字：x 8–408、y 240 起，没有底板（是个 VBoxContainer），不拦鼠标，3.6 秒后消失
-func test_battle_message_is_text_at_top_left() -> void:
+## 战报通知在底栏内，不拦鼠标，3.6 秒后消失。
+func test_battle_message_is_in_the_dock() -> void:
 	var game = await _open_game()
-	var card: Control = _root().get_node("BattleFeedback/FeedbackCard")
+	var card: Control = _root().find_child("FeedbackCard", true, false)
 	eq(card.visible, false, "平时没有消息")
 	EventBus.battle_feedback.emit({
 		"kind": "camp_capture",
@@ -199,18 +168,11 @@ func test_battle_message_is_text_at_top_left() -> void:
 		],
 	})
 	ok(await wait_until(func() -> bool: return card.visible, 30), "消息上台了")
-	var rect: Rect2 = card.get_global_rect()
-	near(rect.position.x, 8.0, 0.5, "消息左边在 8")
-	near(rect.position.y, 240.0, 0.5, "消息顶边在 240（预警框下面）")
-	near(rect.end.x, 408.0, 0.5, "消息右边在 408")
-	ok(card is VBoxContainer, "没有底板：是一列文字")
-	for child in card.get_children():
-		ok(child is Label, "消息里只有文字（%s）" % child.get_class())
+	_in_dock(card, "战报短消息")
+	ok(card is HBoxContainer, "标题与摘要只占一行")
 	eq(card.mouse_filter, Control.MOUSE_FILTER_IGNORE, "消息不拦鼠标")
 	eq((card.get_child(0) as Label).text, "已占领豺狼人营地", "标题")
-	ok((card.get_child(1) as Label).text.contains("清营经验"), "正文：%s" % (card.get_child(1) as Label).text)
-	eq((card.get_child(1) as Label).max_lines_visible, 6, "正文最多显示 6 行")
-	ok(not rect.intersects(TOP_RIGHT), "消息不在右上角")
+	ok((card.get_child(1) as Label).text.contains("清营经验"), "包含第一条关键细节")
 	ok(await wait_until(func() -> bool: return not card.visible, 300), "3.6 秒以后消失")
 
 
@@ -218,10 +180,8 @@ func test_battle_message_is_text_at_top_left() -> void:
 # 弹出面板
 # ---------------------------------------------------------------------------
 
-## 抽屉、查看卡、详情面板的底边都在 y 544（底栏的顶边），左右是 x 944–1272；
-## 窗口换成 1024×768（逻辑高度 960）以后底边都在 y 784，跟着底栏走。
-## 三个面板同一时间只开一个（下一个用例），所以一个一个量
-func test_panels_sit_on_the_bottom_band() -> void:
+## 打开任何上下文面板都不能夺走战场。横向或纵向扩展也必须守住边界。
+func test_panels_stay_in_the_dock_after_window_resize() -> void:
 	var game = await _open_game()
 	var hud = game.hud
 	var camp = _camp_of("std_near")
@@ -229,40 +189,32 @@ func test_panels_sit_on_the_bottom_band() -> void:
 	if camp == null:
 		return
 	await _clear_camp(camp)
-	hud.open_rail("ally_techs")
-	await frames(8)
-	ok(hud.rail.is_open() and hud.rail.visible, "抽屉开着")
-	_check_rect(hud.rail, 944.0, 132.0, 1272.0, 544.0, "抽屉")
-	hud.battle_feedback._open_detail("hero")
-	await frames(8)
-	_check_rect(_root().get_node("BattleFeedback/FeedbackDetail"), 944.0, 384.0, 1272.0, 544.0, "详情面板")
-	game.hero_command.inspect_target(_camp_of("std_merc"))
-	await frames(8)
-	var inspect: Control = _root().get_node("InspectPanel")
-	ok(inspect.visible, "查看卡显示了")
-	_check_rect(inspect, 944.0, 300.0, 1272.0, 544.0, "查看卡")
-	# 窗口变高：底栏整体下移 240，面板和指令区都跟着走
-	tree.root.size = Vector2i(1024, 768)
-	await frames(8)
-	eq(tree.root.get_visible_rect().size, Vector2(1280.0, 960.0), "1024×768 的窗口逻辑高度是 960")
-	_check_rect(_root().get_node("ConsoleRight/ConsolePanel"), 944.0, 794.0, 1272.0, 952.0, "变高以后的指令区")
-	_check_rect(inspect, 944.0, 540.0, 1272.0, 784.0, "变高以后的查看卡")
-	hud.battle_feedback._open_detail("hero")
-	await frames(8)
-	_check_rect(_root().get_node("BattleFeedback/FeedbackDetail"), 944.0, 624.0, 1272.0, 784.0, "变高以后的详情面板")
-	hud.battle_feedback.close_detail()
-	hud.open_rail("ally_techs")
-	await frames(8)
-	_check_rect(hud.rail, 944.0, 372.0, 1272.0, 784.0, "变高以后的抽屉")
-	hud.close_rail()
+	var inspect: Control = _root().find_child("InspectPanel", true, false)
+	var detail: Control = _root().find_child("FeedbackDetail", true, false)
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(1920, 720)]:
+		tree.root.size = viewport_size
+		await frames(5)
+		hud.open_rail("ally_techs")
+		await frames(3)
+		ok(hud.rail.is_open() and hud.rail.is_visible_in_tree(), "抽屉可见")
+		_in_dock(hud.rail, "抽屉")
+		hud.battle_feedback._open_detail("hero")
+		await frames(3)
+		ok(detail.is_visible_in_tree(), "详情可见")
+		_in_dock(detail, "详情面板")
+		game.hero_command.inspect_target(_camp_of("std_merc"))
+		await frames(3)
+		ok(inspect.is_visible_in_tree(), "查看卡可见")
+		_in_dock(inspect, "查看卡")
+		eq(inspect.get_global_rect(), detail.get_global_rect(), "查看与详情共用底栏位置")
 
 
 ## 详情和查看卡占同一块地方：开详情会收掉查看；查看一个对象会关掉详情
 func test_detail_and_inspect_hide_each_other() -> void:
 	var game = await _open_game()
 	var hud = game.hud
-	var inspect: Control = _root().get_node("InspectPanel")
-	var detail: Control = _root().get_node("BattleFeedback/FeedbackDetail")
+	var inspect: Control = _root().find_child("InspectPanel", true, false)
+	var detail: Control = _root().find_child("FeedbackDetail", true, false)
 	var camp = _camp_of("std_merc")
 	game.hero_command.inspect_target(camp)
 	await frames(3)
@@ -284,8 +236,8 @@ func test_detail_and_inspect_hide_each_other() -> void:
 func test_drawer_inspect_and_detail_keep_one_panel() -> void:
 	var game = await _open_game()
 	var hud = game.hud
-	var inspect: Control = _root().get_node("InspectPanel")
-	var detail: Control = _root().get_node("BattleFeedback/FeedbackDetail")
+	var inspect: Control = _root().find_child("InspectPanel", true, false)
+	var detail: Control = _root().find_child("FeedbackDetail", true, false)
 	var camp = _camp_of("std_near")
 	ok(camp != null, "标准关有 std_near")
 	if camp == null:
@@ -320,16 +272,13 @@ func test_drawer_inspect_and_detail_keep_one_panel() -> void:
 	await frames(3)
 	ok(hud.rail.is_open(), "点空地不关抽屉")
 	hud.close_rail()
+	ok(hud.find_child("CommandCard", true, false).is_visible_in_tree(), "关闭抽屉立即恢复底栏入口")
 
 
-## 指令区最下面只有一行；完整的三行在暂停菜单里
+## 在暂停菜单查完整操作说明。
 func test_pause_menu_has_the_full_key_hints() -> void:
 	var game = await _open_game()
 	var hud = game.hud
-	var short: Label = _root().get_node("ConsoleRight/ConsolePanel/ConsoleBody/CommandCard/Help")
-	ok(not short.text.contains("\n"), "指令区的按键提示只有一行：%s" % short.text)
-	ok(short.text.contains("右键移动") and short.text.contains("QWER") and short.text.contains("Esc 菜单"),
-		"一行里有最常用的几个键：%s" % short.text)
 	var full: String = hud.help_text()
 	ok(full.contains("Alt+左键") and full.contains("Alt+右键") and full.contains("空格 回到英雄") \
 		and full.contains("Esc 菜单"), "完整的按键提示有三行的内容")
@@ -345,8 +294,8 @@ func test_pause_menu_has_the_full_key_hints() -> void:
 
 func test_band_height_matches_the_camera() -> void:
 	var game = await _open_game()
-	eq(UITheme.CONSOLE.band_height, game.camera.bottom_ui_px, "坐标表里的底栏高等于镜头留出的高度")
-	eq(float(UITheme.CONSOLE.band_height), 176.0, "底栏高 176：y 544–720")
+	eq(UITheme.HUD_HEIGHT, game.camera.bottom_ui_px, "底栏高度等于镜头留出的高度")
+	eq(game.camera.view_rect().end.y, 592.0, "1280×720 下战场底边位于 y592")
 
 
 ## 以前常驻在右上的三个标签没有了

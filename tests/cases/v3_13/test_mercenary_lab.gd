@@ -482,7 +482,7 @@ func test_drawer_ui() -> void:
 	await frames(2)
 	ok(hud.rail.is_open() and hud.rail.visible, "雇佣兵抽屉开了")
 	eq(String(hud._rail_shop), "mercenary", "_rail_shop 是 mercenary")
-	eq(String((hud.rail.get_node("Panel/Box/TitleRow/Titles/TitleLabel") as Label).text),
+	eq(String((hud.rail.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel") as Label).text),
 		"雇佣兵营地 · 金币 400", "标题带金币")
 	var body: Node = hud.rail.get_node("Panel/Box/BodyScroll/BodyBox")
 	eq(body.get_child_count(), 3, "三行（三套）")
@@ -498,7 +498,7 @@ func test_drawer_ui() -> void:
 	await frames(2)
 	ok(hud.rail.is_open(), "实验室抽屉开了")
 	eq(String(hud._rail_shop), "lab", "_rail_shop 换成 lab")
-	ok(String((hud.rail.get_node("Panel/Box/TitleRow/Titles/TitleLabel") as Label).text).begins_with("地精实验室"),
+	ok(String((hud.rail.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel") as Label).text).begins_with("地精实验室"),
 		"标题换成了实验室")
 	# Esc 关抽屉，商店记号清掉
 	var esc := InputEventAction.new()

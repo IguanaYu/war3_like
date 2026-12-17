@@ -6,12 +6,13 @@ signal clicked(world_pos: Vector2)
 signal camp_clicked(camp)
 
 const REDRAW_SECONDS := 0.2
-const SIZE := Vector2(200.0, 150.0)
+const SIZE := Vector2(144.0, 108.0)
+const GameCamera := preload("res://scripts/systems/game_camera.gd")
 const TEAM_COLORS := {0: Color(0.3, 0.6, 1.0), 1: Color(1.0, 0.3, 0.25), 2: Color(0.85, 0.75, 0.3)}
 const LOOT_COLOR := Color(1.0, 0.82, 0.3)   # 地上的装备：金黄小点（流派档小包同色）
 const BOOK_COLOR := Color(0.3, 0.6, 1.0)    # 地上的升级书（V3-14）：友军蓝小点
 
-var camera: Camera2D = null
+var camera: GameCamera = null
 var _signal_command: Node
 var _loot: Node = null                       # 掉落系统（main.item_loot，V3-04）
 var _timer: float = 0.0
@@ -24,7 +25,7 @@ func _init() -> void:
 
 
 ## 关卡场景生成镜头之后调用
-func setup(cam: Camera2D) -> void:
+func setup(cam: GameCamera) -> void:
 	camera = cam
 	queue_redraw()
 
@@ -141,8 +142,8 @@ func _draw() -> void:
 	_draw_ally_signal_marker()
 	_draw_enemy_forecast()
 	if camera != null and is_instance_valid(camera):
-		var half: Vector2 = camera.get_viewport().get_visible_rect().size * 0.5 / camera.zoom.x
-		var camera_box := Rect2(_to_map(camera.global_position - half), half * 2.0 * scale)
+		var world_rect := camera.view_world_rect()
+		var camera_box := Rect2(_to_map(world_rect.position), world_rect.size * scale)
 		var visible_box := camera_box.intersection(Rect2(Vector2.ZERO, size))
 		if visible_box.has_area():
 			draw_rect(visible_box, Color(1, 1, 1, 0.7), false, 1.0)

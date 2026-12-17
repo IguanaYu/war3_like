@@ -1,6 +1,6 @@
 extends Control
-## 查看卡（V2-04，V3-03 改据点格式）：右下角只读面板，显示点选的单位 / 建筑 / 据点的信息。
-## 每 0.2 秒刷新，对象死亡 / 释放时自动收起。只读，不把查看对象设为选中。
+## 底栏查看卡，显示点选的单位、建筑或据点，并提供可用的据点动作。
+## 每 0.2 秒刷新，对象死亡或释放时自动收起。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 const REFRESH_SECONDS := 0.2
@@ -12,6 +12,7 @@ var main: Node = null
 
 var _title: Label
 var _body: Label
+var _scroll: ScrollContainer
 var _action_button: Button
 var _timer: float = 0.0
 
@@ -19,8 +20,7 @@ var _timer: float = 0.0
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# 贴着底栏的右下：x944–1272、y300–544（宽 328 高 244；V3-22 起底边在底栏顶边，坐标见 UITheme.CONSOLE）
-	UITheme.pin_above_console(self, UITheme.CONSOLE.inspect_height)
+	mouse_force_pass_scroll_events = false
 
 
 func setup(command_node: Node, main_node: Node) -> void:
@@ -30,44 +30,54 @@ func setup(command_node: Node, main_node: Node) -> void:
 
 
 func _on_inspected_changed(_target) -> void:
+	_scroll.scroll_vertical = 0
 	_refresh()
 
 
 func _ready() -> void:
 	theme = UITheme.build()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clip_contents = true
 	visible = false
 	var panel := PanelContainer.new()
 	panel.name = "InspectPanel"
+	var style := UITheme.panel_box(Color(0.07, 0.08, 0.1), Color(0.5, 0.4, 0.22))
+	style.set_content_margin_all(4)
+	panel.add_theme_stylebox_override("panel", style)
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	panel.add_child(box)
-	_title = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
-	box.add_child(_title)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(scroll)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 4)
+	box.add_child(header)
+	_title = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_GOLD)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	header.add_child(_title)
+	_action_button = UITheme.compact_button("", UITheme.FONT_SMALL)
+	_action_button.name = "ActionButton"
+	_action_button.custom_minimum_size = Vector2(48.0, 24.0)
+	_action_button.visible = false
+	_action_button.pressed.connect(func() -> void: action_pressed.emit())
+	header.add_child(_action_button)
+	var close_button := UITheme.compact_button("关闭", UITheme.FONT_SMALL)
+	close_button.name = "CloseButton"
+	close_button.custom_minimum_size = Vector2(44.0, 24.0)
+	close_button.pressed.connect(func() -> void:
+		if is_instance_valid(command):
+			command.clear_inspection())
+	header.add_child(close_button)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(_scroll)
 	_body = UITheme.label("", UITheme.FONT_SMALL)
 	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	scroll.add_child(_body)
-	# 动作按钮行（V3-16）：所有行的最下面，平时藏着。查看卡的高度不变：正文在滚动容器里，
-	# 按钮行固定在最下面（32 高，样式和指令区那几行按钮一样压内边距才装得下）
-	_action_button = UITheme.button("", UITheme.FONT_BODY)
-	_action_button.name = "ActionButton"
-	_action_button.custom_minimum_size = Vector2(0.0, 32.0)
-	_action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for style_name in ["normal", "hover", "pressed", "disabled"]:
-		var button_box: StyleBox = UITheme.build().get_stylebox(style_name, "Button").duplicate()
-		button_box.content_margin_top = 4.0
-		button_box.content_margin_bottom = 4.0
-		_action_button.add_theme_stylebox_override(style_name, button_box)
-	_action_button.visible = false
-	_action_button.pressed.connect(func() -> void: action_pressed.emit())
-	box.add_child(_action_button)
+	_scroll.add_child(_body)
 
 
 func _process(delta: float) -> void:
@@ -77,7 +87,7 @@ func _process(delta: float) -> void:
 		_refresh()
 
 
-## 可选的动作按钮行（V3-16）：label 空串隐藏；enabled 是 false 时灰着
+## 可选的据点动作：label 空串隐藏；enabled 是 false 时灰着
 func set_action(label: String, enabled: bool, tooltip: String) -> void:
 	_action_button.visible = label != ""
 	_action_button.text = label
@@ -139,14 +149,14 @@ func _describe_unit(target) -> String:
 			team = "敌军"
 		elif target.player.team == 2:
 			team = "中立"
-	lines.append("阵营：%s" % team)
-	lines.append("生命：%d / %d" % [int(target.hp), int(target.max_hp())])
+	var vitals := "阵营：%s  ·  生命：%d / %d" % [team, int(target.hp), int(target.max_hp())]
 	if target.max_mana() > 0.0:
-		lines.append("法力：%d / %d" % [int(target.mana), int(target.max_mana())])
-	lines.append("攻击：%.0f" % target.modifiers.get_value("attack_damage"))
-	lines.append("护甲：%.1f" % target.get_armor())
+		vitals += "  ·  法力：%d / %d" % [int(target.mana), int(target.max_mana())]
+	lines.append(vitals)
+	var stats := "攻击：%.0f  ·  护甲：%.1f" % [target.modifiers.get_value("attack_damage"), target.get_armor()]
 	if target.stats.kind == "hero":
-		lines.append("等级：%d（经验 %d）" % [target.level, int(target.xp)])
+		stats += "  ·  等级：%d（经验 %d）" % [target.level, int(target.xp)]
+	lines.append(stats)
 	# 英雄加成 / 友军加成来源（V2-01 复用）
 	if main != null and is_instance_valid(main) and target.stats.kind == "hero" and target.player != null \
 			and target.player.team == 0:
@@ -163,11 +173,8 @@ func _describe_unit(target) -> String:
 
 func _describe_building(target) -> String:
 	var lines: Array[String] = []
-	lines.append("生命：%d / %d" % [int(target.hp), int(target.max_hp())])
-	if target.is_constructed:
-		lines.append("状态：已建成")
-	else:
-		lines.append("状态：建造中 %d%%" % int(target.progress * 100.0))
+	var status := "已建成" if target.is_constructed else "建造中 %d%%" % int(target.progress * 100.0)
+	lines.append("生命：%d / %d  ·  状态：%s" % [int(target.hp), int(target.max_hp()), status])
 	if not target.queue.is_empty():
 		lines.append("生产队列：%d 个" % target.queue.size())
 	if target.is_busy():
@@ -193,10 +200,11 @@ func _describe_building(target) -> String:
 func _describe_camp(target) -> String:
 	var details: Dictionary = target.get_inspect_details()
 	var lines: Array[String] = []
-	lines.append("%s · %s · 守卫 %d / %d" % [details["tier_label"], details["name"], details["guard_count"], details["guard_total"]])
 	var states := {"neutral": "未清", "resetting": "守卫正在回巢", "ally": "友军已占领", "enemy": "敌方已占领", "empty": "已清理"}
 	var status: String = states.get(details["status"], "")
-	lines.append("状态：%s" % status)
+	lines.append("%s · %s · 守卫 %d / %d · 状态：%s" % [
+		details["tier_label"], details["name"], details["guard_count"], details["guard_total"], status,
+	])
 	var camp_type: String = String(details.get("type", ""))
 	if not target.is_captured:
 		var intro: String = String(details.get("intro", ""))

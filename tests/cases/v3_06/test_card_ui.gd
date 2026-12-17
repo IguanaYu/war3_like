@@ -65,19 +65,18 @@ func test_pending_button_and_drawer_cards() -> void:
 	eq(game.skill_upgrades.pending_count(), 1, "学完有一次待选")
 	eq(button.visible, true, "入口可见")
 	eq(String(button.text), "英雄技能待选 ×1", "文字带数量")
-	# 位置：待选行的右半边（左半边的蓝图按钮这时是藏着的）
 	var rect: Rect2 = button.get_global_rect()
-	near(rect.position.x, 1110.0, 0.5, "入口左边在 1110")
-	near(rect.position.y, 582.0, 0.5, "入口顶边在 582")
-	near(rect.end.x, 1264.0, 0.5, "入口右边在 1264（底板的内沿，再往外 8 是屏幕右边距）")
-	near(rect.end.y, 614.0, 0.5, "入口底边在 614")
+	var viewport_rect: Rect2 = game.get_viewport().get_visible_rect()
+	var hero_rect: Rect2 = (hud.find_child("HeroPanel", true, false) as Control).get_global_rect()
+	ok(rect.position.y >= game.camera.view_rect().end.y and viewport_rect.encloses(rect), "入口在底栏内")
+	ok(not rect.intersects(hero_rect), "入口不盖英雄面板")
 	# 按一下：抽屉打开
 	button.pressed.emit()
 	await frames(3)
 	ok(hud.rail.is_open() and hud.rail.visible, "按一下入口，抽屉打开")
 	var request: Dictionary = game.skill_upgrades.request_for(game.skill_upgrades.first_pending())
-	eq(String((hud.rail.get_node("Panel/Box/TitleRow/Titles/TitleLabel") as Label).text), "选一张卡", "标题")
-	eq(String((hud.rail.get_node("Panel/Box/TitleRow/Titles/SubtitleLabel") as Label).text), "暴风雪", "小标题是技能名")
+	eq(String((hud.rail.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel") as Label).text), "选一张卡", "标题")
+	eq(String((hud.rail.get_node("Panel/Box/Header/TitleRow/Titles/SubtitleLabel") as Label).text), "暴风雪", "小标题是技能名")
 	var body: Node = hud.rail.get_node("Panel/Box/BodyScroll/BodyBox")
 	eq(body.get_child_count(), 3, "抽屉里三张卡")
 	var cards: Array = game.skill_upgrades.first_pending()["cards"]
@@ -93,11 +92,15 @@ func test_pending_button_and_drawer_cards() -> void:
 			"第 %d 张的颜色和 rarities 的 color 一致" % (i + 1))
 		ok(rarity != "gold", "教学关 1 级学第一下：没有金卡（%s）" % card_key)
 		eq(card.disabled, false, "第 %d 张能按" % (i + 1))
-	# 三张卡不用滚动就放得下：滚动条的窗口（page）装得下内容（max）、页脚在抽屉里
+	# 三张卡不用滚动就放得下，进度和稍后再选也位于抽屉内。
 	var scroll: ScrollContainer = hud.rail.get_node("Panel/Box/BodyScroll")
 	var v_bar: ScrollBar = scroll.get_v_scroll_bar()
 	ok(v_bar.page >= v_bar.max_value, "三张卡放得下，不用滚动（内容 %.0f，窗口 %.0f）" % [v_bar.max_value, v_bar.page])
-	ok((hud.rail.get_node("Panel/Box/FooterRow") as Control).get_global_rect().end.y <= 644.0, "页脚在抽屉里")
+	var rail_rect: Rect2 = hud.rail.get_global_rect()
+	var actions_rect: Rect2 = (hud.rail.get_node("Panel/Box/Header/FooterRow") as Control).get_global_rect()
+	ok(rail_rect.encloses(actions_rect), "待选按钮在抽屉内")
+	ok(rail_rect.position.y >= game.camera.view_rect().end.y and viewport_rect.encloses(rail_rect), "抽屉在底栏内")
+	ok(not rail_rect.intersects(hero_rect), "抽屉不盖英雄面板")
 
 
 ## 选走一张：抽屉关了、卡记进已拿、入口藏起来
@@ -128,7 +131,7 @@ func test_later_keeps_pending_and_reopens_same_cards() -> void:
 	hud.hero_pending_button.pressed.emit()
 	await frames(2)
 	var cards: Array = game.skill_upgrades.first_pending()["cards"]
-	var later: Button = hud.rail.get_node("Panel/Box/FooterRow/LaterButton")
+	var later: Button = hud.rail.get_node("Panel/Box/Header/FooterRow/LaterButton")
 	eq(String(later.text), "稍后再选", "页脚右边是稍后再选")
 	later.pressed.emit()
 	await frames(2)
@@ -169,7 +172,7 @@ func test_two_pendings_show_next_group() -> void:
 	(hud.rail.get_node("Panel/Box/BodyScroll/BodyBox").get_child(0) as Button).pressed.emit()
 	await frames(2)
 	ok(hud.rail.is_open(), "还有待选：抽屉不关")
-	eq(String((hud.rail.get_node("Panel/Box/FooterRow/ProgressLabel") as Label).text), "还剩 1 次", "页脚进度是还剩 1 次")
+	eq(String((hud.rail.get_node("Panel/Box/Header/FooterRow/ProgressLabel") as Label).text), "还剩 1 次", "页脚进度是还剩 1 次")
 	# 抽屉里换成了第二组
 	var second_cards: Array = game.skill_upgrades.first_pending()["cards"]
 	var shown: Array = []
@@ -241,7 +244,7 @@ func test_drawer_does_not_block_world_click() -> void:
 		if PathGrid.find_path(game.hero.global_position, world, true).is_empty():
 			continue
 		var screen: Vector2 = canvas * world
-		var view: Rect2 = Rect2(Vector2.ZERO, game.get_viewport().get_visible_rect().size)
+		var view: Rect2 = game.camera.view_rect()
 		if not view.has_point(screen) or drawer_rect.has_point(screen):
 			continue
 		target_world = world

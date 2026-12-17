@@ -89,7 +89,7 @@ func _run() -> void:
 		problems += await _check(validator, "hero detail %s" % viewport_size)
 		shell.game.hud.battle_feedback.close_detail()
 	root.size = Vector2i(1280, 720)
-	# 战报消息（V3-22 起是左上的几行字）：发一条，趁它在台上查一遍，再等它消失
+	# 底栏战报消息：发一条，趁它在台上查一遍，再等它消失
 	bus.battle_feedback.emit({
 		"kind": "camp_capture",
 		"title": "已占领豺狼人营地",
@@ -123,7 +123,7 @@ func _run() -> void:
 			root.size = viewport_size
 			shell.game.hud.open_rail("shop")
 			problems += await _check(validator, "hero shop drawer %s" % viewport_size)
-			shell.game.hud.rail.get_node("Panel/Box/FooterRow/Tab_sell").pressed.emit()
+			shell.game.hud.rail.get_node("Panel/Box/Header/FooterRow/Tab_sell").pressed.emit()
 			problems += await _check(validator, "hero shop sell %s" % viewport_size)
 			shell.game.hud.close_rail()
 		root.size = Vector2i(1280, 720)

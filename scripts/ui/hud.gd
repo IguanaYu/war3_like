@@ -1,11 +1,6 @@
 extends CanvasLayer
 ## 关卡里的 HUD（PR7）。只读状态、不直接发游戏指令：
-##   左上   关名、目标、提示（队友回应、学会技能、清掉营地……停 5 秒）、下一波预告（V3-10）
-##   底中   英雄面板：头像、名字等级、血 / 法力 / 经验条、Q W E R 四个技能按钮
-##   左下   小地图
-##   右下   指令区（V3-22）：时间、营地进度；待选行、商店行、友军 / 战报 / 英雄属性；一行按键提示
-##   Esc    暂停菜单（里面还有完整的按键提示）
-## 以前常驻在右上的文字（队友的金木人口、军队状态）V3-22 起进了「友军」面板，右上角平时是空的。
+## 底栏从左到右是小地图、英雄操作和情报。任务正文与完整操作说明在暂停菜单。
 ## 技能按钮转给 hero_command，暂停菜单的"重新开始 / 返回"发 EventBus 信号，由 shell.gd 处理。
 ## 所有控件在 _ready 里用代码建，外观统一走 ui_theme.gd。
 
@@ -24,15 +19,17 @@ const RailPanelScript := preload("res://scripts/ui/rail_panel.gd")
 const ALERT_SECONDS := 5.0
 const SKILL_KEYS := ["Q", "W", "E", "R"]
 const ITEM_SLOT_COUNT := 6
-## 完整的按键提示（三行）：在暂停菜单里。指令区最下面只留 HELP_SHORT 一行（V3-22）
+## 完整的按键提示在暂停菜单里。
 const HELP_TEXT := "右键移动 · A 攻击移动 · QWER 技能\nAlt+左键 进攻 · Alt+右键 防守\nEsc 菜单 · 空格 回到英雄"
-const HELP_SHORT := "右键移动 · A 攻击移动 · QWER 技能 · Esc 菜单"
 
 var main: Node                       # 关卡场景（main.gd）
 var level_label: Label
 var objective_label: Label
 var alert_label: Label
 var _wave_warning: VBoxContainer
+var _command_card: VBoxContainer
+var _message_slot: Control
+var _wave_focus := Vector2.INF
 var _wave_title: Label
 var _wave_detail: Label
 var _next_wave_refresh_at := 0.0
@@ -64,6 +61,7 @@ var _rail_kind := ""                     # 抽屉现在开着哪种内容："sho
 var _rail_shop := ""                     # 抽屉开着商店时是哪一家："hero_shop" / "mercenary" / "lab"（V3-13，action 按它分给谁）
 
 var _alert_until: float = -1.0
+var _alert_focus := Vector2.INF
 var _wallet_last: int = -1
 var _wallet_delta: int = 0
 var _wallet_delta_until: float = -1.0
@@ -92,8 +90,7 @@ func setup(game: Node) -> void:
 		skill_buttons[i].bind(hero, game.hero_command)
 	for slot in item_slots:
 		slot.bind(game)
-	var sprite: String = hero.stats.sprite
-	portrait.texture = load(sprite) if ResourceLoader.exists(sprite) else null
+	portrait.texture = _hero_portrait(hero.stats.sprite)
 	minimap.setup(game.camera)
 	minimap.set_ally_signal_source(game.hero_command)
 	minimap.set_loot_source(game.item_loot)
@@ -118,15 +115,23 @@ func setup(game: Node) -> void:
 	level_label.text = "第 %d 关 · %s" % [int(level.get("order", 0)), String(level.get("name_cn", ""))]
 	objective_label.text = "目标：%s" % String(level.get("objective", ""))
 	var briefing: String = String(level.get("briefing", ""))
+	pause_menu.briefing_label.text = briefing
 	if briefing != "":
 		show_alert(briefing, hero.global_position)
-		refresh()
+	refresh()
 
 
 ## 提示文字（和 EventBus.alert 的参数一致）。同一条连着来只刷新时间
-func show_alert(message: String, _world_pos: Vector2) -> void:
+func show_alert(message: String, world_pos: Vector2) -> void:
+	var defense := message.begins_with("友军基地受到攻击") or message.begins_with("友军：基地遇袭")
+	if not defense and _alert_focus.is_finite() and GameClock.now < _alert_until:
+		return
+	_alert_focus = world_pos if defense else Vector2.INF
 	alert_label.text = ">> " + message
-	alert_label["theme_override_colors/font_color"] = UITheme.COLOR_ALERT
+	alert_label["theme_override_colors/font_color"] = UITheme.COLOR_BAD if defense else UITheme.COLOR_ALERT
+	alert_label.tooltip_text = message + ("\n点击定位" if defense else "")
+	alert_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	alert_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if defense else Control.CURSOR_ARROW
 	_alert_until = GameClock.now + ALERT_SECONDS
 
 
@@ -155,7 +160,10 @@ func refresh() -> void:
 	_refresh_inspect_action()
 	if _alert_until >= 0.0 and GameClock.now >= _alert_until:
 		_alert_until = -1.0
+		_alert_focus = Vector2.INF
 		alert_label.text = ""
+		alert_label.tooltip_text = ""
+		alert_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 分出胜负时收掉抽屉（main._end 也会关，这里兜一层）
 	if main.ended and rail.is_open():
 		close_rail()
@@ -169,8 +177,10 @@ func _refresh_enemy_wave() -> void:
 	minimap.set_enemy_forecast({} if String(forecast.get("state", "")) == "scheduled" else forecast)
 	_wave_warning.visible = not forecast.is_empty()
 	if forecast.is_empty():
+		_wave_focus = Vector2.INF
 		return
 	var source: String = forecast["source_name"]
+	_wave_focus = forecast["source_pos"] if forecast["state"] == "scheduled" else forecast["target_pos"]
 	# 阵容里有敌方前线英雄（V3-18）：标题后面加红字"敌将出战"
 	var hero_keys: Array = DataRegistry.const_value("wallet.hero_unit_keys", [])
 	var enemy_hero := false
@@ -200,6 +210,7 @@ func _refresh_enemy_wave() -> void:
 	var to_expansion := String(forecast.get("target", "main")) == "expansion"
 	_wave_detail.text = "、".join(names) + (" → 友军分矿" if to_expansion else " → 友军主基地")
 	_wave_detail["theme_override_colors/font_color"] = UITheme.COLOR_BAD if to_expansion else UITheme.COLOR_TEXT
+	_wave_warning.tooltip_text = "%s\n%s\n点击定位" % [_wave_title.text, _wave_detail.text]
 
 
 ## 英雄面板第二行的金币（V3-02）。变化提示：增加累进 _wallet_delta 并保留
@@ -218,7 +229,6 @@ func _refresh_wallet() -> void:
 	if _wallet_delta_until < now:
 		_wallet_delta = 0
 	_wallet_last = gold
-	wallet_delta_label.visible = _wallet_delta > 0
 	wallet_delta_label.text = ("+%d" % _wallet_delta) if _wallet_delta > 0 else ""
 
 
@@ -398,6 +408,7 @@ func _on_rail_choice(id: String) -> void:
 func _on_command_hint_changed(text: String) -> void:
 	command_hint_label.text = text
 	command_hint_label.visible = text != ""
+	_message_slot.visible = text == ""
 
 
 ## 世界输入是否被 HUD 门控（V2-04）：暂停、结算等待、关卡无效或正在退出。
@@ -435,10 +446,10 @@ func _refresh_hero(hero) -> void:
 		return
 	hero_name_label.text = "%s  Lv%d" % [hero.stats.name_cn, hero.level]
 	if hero.dead:
-		hero_status_label.text = "倒下了，%.0f 秒后复活" % hero.respawn_time_left()
+		hero_status_label.text = "%.0f 秒后复活" % hero.respawn_time_left()
 		hero_status_label["theme_override_colors/font_color"] = UITheme.COLOR_BAD
 	elif hero.skill_points > 0:
-		hero_status_label.text = "有 %d 个技能点，按 Q W E R 学技能" % hero.skill_points
+		hero_status_label.text = "技能点 %d" % hero.skill_points
 		hero_status_label["theme_override_colors/font_color"] = UITheme.COLOR_GOLD
 	else:
 		hero_status_label.text = "经验 %d" % int(hero.xp)
@@ -503,7 +514,7 @@ func is_paused() -> bool:
 	return pause_menu.is_open
 
 
-## 完整的按键提示（三行，在暂停菜单里）；测试用。指令区最下面只有一行 HELP_SHORT
+## 返回暂停菜单的完整按键提示。
 func help_text() -> String:
 	return HELP_TEXT
 
@@ -545,12 +556,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if main != null and is_instance_valid(main) and main.ended:
 			return
+		if pause_menu.is_open:
+			toggle_pause()
+			get_viewport().set_input_as_handled()
+			return
 		if rail != null and is_instance_valid(rail) and rail.is_open():
 			close_rail()
 			get_viewport().set_input_as_handled()
 			return
 		if battle_feedback.is_detail_open():
 			battle_feedback.close_detail()
+			get_viewport().set_input_as_handled()
+			return
+		if inspect_panel.visible and is_instance_valid(main):
+			main.hero_command.clear_inspection()
 			get_viewport().set_input_as_handled()
 			return
 		toggle_pause()
@@ -569,295 +588,284 @@ func _build() -> void:
 	root.theme = UITheme.build()
 	add_child(root)
 
-	# 左上：关名、目标、提示
-	var top_left := VBoxContainer.new()
-	top_left.name = "TopLeft"
-	UITheme.anchor(top_left, 0.0, 0.0, Vector2(8.0, 8.0))
-	top_left.custom_minimum_size = Vector2(640.0, 0.0)
-	top_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(top_left)
-	level_label = UITheme.label("", UITheme.FONT_HUGE, UITheme.COLOR_GOLD)
-	top_left.add_child(level_label)
-	objective_label = UITheme.label("", UITheme.FONT_BODY)
-	top_left.add_child(objective_label)
-	alert_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_ALERT)
-	alert_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# 预留 3 行（20 一行）就够；再高的话左上整块会压到 y 148 起的预警框（界面检查报过 3 像素重叠）
-	alert_label.custom_minimum_size = Vector2(640.0, 72.0)
-	alert_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	top_left.add_child(alert_label)
-	_wave_warning = VBoxContainer.new()
-	_wave_warning.name = "EnemyWaveWarning"
-	_wave_warning.position = Vector2(8.0, 148.0)
-	_wave_warning.custom_minimum_size.x = 304.0
-	_wave_warning.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_wave_warning.add_theme_constant_override("separation", 4)
-	_wave_title = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_BAD)
-	_wave_detail = UITheme.label("", UITheme.FONT_SMALL)
-	_wave_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_wave_warning.add_child(_wave_title)
-	_wave_warning.add_child(_wave_detail)
-	_wave_warning.hide()
-	root.add_child(_wave_warning)
+	var bottom := ColorRect.new()
+	bottom.name = "BottomBar"
+	bottom.color = Color("#171b20")
+	bottom.mouse_filter = Control.MOUSE_FILTER_STOP
+	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_top = -UITheme.HUD_HEIGHT
+	bottom.offset_bottom = 0.0
+	root.add_child(bottom)
 
-	# 底中：英雄面板（V3-02 起两行，y 572–712，底边距 -8 不变）
-	var panel := PanelContainer.new()
-	panel.name = "HeroPanel"
-	panel.anchor_left = 0.5
-	panel.anchor_right = 0.5
-	panel.anchor_top = 1.0
-	panel.anchor_bottom = 1.0
-	panel.offset_left = -300.0
-	panel.offset_right = 300.0
-	panel.offset_top = -148.0
-	panel.offset_bottom = -8.0
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	root.add_child(panel)
-	# 第一行头像 / 名字 / 条 / 技能，第二行金币和物品栏 6 格（04）
+	# 细边框标明战场的操作边界，底栏的空白位置接收鼠标，不传给地面。
+	var divider := ColorRect.new()
+	divider.color = Color("#8c784d")
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	divider.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	divider.offset_bottom = 1.0
+	bottom.add_child(divider)
+
+	_build_minimap(root)
+	_message_slot = _place(root, Control.new(), "BattleMessageSlot", Rect2(420, -120, 328, 20))
+	alert_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_ALERT)
+	alert_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_place(root, alert_label, "AlertLabel", Rect2(168, -120, 244, 20))
+	alert_label.gui_input.connect(func(event: InputEvent) -> void: _focus_on_click(event, _alert_focus))
+	command_hint_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_GOLD)
+	command_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	command_hint_label.hide()
+	_place(root, command_hint_label, "CommandHint", Rect2(420, -120, 328, 20))
+	_build_hero(root)
+
+	var console := _place(root, Control.new(), "ConsoleRight", Rect2(-520, -120, 512, 112), 1.0)
+	var info_row := _build_console(console)
+	var context_slot := _place(root, Control.new(), "ContextSlot", Rect2(-520, -92, 512, 84), 1.0)
+
+	battle_feedback = BattleFeedback.new()
+	battle_feedback.name = "BattleFeedback"
+	battle_feedback.toolbar_parent = info_row
+	battle_feedback.context_parent = context_slot
+	battle_feedback.message_parent = _message_slot
+	root.add_child(battle_feedback)
+	context_slot.get_node("FeedbackDetail").visibility_changed.connect(_refresh_context_slot)
+
+	inspect_panel = InspectPanel.new()
+	inspect_panel.name = "InspectPanel"
+	context_slot.add_child(inspect_panel)
+	inspect_panel.action_pressed.connect(_on_inspect_action)
+	inspect_panel.visibility_changed.connect(_refresh_context_slot)
+
+	rail = RailPanelScript.new()
+	rail.name = "RailPanel"
+	context_slot.add_child(rail)
+	rail.visibility_changed.connect(_refresh_context_slot)
+	rail.closed.connect(func() -> void: battle_feedback.set_drawer_open(false))
+	rail.action_requested.connect(_on_rail_action)
+	rail.choice_made.connect(_on_rail_choice)
+	rail.later_requested.connect(close_rail)
+
+	pause_menu = PauseMenu.new()
+	pause_menu.name = "PauseMenu"
+	pause_menu.set_help_text(HELP_TEXT)
+	root.add_child(pause_menu)
+	level_label = pause_menu.level_label
+	objective_label = pause_menu.objective_label
+
+
+func _place(parent: Control, control: Control, node_name: String, rect: Rect2, anchor_x := 0.0, anchor_y := 1.0) -> Control:
+	control.name = node_name
+	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.anchor(control, anchor_x, anchor_y, rect.position)
+	control.offset_right += rect.size.x
+	control.offset_bottom += rect.size.y
+	parent.add_child(control)
+	return control
+
+
+func _hero_portrait(path: String) -> Texture2D:
+	if not ResourceLoader.exists(path):
+		return null
+	var sprite := load(path) as Texture2D
+	if sprite == null:
+		return null
+	var pixels := sprite.get_image()
+	if pixels == null:
+		return sprite
+	var occupied := pixels.get_used_rect()
+	if not occupied.has_area():
+		return sprite
+	var cropped := AtlasTexture.new()
+	cropped.atlas = sprite
+	cropped.region = Rect2(occupied)
+	return cropped
+
+
+func _build_minimap(root: Control) -> void:
+	var map_frame := PanelContainer.new()
+	var style := UITheme.panel_box(Color("#10161b"), Color("#5f6b72"), 2)
+	style.set_content_margin_all(2.0)
+	map_frame.add_theme_stylebox_override("panel", style)
+	_place(root, map_frame, "MapFrame", Rect2(8, -120, 148, 112))
+	minimap = Minimap.new()
+	map_frame.add_child(minimap)
+
+
+func _build_hero(root: Control) -> void:
+	var panel := _place(root, Control.new(), "HeroPanel", Rect2(168, -100, 580, 96))
 	var rows := VBoxContainer.new()
 	rows.name = "Rows"
-	rows.add_theme_constant_override("separation", 8)
+	rows.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.add_theme_constant_override("separation", 4)
 	panel.add_child(rows)
+
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.custom_minimum_size.y = 60.0
 	rows.add_child(row)
 	portrait = TextureRect.new()
 	portrait.name = "Portrait"
-	portrait.custom_minimum_size = Vector2(72.0, 72.0)
+	portrait.custom_minimum_size = Vector2(48.0, 48.0)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(portrait)
+
 	var bars := VBoxContainer.new()
-	bars.add_theme_constant_override("separation", 4)
 	bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bars.add_theme_constant_override("separation", 3)
 	row.add_child(bars)
 	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 12)
+	name_row.add_theme_constant_override("separation", 8)
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bars.add_child(name_row)
 	hero_name_label = UITheme.label("", UITheme.FONT_BODY)
 	name_row.add_child(hero_name_label)
 	hero_status_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_DIM)
 	name_row.add_child(hero_status_label)
-	hp_bar = StatBar.new(Vector2(188.0, 14.0))
+	hp_bar = StatBar.new(Vector2(148.0, 14.0))
 	hp_bar.fill_color = Color(0.2, 0.9, 0.25)
 	bars.add_child(hp_bar)
-	mana_bar = StatBar.new(Vector2(188.0, 12.0))
+	mana_bar = StatBar.new(Vector2(148.0, 12.0))
 	mana_bar.fill_color = Color(0.25, 0.55, 1.0)
 	bars.add_child(mana_bar)
-	xp_bar = StatBar.new(Vector2(188.0, 8.0))
+	xp_bar = StatBar.new(Vector2(148.0, 6.0))
 	xp_bar.fill_color = Color(0.85, 0.7, 1.0)
 	xp_bar.show_text = false
 	bars.add_child(xp_bar)
+
 	var skills := HBoxContainer.new()
 	skills.name = "Skills"
+	skills.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	skills.add_theme_constant_override("separation", 4)
 	row.add_child(skills)
 	for i in SKILL_KEYS.size():
-		var b: SkillButton = SkillButton.new()
-		b.setup(i, SKILL_KEYS[i])
-		skills.add_child(b)
-		skill_buttons.append(b)
-	# 第二行：金币（V3-02）和物品栏 6 格（V3-04）。整行 414 左右，比第一行（最宽 641）窄，
-	# 面板的宽度由第一行决定，不会被这行撑大
+		var skill := SkillButton.new()
+		skill.setup(i, SKILL_KEYS[i])
+		skills.add_child(skill)
+		skill_buttons.append(skill)
+
 	var item_row := HBoxContainer.new()
 	item_row.name = "ItemRow"
 	item_row.add_theme_constant_override("separation", 4)
-	item_row.custom_minimum_size = Vector2(0.0, 40.0)
+	item_row.custom_minimum_size.y = 28.0
 	item_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.add_child(item_row)
-	wallet_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_GOLD)
+	wallet_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_GOLD)
 	wallet_label.name = "WalletLabel"
-	wallet_label.custom_minimum_size = Vector2(150.0, 40.0)
-	wallet_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	wallet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	wallet_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wallet_label.custom_minimum_size.x = 80.0
 	item_row.add_child(wallet_label)
 	wallet_delta_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_GOOD)
 	wallet_delta_label.name = "WalletDeltaLabel"
-	wallet_delta_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	wallet_delta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wallet_delta_label.visible = false
+	wallet_delta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	wallet_delta_label.custom_minimum_size.x = 40.0
 	item_row.add_child(wallet_delta_label)
-	# 物品栏 6 格：节点名带格号，方便测试和界面检查点名
 	for i in ITEM_SLOT_COUNT:
 		var slot := ItemSlotScript.new()
 		slot.name = "ItemSlot_%d" % i
+		UITheme.set_button_height(slot, 28.0)
 		item_row.add_child(slot)
 		item_slots.append(slot)
+	sustain_strip = SustainStrip.new()
+	sustain_strip.name = "SustainStrip"
+	sustain_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item_row.add_child(sustain_strip)
 
-	# 左下：小地图
-	var map_frame := PanelContainer.new()
-	map_frame.name = "MapFrame"
-	UITheme.anchor(map_frame, 0.0, 1.0, Vector2(8.0, -8.0))
-	map_frame.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	root.add_child(map_frame)
-	minimap = Minimap.new()
-	map_frame.add_child(minimap)
 
-	# 右下指令区（V3-22）：贴着右下角的一块深色底板（和英雄面板一样的样子），里面从上到下是信息行、
-	# 待选行、商店行、详情按钮行（友军 / 战报 / 英雄属性，由 battle_feedback 建）、一行按键提示。
-	# 宽 328（x 944–1272），不压英雄面板（面板右边到 940）；整个在镜头留出来的底栏里，
-	# 所以底板挡住鼠标没关系。以前这些在右上一列，挡着右上角的兽族主基地。坐标都在 UITheme.CONSOLE
-	var console := Control.new()
-	console.name = "ConsoleRight"
-	UITheme.anchor(console, 1.0, 1.0, Vector2(-UITheme.CONSOLE.right, -UITheme.CONSOLE.bottom))
-	console.offset_left = -UITheme.CONSOLE.width - UITheme.CONSOLE.right
-	console.offset_top = -UITheme.console_height() - UITheme.CONSOLE.bottom
-	console.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	console.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	console.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(console)
-	var console_panel := PanelContainer.new()
-	console_panel.name = "ConsolePanel"
-	console_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	console_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var console_style: StyleBox = UITheme.build().get_stylebox("panel", "PanelContainer").duplicate()
-	console_style.content_margin_left = UITheme.CONSOLE.pad_x
-	console_style.content_margin_right = UITheme.CONSOLE.pad_x
-	console_style.content_margin_top = UITheme.CONSOLE.pad_y
-	console_style.content_margin_bottom = UITheme.CONSOLE.pad_y
-	console_panel.add_theme_stylebox_override("panel", console_style)
-	console.add_child(console_panel)
-	# PanelContainer 会把每个子控件都铺满：按钮行和钉死的待选入口要叠在一起，所以中间垫一层普通 Control
-	var console_body := Control.new()
-	console_body.name = "ConsoleBody"
-	console_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	console_panel.add_child(console_body)
-	var command_card := VBoxContainer.new()
-	command_card.name = "CommandCard"
-	command_card.set_anchors_preset(Control.PRESET_FULL_RECT)
-	command_card.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
-	command_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	console_body.add_child(command_card)
-	# 信息行：用时、营地进度（营地只写数字，类型明细在「友军」面板）
+func _build_console(console: Control) -> HBoxContainer:
 	var info_line := HBoxContainer.new()
-	info_line.name = "InfoLine"
-	info_line.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
-	info_line.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.info_height)
-	info_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	command_card.add_child(info_line)
+	info_line.add_theme_constant_override("separation", 8)
+	_place(console, info_line, "InfoLine", Rect2(0, 0, 512, 24), 0.0, 0.0)
+
 	time_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_DIM)
 	time_label.name = "TimeLabel"
+	time_label.custom_minimum_size.x = 52.0
 	info_line.add_child(time_label)
 	camp_label = UITheme.label("", UITheme.FONT_SMALL)
 	camp_label.name = "CampLabel"
+	camp_label.custom_minimum_size.x = 88.0
 	info_line.add_child(camp_label)
+	_wave_warning = VBoxContainer.new()
+	_wave_warning.name = "EnemyWaveWarning"
+	_wave_warning.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wave_warning.mouse_filter = Control.MOUSE_FILTER_STOP
+	_wave_warning.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_wave_warning.gui_input.connect(func(event: InputEvent) -> void: _focus_on_click(event, _wave_focus))
+	info_line.add_child(_wave_warning)
+	_wave_title = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+	_wave_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_wave_title.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_wave_warning.add_child(_wave_title)
+	_wave_detail = UITheme.label("", UITheme.FONT_SMALL)
+	_wave_detail.hide()
+	_wave_warning.add_child(_wave_detail)
+	var menu := UITheme.compact_button("菜单", UITheme.FONT_SMALL, 24.0)
+	menu.name = "PauseMenuButton"
+	menu.tooltip_text = "关卡目标和操作说明 · Esc"
+	menu.pressed.connect(toggle_pause)
+	info_line.add_child(menu)
 
-	# 待选行：左半边是队友升级待选入口（V3-08，原蓝图弹窗的入口改的），右半边 06 放英雄技能待选。
-	# 行高固定：两个入口都是有待选才显示，藏起来时行不塌，别的行不跳
-	var pending_row := HBoxContainer.new()
-	pending_row.name = "PendingRow"
-	pending_row.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
-	pending_row.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.row_height)
-	pending_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	command_card.add_child(pending_row)
-	var half_width := (UITheme.console_inner_width() - UITheme.CONSOLE.gap) / 2.0
-	ally_pending_button = UITheme.compact_button("友军升级待选")
-	ally_pending_button.name = "AllyPendingButton"
-	ally_pending_button.custom_minimum_size = Vector2(half_width, UITheme.CONSOLE.row_height)
-	ally_pending_button.visible = false
-	ally_pending_button.pressed.connect(open_rail.bind("ally_techs"))
-	pending_row.add_child(ally_pending_button)
-	# 右半边（V3-06）：不放进 HBox，钉死在待选行的右半——左半边的待选按钮藏起来时
-	# HBox 会把唯一可见的子控件挪到最左，要的是固定半宽的右半
-	hero_pending_button = UITheme.compact_button("英雄技能待选")
-	hero_pending_button.name = "HeroPendingButton"
-	hero_pending_button.anchor_left = 1.0
-	hero_pending_button.anchor_right = 1.0
-	hero_pending_button.offset_left = -half_width
-	hero_pending_button.offset_right = 0.0
-	hero_pending_button.offset_top = UITheme.console_row_top(0)
-	hero_pending_button.offset_bottom = UITheme.console_row_top(0) + UITheme.CONSOLE.row_height
-	hero_pending_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	hero_pending_button.visible = false    # 有待选的卡才显示（refresh / state_changed 里更新）
-	hero_pending_button.pressed.connect(open_rail.bind("hero_cards"))
-	console_body.add_child(hero_pending_button)
+	var console_panel := _place(console, Control.new(), "ConsolePanel", Rect2(0, 28, 512, 84), 0.0, 0.0)
+	var console_body := Control.new()
+	console_body.name = "ConsoleBody"
+	console_body.set_anchors_preset(Control.PRESET_FULL_RECT)
+	console_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	console_panel.add_child(console_body)
+	_command_card = VBoxContainer.new()
+	_command_card.name = "CommandCard"
+	_command_card.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_command_card.add_theme_constant_override("separation", 2)
+	_command_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	console_body.add_child(_command_card)
 
-	# 商店行（V3-05）：关卡里没有对应据点的按钮隐藏，清掉守卫以前是灰的；
-	# 按下去开抽屉（各自的店，V3-13）
-	var shop_row := HBoxContainer.new()
-	shop_row.name = "ShopRow"
-	shop_row.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
-	shop_row.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.row_height)
-	shop_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	command_card.add_child(shop_row)
+	var shop_row := _add_console_row("ShopRow")
 	for entry in [["hero_shop", "英雄商店"], ["mercenary", "雇佣兵"], ["lab", "实验室"]]:
-		var shop_button := UITheme.compact_button(String(entry[1]))
+		var shop_button := UITheme.compact_button(String(entry[1]), UITheme.FONT_SMALL, 26.0)
 		shop_button.name = "ShopButton_%s" % entry[0]
 		shop_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		shop_button.disabled = true
 		shop_button.pressed.connect(open_rail.bind(String(entry[0])))
 		shop_row.add_child(shop_button)
 		shop_buttons[String(entry[0])] = shop_button
+	var details := _add_console_row("InfoRow")
+	var pending_row := _add_console_row("PendingRow")
+	ally_pending_button = _add_pending_button(pending_row, "AllyPendingButton", "ally_techs")
+	hero_pending_button = _add_pending_button(pending_row, "HeroPendingButton", "hero_cards")
+	return details
 
-	# 详情按钮行：里面的三个按钮由 battle_feedback 建（开合和刷新归它管）
-	var info_row := HBoxContainer.new()
-	info_row.name = "InfoRow"
-	info_row.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
-	info_row.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.row_height)
-	info_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	command_card.add_child(info_row)
 
-	# 战报与反馈（V2-01）：三个按钮建在指令区的详情按钮行里，战报消息在左上，详情面板贴着底栏
-	battle_feedback = BattleFeedback.new()
-	battle_feedback.name = "BattleFeedback"
-	battle_feedback.toolbar_parent = info_row
-	root.add_child(battle_feedback)
+func _add_console_row(node_name: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = node_name
+	row.add_theme_constant_override("separation", 4)
+	row.custom_minimum_size.y = 26.0
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_command_card.add_child(row)
+	return row
 
-	# 按键提示：一行最常用的；完整的三行在暂停菜单里（V3-22）
-	var help := UITheme.label(HELP_SHORT, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
-	help.name = "Help"
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	help.custom_minimum_size = Vector2(0.0, UITheme.CONSOLE.help_height)
-	command_card.add_child(help)
 
-	# 补给条（V2-02）：底中
-	sustain_strip = SustainStrip.new()
-	sustain_strip.name = "SustainStrip"
-	root.add_child(sustain_strip)
+func _add_pending_button(row: HBoxContainer, node_name: String, kind: String) -> Button:
+	var holder := Control.new()
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(holder)
+	var button := UITheme.compact_button("", UITheme.FONT_SMALL, 26.0)
+	button.name = node_name
+	button.set_anchors_preset(Control.PRESET_FULL_RECT)
+	button.hide()
+	button.pressed.connect(open_rail.bind(kind))
+	holder.add_child(button)
+	return button
 
-	# 命令提示（V2-04）：底中，补给条上方（V3-02 起面板加高一行，这块整体上移）
-	command_hint_label = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_ALERT)
-	command_hint_label.name = "CommandHint"
-	command_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	command_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	command_hint_label.anchor_left = 0.5
-	command_hint_label.anchor_right = 0.5
-	command_hint_label.anchor_top = 1.0
-	command_hint_label.anchor_bottom = 1.0
-	command_hint_label.offset_left = -300.0
-	command_hint_label.offset_right = 300.0
-	command_hint_label.offset_top = -224.0
-	command_hint_label.offset_bottom = -192.0
-	command_hint_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	command_hint_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	command_hint_label.visible = false
-	root.add_child(command_hint_label)
 
-	# 查看卡（V2-04）：贴着底栏的右下（V3-22 起），和详情面板占同一块地方、互相收起对方
-	inspect_panel = InspectPanel.new()
-	inspect_panel.name = "InspectPanel"
-	root.add_child(inspect_panel)
-	# 查看卡最下面的动作按钮（V3-16）：分矿营地的"开矿"，按下转给分矿系统
-	inspect_panel.action_pressed.connect(_on_inspect_action)
+func _refresh_context_slot() -> void:
+	if not is_instance_valid(rail) or not is_instance_valid(inspect_panel):
+		return
+	_command_card.visible = not (rail.visible or inspect_panel.visible or battle_feedback.is_detail_open())
 
-	# 抽屉（V3-05）：贴着底栏往上弹（V3-22 起），打开时占着详情面板和查看卡的位置（那两块会先收起来），
-	# 暂停菜单还在它上面。直接挂在 Root 下：界面越界检查要能如实查它和别的控件重不重叠
-	rail = RailPanelScript.new()
-	rail.name = "RailPanel"
-	root.add_child(rail)
-	rail.closed.connect(func() -> void: battle_feedback.set_drawer_open(false))
-	rail.action_requested.connect(_on_rail_action)
-	rail.choice_made.connect(_on_rail_choice)
-	rail.later_requested.connect(close_rail)
 
-	# 暂停菜单：里面有完整的按键提示（V3-22）
-	pause_menu = PauseMenu.new()
-	pause_menu.name = "PauseMenu"
-	pause_menu.set_help_text(HELP_TEXT)
-	root.add_child(pause_menu)
+func _focus_on_click(event: InputEvent, world_pos: Vector2) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed \
+			and world_pos.is_finite() and not is_world_input_blocked():
+		main.camera.jump_to(world_pos)

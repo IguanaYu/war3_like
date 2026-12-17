@@ -1,8 +1,7 @@
 extends Control
-## 战报与反馈（V2-01）：挂在 HUD 的 Root 下。
+## 底栏战报与反馈。
 ## 监听 EventBus.battle_feedback，维护最近战报历史（最多 30 条）和通知队列（最多 6 张）。
-## 「友军」「战报」「英雄属性」三个按钮在右下指令区的详情按钮行里（HUD 把那一行交给 toolbar_parent）；
-## 战报消息是左上的几行字（没有底板）；详情面板贴着底栏（V3-22。以前这三样都在右上，挡着战场）。
+## HUD 指定按钮、短消息和详情面板在底栏中的容器。
 ## 只接收纯值数据，不存 Node / WeakRef / Callable，界面显示和定位不要求来源还活着。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
@@ -10,7 +9,6 @@ const UITheme := preload("res://scripts/ui/ui_theme.gd")
 const HISTORY_MAX := 30
 const QUEUE_MAX := 6
 const CARD_SECONDS := 3.6
-const NOTIFY_LINES_MAX := 4
 
 ## 各受众的文字颜色（颜色之外还有「英雄 / 友军 / 敌军」文字，不单靠颜色）
 const AUDIENCE_COLORS := {
@@ -21,9 +19,9 @@ const AUDIENCE_COLORS := {
 }
 
 var main: Node = null            # 关卡场景，取友军 / 英雄加成详情
-## 三个按钮建在哪个容器里：HUD 建好指令区的详情按钮行以后交过来。没设（单独建的测试实例）
-## 就建在自己里面，钉到指令区那一行的位置上（V3-22）
 var toolbar_parent: Control = null
+var message_parent: Control = null
+var context_parent: Control = null
 
 var _history: Array = []         # 最近战报（含 seq、time、payload）
 var _queue: Array = []           # 待播通知
@@ -40,7 +38,7 @@ var _next_refresh := 0.0
 var _ally_button: Button
 var _report_button: Button
 var _hero_button: Button
-var _card_panel: VBoxContainer
+var _card_panel: HBoxContainer
 var _card_title: Label
 var _card_body: Label
 var _detail_panel: PanelContainer
@@ -67,18 +65,13 @@ func setup(game: Node) -> void:
 
 
 func _build() -> void:
-	# 按钮行：指令区的详情按钮行（x 952–1264、y 654–686）。HUD 交了容器就建在里面；
-	# 没交（单独建的实例）建在自己里面，钉到同一行的位置上
 	var buttons := HBoxContainer.new()
 	buttons.name = "BattleToolbar"
-	buttons.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
+	buttons.add_theme_constant_override("separation", 4)
 	buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if toolbar_parent != null:
-		toolbar_parent.add_child(buttons)
-	else:
-		UITheme.pin_console_row(buttons, 2, UITheme.CONSOLE.width)
-		add_child(buttons)
+	var toolbar_host := toolbar_parent if toolbar_parent != null else self
+	toolbar_host.add_child(buttons)
 	_ally_button = UITheme.compact_button("友军")
 	_ally_button.name = "AllyButton"
 	_ally_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -95,32 +88,36 @@ func _build() -> void:
 	_hero_button.pressed.connect(func() -> void: _open_detail("hero"))
 	buttons.add_child(_hero_button)
 
-	# 战报消息（V3-22）：左上、预警框下面的几行字，没有底板。标题一行，正文最多显示 6 行
-	_card_panel = VBoxContainer.new()
+	_card_panel = HBoxContainer.new()
 	_card_panel.name = "FeedbackCard"
-	_card_panel.add_theme_constant_override("separation", UITheme.CONSOLE.gap)
+	_card_panel.add_theme_constant_override("separation", 4)
 	_card_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_panel.visible = false
-	add_child(_card_panel)
-	_card_title = UITheme.label("", UITheme.FONT_TITLE, UITheme.COLOR_GOLD)
+	var message_host := message_parent if message_parent != null else self
+	message_host.add_child(_card_panel)
+	_card_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_card_title = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_GOLD)
 	_card_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_card_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_title.size_flags_stretch_ratio = 0.85
 	_card_panel.add_child(_card_title)
-	_card_body = UITheme.label("", UITheme.FONT_BODY)
-	_card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_body.max_lines_visible = 6
+	_card_body = UITheme.label("", UITheme.FONT_SMALL)
 	_card_body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_card_body.custom_minimum_size = Vector2(UITheme.CONSOLE.message_width, 0.0)
+	_card_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_card_panel.add_child(_card_body)
-	UITheme.anchor(_card_panel, 0.0, 0.0,
-		Vector2(UITheme.CONSOLE.message_left, UITheme.CONSOLE.message_top))
 
-	# 详情面板：贴着底栏（y 384–544），打开时替换战报消息
 	_detail_panel = PanelContainer.new()
 	_detail_panel.name = "FeedbackDetail"
-	UITheme.pin_above_console(_detail_panel, UITheme.CONSOLE.detail_height)
+	var style := UITheme.panel_box(Color(0.07, 0.08, 0.1), Color(0.5, 0.4, 0.22))
+	style.set_content_margin_all(4)
+	_detail_panel.add_theme_stylebox_override("panel", style)
 	_detail_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_detail_panel.mouse_force_pass_scroll_events = false
+	_detail_panel.clip_contents = true
 	_detail_panel.visible = false
-	add_child(_detail_panel)
+	var detail_host := context_parent if context_parent != null else self
+	detail_host.add_child(_detail_panel)
+	_detail_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var detail_box := VBoxContainer.new()
 	detail_box.add_theme_constant_override("separation", 4)
 	_detail_panel.add_child(detail_box)
@@ -130,17 +127,18 @@ func _build() -> void:
 	_detail_title = UITheme.label("", UITheme.FONT_BODY, UITheme.COLOR_GOLD)
 	_detail_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_detail_title)
-	var close := UITheme.button("关闭", UITheme.FONT_SMALL, 64.0)
+	var close := UITheme.compact_button("关闭", UITheme.FONT_SMALL)
 	close.name = "FeedbackCloseButton"
-	close.custom_minimum_size = Vector2(64.0, 24.0)
+	close.custom_minimum_size = Vector2(44.0, 24.0)
 	close.pressed.connect(func() -> void: close_detail())
 	header.add_child(close)
 	_detail_scroll = ScrollContainer.new()
 	_detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_detail_scroll.follow_focus = true
 	detail_box.add_child(_detail_scroll)
 	_detail_box = VBoxContainer.new()
-	_detail_box.add_theme_constant_override("separation", 6)
+	_detail_box.add_theme_constant_override("separation", 4)
 	_detail_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_detail_scroll.add_child(_detail_box)
 
@@ -257,14 +255,9 @@ func _trim_queue() -> void:
 func _show_card(payload: Dictionary) -> void:
 	_current_card = payload.duplicate()
 	_card_remaining = float(payload.get("_remaining", CARD_SECONDS))
-	_card_title.text = String(payload.get("title", ""))
+	_card_title.text = String(payload.get("title", "")).replace("\n", " ")
 	var lines: Array = payload.get("lines", [])
-	var body: Array[String] = []
-	for i in mini(lines.size(), NOTIFY_LINES_MAX):
-		body.append(_render_line(lines[i]))
-	if lines.size() > NOTIFY_LINES_MAX:
-		body.append("…")
-	_card_body.text = "\n".join(body)
+	_card_body.text = _render_line(lines[0]).replace("\n", " ") if not lines.is_empty() else ""
 	_card_body.modulate = _audience_color(payload)
 	_card_panel.visible = not _detail_open and not _drawer_open
 
@@ -355,11 +348,13 @@ func _restore_scroll(scroll: int, follow: bool) -> void:
 
 func _render_detail_row(row) -> Control:
 	if row is String:
-		return UITheme.label(String(row), UITheme.FONT_SMALL)
+		var text_row := UITheme.label(row, UITheme.FONT_SMALL)
+		text_row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		return text_row
 	if not (row is Dictionary):
 		return UITheme.label("", UITheme.FONT_SMALL)
 	if row.has("focus_point"):
-		var button := UITheme.button(String(row["heading"]), UITheme.FONT_SMALL)
+		var button := UITheme.compact_button(String(row["heading"]), UITheme.FONT_SMALL)
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var point: Vector2 = row["focus_point"]
 		button.pressed.connect(func() -> void:

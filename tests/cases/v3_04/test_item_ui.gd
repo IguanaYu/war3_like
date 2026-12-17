@@ -45,8 +45,7 @@ func _open_game():
 # 布局
 # ---------------------------------------------------------------------------
 
-## ItemRow 里金币后面是 6 个物品格（格号 0 到 5 顺序对），开局 6 格都是"空"、没有提示；
-## 面板还是 x 283–940、y 572–712（第二行比第一行窄，面板没有被撑大）
+## 金币后面是 6 个物品格，随后是补给。整行在英雄面板内。
 func test_layout_and_empty_slots() -> void:
 	var game = await _open_game()
 	var hud = game.hud
@@ -60,25 +59,20 @@ func test_layout_and_empty_slots() -> void:
 	var expected: Array = ["WalletLabel", "WalletDeltaLabel"]
 	for i in 6:
 		expected.append("ItemSlot_%d" % i)
-	eq(names, expected, "ItemRow 里金币后面是 6 个物品格，顺序 0 到 5")
+	expected.append("SustainStrip")
+	eq(names, expected, "金币、物品、补给按顺序排列")
 	for i in 6:
 		var slot: Button = row.get_node("ItemSlot_%d" % i)
 		eq(String(slot.text), "空", "第 %d 格开局是空" % i)
 		eq(String(slot.tooltip_text), "", "第 %d 格开局没有提示" % i)
-		eq(slot.custom_minimum_size, Vector2(40.0, 40.0), "第 %d 格是 40×40" % i)
-	# 面板的位置和大小不变
+		ok(panel.get_global_rect().encloses(slot.get_global_rect()), "第 %d 格没有越出英雄面板" % i)
 	var rect: Rect2 = panel.get_global_rect()
-	near(rect.position.x, 283.0, 0.5, "英雄面板左边在 283")
-	near(rect.end.x, 940.0, 0.5, "英雄面板右边在 940")
-	near(rect.position.y, 572.0, 0.5, "英雄面板顶在 572")
-	near(rect.end.y, 712.0, 0.5, "英雄面板底在 712")
+	ok(not rect.intersects(game.camera.view_rect()), "物品面板不进入战场")
 	# 第二行的格子都在面板内容里，没有越出右边
 	var row_rect: Rect2 = row.get_global_rect()
 	var last: Rect2 = (row.get_node("ItemSlot_5") as Control).get_global_rect()
 	ok(last.end.x <= rect.end.x - 8.0, "最后一格没越出面板右边（格尾 %.1f，面板右缘 %.1f）" % [last.end.x, rect.end.x])
 	ok(row_rect.size.x <= rect.size.x, "第二行没有把面板撑宽（行宽 %.1f，面板宽 %.1f）" % [row_rect.size.x, rect.size.x])
-	print("    第二行内容宽度 %.1f（金币 150 + 6×40 + 间隙，第一行最宽 641）"
-		% (last.end.x - row_rect.position.x))
 
 
 # ---------------------------------------------------------------------------

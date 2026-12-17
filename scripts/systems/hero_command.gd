@@ -74,6 +74,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	# 世界输入被门控（暂停、结算、蓝图模态等）时，世界控制直接返回
 	if _is_input_blocked != null and _is_input_blocked.call():
 		return
+	if event is InputEventMouse:
+		var camera := get_viewport().get_camera_2d()
+		if camera != null and camera.has_method("view_rect") and not camera.view_rect().has_point(event.position):
+			return
 	# Alt 信号不依赖英雄（英雄死了也能发）
 	if event.is_action_pressed("signal_attack"):
 		_send_signal("attack", _world_from_event(event))

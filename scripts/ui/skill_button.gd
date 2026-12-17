@@ -20,7 +20,7 @@ var _cooldown_seconds: float = 0.0
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(64.0, 60.0)
+	custom_minimum_size = Vector2(68.0, 60.0)
 	focus_mode = Control.FOCUS_NONE
 	# 三行各占 18 像素（13 号字的最小行高），互不重叠：按键 3-21、名字 21-39、等级 39-57
 	_key_label = _make_label(3.0, 21.0, COLOR_KEY)

@@ -70,15 +70,6 @@ func _clear_shop() -> void:
 	fail("找不到教学关的英雄商店营")
 
 
-## 量一个控件的全局矩形，四边误差不超过 0.5
-func _check_rect(control: Control, left: float, top: float, right: float, bottom: float, label: String) -> void:
-	var rect: Rect2 = control.get_global_rect()
-	near(rect.position.x, left, 0.5, "%s 左边在 %d" % [label, int(left)])
-	near(rect.position.y, top, 0.5, "%s 顶边在 %d" % [label, int(top)])
-	near(rect.end.x, right, 0.5, "%s 右边在 %d" % [label, int(right)])
-	near(rect.end.y, bottom, 0.5, "%s 底边在 %d" % [label, int(bottom)])
-
-
 ## 一份三张卡的三选一请求（第二张是灰的）
 func _choices_request() -> Dictionary:
 	return {
@@ -114,14 +105,14 @@ func test_choices_cards_and_signals() -> void:
 	rail_inst.show_choices(_choices_request())
 	await frames(2)
 	ok(rail_inst.visible and rail_inst.is_open(), "show_choices 之后抽屉可见")
-	var title: Label = rail_inst.get_node("Panel/Box/TitleRow/Titles/TitleLabel")
+	var title: Label = rail_inst.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel")
 	eq(String(title.text), "英雄升到了 3 级", "标题行是请求里的标题")
 	var body: Node = rail_inst.get_node("Panel/Box/BodyScroll/BodyBox")
 	eq(body.get_child_count(), 3, "正文里三张卡")
 	# 第一张卡的文字：左边「类别 · 名称」，右边价钱
 	var card_a: Button = body.get_node("ChoiceCard_a")
 	eq(String((card_a.get_node("CardContent/CardHead/CardTagLabel") as Label).text), "技能 · 冰霜新星", "第一张卡是「技能 · 冰霜新星」")
-	eq(String((card_a.get_node("CardContent/CardHead/CardCostLabel") as Label).text), "30 金", "第一张卡右侧的价钱")
+	eq(String((card_a.get_node("CardContent/CardCostLabel") as Label).text), "30 金", "第一张卡右侧的价钱")
 	eq(String((card_a.get_node("CardContent/CardDescLabel") as Label).text), "冻结身边的敌人两秒", "第一张卡的说明")
 	eq(card_a.disabled, false, "第一张卡能按")
 	# 灰卡：按钮灰掉、提示原因、按了没反应
@@ -134,9 +125,9 @@ func test_choices_cards_and_signals() -> void:
 	card_a.pressed.emit()
 	eq(_choices, ["a"], "按第一张发 choice_made(\"a\")")
 	# 页脚：进度 + 稍后再选
-	var progress: Label = rail_inst.get_node("Panel/Box/FooterRow/ProgressLabel")
+	var progress: Label = rail_inst.get_node("Panel/Box/Header/FooterRow/ProgressLabel")
 	eq(String(progress.text), "1 / 2", "页脚左边是进度")
-	var later: Button = rail_inst.get_node("Panel/Box/FooterRow/LaterButton")
+	var later: Button = rail_inst.get_node("Panel/Box/Header/FooterRow/LaterButton")
 	eq(String(later.text), "稍后再选", "页脚右边是稍后再选")
 	later.pressed.emit()
 	eq(_laters, 1, "稍后再选发 later_requested")
@@ -157,9 +148,9 @@ func test_choices_later_disabled_and_subtitle() -> void:
 	request.erase("subtitle")
 	rail_inst.show_choices(request)
 	await frames(2)
-	var later: Button = rail_inst.get_node("Panel/Box/FooterRow/LaterButton")
+	var later: Button = rail_inst.get_node("Panel/Box/Header/FooterRow/LaterButton")
 	eq(later.disabled, true, "later_enabled 为假：稍后再选灰掉")
-	var subtitle: Label = rail_inst.get_node("Panel/Box/TitleRow/Titles/SubtitleLabel")
+	var subtitle: Label = rail_inst.get_node("Panel/Box/Header/TitleRow/Titles/SubtitleLabel")
 	eq(subtitle.visible, false, "没有小标题就不显示那一行")
 
 
@@ -181,7 +172,7 @@ func test_shop_pages_and_rows() -> void:
 	rail.show_shop(request)
 	await frames(2)
 	ok(rail.visible and rail.is_open(), "show_shop 之后抽屉可见")
-	var title: Label = rail.get_node("Panel/Box/TitleRow/Titles/TitleLabel")
+	var title: Label = rail.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel")
 	ok(String(title.text).contains("金币"), "标题里有金币（%s）" % title.text)
 	ok(String(title.text).contains("英雄商店"), "标题里有商店名")
 	var body: Node = rail.get_node("Panel/Box/BodyScroll/BodyBox")
@@ -204,14 +195,14 @@ func test_shop_pages_and_rows() -> void:
 	ok(game.hero.items.has_item("amulet"), "点「买」真的买到了")
 	eq(int(game.wallet.gold), 140, "金币少了 60")
 	# 切到卖页：刚买的力量护符在 0 号格；页脚文字还在
-	var sell_tab: Button = rail.get_node("Panel/Box/FooterRow/Tab_sell")
+	var sell_tab: Button = rail.get_node("Panel/Box/Header/FooterRow/Tab_sell")
 	sell_tab.pressed.emit()
 	await frames(2)
 	eq(body.get_child_count(), 1, "卖页有一行（刚买的护符）")
-	var footer: Label = rail.get_node("Panel/Box/FooterRow/FooterLabel")
+	var footer: Label = rail.get_node("Panel/Box/Header/FooterRow/FooterLabel")
 	eq(String(footer.text), "卖装备拿回六成", "页脚右边是那句话")
 	# 切回买页：行回来了
-	var buy_tab: Button = rail.get_node("Panel/Box/FooterRow/Tab_buy")
+	var buy_tab: Button = rail.get_node("Panel/Box/Header/FooterRow/Tab_buy")
 	buy_tab.pressed.emit()
 	await frames(2)
 	eq(body.get_child_count(), request["rows"]["buy"].size(), "切回买页行数恢复")
@@ -227,7 +218,7 @@ func test_shop_refresh_keeps_tab() -> void:
 	game.wallet.gold = 200
 	rail.show_shop(game.shops.hero_shop_request())
 	await frames(2)
-	rail.get_node("Panel/Box/FooterRow/Tab_sell").pressed.emit()
+	rail.get_node("Panel/Box/Header/FooterRow/Tab_sell").pressed.emit()
 	await frames(2)
 	# 刷新：金币变了、还在卖页、卖页多了一行
 	game.wallet.gold = 260
@@ -239,7 +230,7 @@ func test_shop_refresh_keeps_tab() -> void:
 	eq(String((row.get_node("RowInfo/RowTitleLabel") as Label).text), "力量护符", "卖页第一行是力量护符（卖行没有档位标签）")
 	eq(String((row.get_node("RowPriceLabel") as Label).text), "+30 金", "卖价文字 +30 金")
 	eq((row.get_node("RowPriceLabel") as Label).get_theme_color("font_color"), UITheme.COLOR_GOOD, "卖页价钱是绿字")
-	var title: Label = rail.get_node("Panel/Box/TitleRow/Titles/TitleLabel")
+	var title: Label = rail.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel")
 	ok(String(title.text).contains("260"), "标题里的金币刷新成 %s" % title.text)
 
 
@@ -265,7 +256,7 @@ func test_drawer_flow_does_not_block_world() -> void:
 	if camp == null:
 		return
 	game.hero_command.inspect_target(camp)
-	var inspect: Control = root.get_node("InspectPanel")
+	var inspect: Control = root.find_child("InspectPanel", true, false)
 	ok(await wait_until(func() -> bool: return inspect.visible, 30), "查看卡显示了")
 	EventBus.battle_feedback.emit({
 		"kind": "camp_capture",
@@ -276,7 +267,7 @@ func test_drawer_flow_does_not_block_world() -> void:
 			{"audience": "hero", "label": "清营经验", "before": 0.0, "after": 120.0, "delta": 120.0, "unit": "点"},
 		],
 	})
-	var card: Control = root.get_node("BattleFeedback/FeedbackCard")
+	var card: Control = root.find_child("FeedbackCard", true, false)
 	ok(await wait_until(func() -> bool: return card.visible, 30), "战报卡上台了")
 	# 开抽屉
 	hud.open_rail("shop")
@@ -297,7 +288,7 @@ func test_drawer_flow_does_not_block_world() -> void:
 		if PathGrid.find_path(game.hero.global_position, world, true).is_empty():
 			continue
 		var screen: Vector2 = canvas * world
-		var view: Rect2 = Rect2(Vector2.ZERO, game.get_viewport().get_visible_rect().size)
+		var view: Rect2 = game.camera.view_rect()
 		if not view.has_point(screen) or drawer_rect.has_point(screen):
 			continue
 		target_world = world
@@ -355,20 +346,18 @@ func test_drawer_closes_at_level_end() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 位置（补 RailPanel 那一条；V3-22 起贴着底栏往上弹）
-# ---------------------------------------------------------------------------
+# 商店放进底栏后仍可操作，且始终给战场留出空间。
 
-## 抽屉打开时占 x 944–1272、y 132–544 这一整块（V3-22 以前在右上，y 232–644）：底边贴着底栏的顶边。
-## 宽 328 不是 352：英雄面板在 1280 宽下是 x 283–940，再宽会压住面板右上角 20 像素
-## （第 4 个技能按钮被截掉一截），所以窄 24，和查看卡、详情面板对齐（见 UITheme.CONSOLE 的 width）
 func test_rail_position() -> void:
 	var game = await _open_game()
 	await _clear_shop()
 	game.hud.open_rail("shop")
 	await frames(5)      # 布局要过几帧才稳定
-	_check_rect(game.hud.rail, 944.0, 132.0, 1272.0, 544.0, "抽屉")
+	var dock_rect: Rect2 = game.hud.rail.get_global_rect()
+	ok(not dock_rect.intersects(game.camera.view_rect()), "商店不挡战场")
+	ok(tree.root.get_visible_rect().encloses(dock_rect), "商店在视口内")
 	# 不压英雄面板：面板的右边缘在抽屉左边以外
-	var panel: Control = game.hud.get_node("Root/HeroPanel")
+	var panel: Control = game.hud.find_child("HeroPanel", true, false)
 	var rail_rect: Rect2 = game.hud.rail.get_global_rect()
 	var panel_rect: Rect2 = panel.get_global_rect()
 	ok(panel_rect.end.x <= rail_rect.position.x, "抽屉不压英雄面板（面板右边 %.0f，抽屉左边 %.0f）" % [panel_rect.end.x, rail_rect.position.x])
@@ -382,7 +371,7 @@ func test_rail_position() -> void:
 func test_shop_button_opens_drawer() -> void:
 	var game = await _open_game()
 	var hud = game.hud
-	var hero_button: Button = hud.get_node("Root/ConsoleRight/ConsolePanel/ConsoleBody/CommandCard/ShopRow/ShopButton_hero_shop")
+	var hero_button: Button = hud.find_child("ShopButton_hero_shop", true, false)
 	await frames(2)
 	eq(hero_button.disabled, true, "没清商店：按钮是灰的")
 	hero_button.pressed.emit()
