@@ -1,6 +1,7 @@
 extends Node
 ## 教学关兽族驻军与预定出击。防区补位和已离营的小队拥有独立的存活记录。
-## 驻军会援护被打的本方建筑（V3-21），见 _on_building_damaged()。
+## 驻军会援护被打的本方建筑（V3-21），见 _on_building_damaged()；
+## 驻军的兵自己挨打时也会还手（V4-01），见 _on_unit_damaged()。
 
 signal wave_state_changed(wave_id: String, state: String, at_seconds: float)
 signal garrison_refilled(source_id: String, unit_key: String, at_seconds: float)
@@ -22,7 +23,7 @@ var _target_query: Callable = Callable()   # "分矿大厅在哪"的查询（mai
 var _target_hall: Node = null       # 查询最后一次给出的、活着的分矿大厅（大厅死了以后 is_targeting() 用）
 var _peak_active := 0
 var _closed := false
-var _defending: Dictionary = {}     # 正在援护的守军：unit -> {"target": 攻击者, "center": 建筑中心, "home": 站岗点, "phase": "chase" / "return"}
+var _defending: Dictionary = {}     # 正在援护的守军：unit -> {"target": 攻击者, "center": 圈心, "home": 站岗点, "radius": 最多追多远, "phase": "chase" / "return"}
 
 
 func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Node, cfg: Dictionary,
@@ -69,6 +70,7 @@ func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Nod
 
 func _ready() -> void:
 	World.building_damaged.connect(_on_building_damaged)
+	World.unit_damaged.connect(_on_unit_damaged)
 	World.building_died.connect(_on_building_died)
 	World.unit_died.connect(_on_unit_died)
 
@@ -421,37 +423,89 @@ func _on_building_died(building: Node, _killer) -> void:
 func _on_building_damaged(building: Node, amount: float, source: Node) -> void:
 	if _closed or amount <= 0.0 or not _alive(building) or building.player != _player:
 		return
-	if not _alive(source) or source.player == null or not World.is_hostile(_player, source.player):
+	if not _hostile_source(source):
 		return
 	var center: Vector2 = building.center()
 	var radius := _call_px()
 	if source.global_position.distance_to(center) > radius:
 		return
 	for source_id: String in _garrisons:
-		if _lost_sources.has(source_id):
+		_call_garrison(source_id, source, center, radius, radius)
+
+
+## 驻军还手（V4-01）：驻军的兵被敌对单位打掉血——普通攻击、暴风雪这类法术都算，一下打死也算——
+## 离它站岗点一个援护半径以内的驻军（同一个据点的，加上旁边据点的）都去打攻击者，
+## 最多追到追击半径（_chase_px，比援护建筑的圈大得多）。
+## 兵平时只认身边的敌人（前哨 128 像素）：英雄站在 230 像素外平 A、或者从 700 像素外
+## 下暴风雪，不这样的话它们一步不动（暴风雪只打单位，走不到“建筑挨打”那条路）
+func _on_unit_damaged(unit: Node, amount: float, source: Node) -> void:
+	if _closed or amount <= 0.0:
+		return
+	var home := _garrison_home_of(unit)
+	if home == Vector2.INF:
+		return
+	if not _hostile_source(source):
+		return
+	var chase := _chase_px()
+	if source.global_position.distance_to(home) > chase:
+		return
+	for source_id: String in _garrisons:
+		_call_garrison(source_id, source, home, _call_px(), chase)
+
+
+## 这个单位是哪个驻军槽位上的：返回它的站岗点；不是驻军、或者槽位的来源已经被拆了，返回 Vector2.INF。
+## 查每个槽位之前先看死没死：被打一下就死的兵，发信号的时候还没死，调用方才走得通
+func _garrison_home_of(unit: Node) -> Vector2:
+	if not _alive(unit):
+		return Vector2.INF
+	for source: Dictionary in _garrisons.values():
+		if _lost_sources.has(String(source["structure_id"])):
 			continue
-		for slot: Dictionary in _garrisons[source_id]["slots"]:
-			var unit = slot["unit"]
-			if not _alive(unit) or unit.global_position.distance_to(center) > radius:
-				continue
-			if _defending.has(unit) and String(_defending[unit]["phase"]) == "chase" \
-					and _alive(_defending[unit]["target"]):
-				continue
-			_defending[unit] = {"target": source, "center": center, "home": _point(slot["pos"]),
-				"phase": "chase"}
-			unit.issue_attack(source)
+		for slot: Dictionary in source["slots"]:
+			if slot["unit"] == unit:
+				return _point(slot["pos"])
+	return Vector2.INF
 
 
-## 援护半径（像素）。用到的时候才读，调数值页面改了立刻生效
+## 攻击者还活着、是敌对的
+func _hostile_source(source: Node) -> bool:
+	return _alive(source) and source.player != null and World.is_hostile(_player, source.player)
+
+
+## 叫一个据点的驻军去打 attacker：离圈心 center 不超过 call_radius 的守军都去，
+## 追的时候以 center 为心、最多追到 chase_radius（记在各自的记录里，_update_defenses 用）。
+## 已经在追一个还活着的攻击者的不打扰
+func _call_garrison(source_id: String, attacker: Node, center: Vector2, call_radius: float,
+		chase_radius: float) -> void:
+	if _lost_sources.has(source_id):
+		return
+	for slot: Dictionary in _garrisons[source_id]["slots"]:
+		var unit = slot["unit"]
+		if not _alive(unit) or unit.global_position.distance_to(center) > call_radius:
+			continue
+		if _defending.has(unit) and String(_defending[unit]["phase"]) == "chase" \
+				and _alive(_defending[unit]["target"]):
+			continue
+		_defending[unit] = {"target": attacker, "center": center, "home": _point(slot["pos"]),
+			"radius": chase_radius, "phase": "chase"}
+		unit.issue_attack(attacker)
+
+
+## 援护半径（像素）：建筑挨打时叫多大圈里的驻军、最多追多远，也是兵挨打时“叫谁”的范围。
+## 用到的时候才读，调数值页面改了立刻生效
 func _call_px() -> float:
 	return float(DataRegistry.constants.get("garrison", {}).get("call_px", 420.0))
+
+
+## 追击半径（像素，V4-01）：驻军的兵挨打时，最多追到离它的站岗点这么远。用到的时候才读
+func _chase_px() -> float:
+	return float(DataRegistry.constants.get("garrison", {}).get("chase_px", 800.0))
 
 
 ## 每一拍看一遍正在援护的守军。追的时候：攻击者没了、出了圈，或者守军自己出了圈、打完了，
 ## 就走回站岗点（打完以后单位会就地待命、把脚下当成新的站岗点，所以要把它叫回去）；
 ## 回的时候：到了家把站岗点对齐、划掉记录
 func _update_defenses() -> void:
-	var radius := _call_px()
 	for unit in _defending.keys():
 		if not _alive(unit):
 			_defending.erase(unit)
@@ -466,6 +520,8 @@ func _update_defenses() -> void:
 			continue
 		var attacker = record["target"]
 		var center: Vector2 = record["center"]
+		# 追多远记在各自的记录里：援护建筑是援护半径，兵挨打是追击半径
+		var radius: float = float(record.get("radius", _call_px()))
 		var give_up := not _alive(attacker) or attacker.player == null \
 			or not World.is_hostile(_player, attacker.player)
 		if not give_up:

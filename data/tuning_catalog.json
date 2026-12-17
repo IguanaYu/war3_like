@@ -612,7 +612,7 @@
      ]
     },
     {"name_cn": "波前存档", "items": [{"path": "constants.retry.seconds_before_wave", "name_cn": "每一波出发前多少秒存档", "unit": "秒", "min": 21, "max": 600, "effect": "restart"}]},
-    {"name_cn": "守军援护", "items": [{"path": "constants.garrison.call_px", "name_cn": "援护半径", "unit": "像素", "min": 0, "note": "兽族的建筑被这么远的敌人打到时，离建筑这么近的驻军去打它，最多追到离建筑这么远"}]}
+    {"name_cn": "守军援护", "items": [{"path": "constants.garrison.call_px", "name_cn": "援护半径", "unit": "像素", "min": 0, "note": "兽族的建筑被这么远的敌人打到时，离建筑这么近的驻军去打它，最多追到离建筑这么远；驻军的兵自己挨打时，离它站岗点这么近的驻军都会被叫到"}, {"path": "constants.garrison.chase_px", "name_cn": "追击半径", "unit": "像素", "min": 0, "note": "驻军的兵被打到时（平 A、法术都算），驻军去打攻击者，最多追到离它的站岗点这么远；比援护半径大，敌人就比野怪追得久"}]}
    ]
   },
   {
