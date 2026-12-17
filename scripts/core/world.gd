@@ -378,6 +378,45 @@ func find_resource(kind: String, pos: Vector2, max_dist: float = INF) -> Node:
 	return best
 
 
+## 大厅旁多远的金矿算自己的（像素）。用到的时候才读，调数值页面改了立刻生效
+func owned_mine_px() -> float:
+	return float(DataRegistry.const_value("expansion.mine_px", 480.0))
+
+
+## 一座金矿是不是 player 自己的（V4-02）：在 player 的一座已建成大厅 owned_mine_px 像素内才算。
+## 野怪占着的矿、没建大厅的废弃矿都不算——农民只去自己大厅旁的矿，分矿大厅建好了它旁边那座才算
+func is_owned_gold(player: PlayerState, node: Node) -> bool:
+	if not is_instance_valid(node) or node.depleted or node.resource_kind() != "gold":
+		return false
+	var radius := owned_mine_px()
+	for b in buildings_of(player):
+		if b.is_constructed and b.stats.is_main_hall and b.center().distance_to(node.center()) <= radius:
+			return true
+	return false
+
+
+## 离 pos 最近的、player 自己的金矿（见 is_owned_gold）。找不到或超出 max_dist 返回 null
+func find_owned_gold(player: PlayerState, pos: Vector2, max_dist: float = INF) -> Node:
+	var best: Node = null
+	var best_dist := max_dist
+	for node in resource_nodes:
+		if not is_owned_gold(player, node):
+			continue
+		var d: float = pos.distance_to(node.center())
+		if d < best_dist:
+			best_dist = d
+			best = node
+	return best
+
+
+## 这座大厅旁自己的那座金矿（离大厅中心最近的、在大厅 owned_mine_px 像素内的）。
+## 分矿的对账和分矿的农民都认它；大厅的矿采空了返回 null，不会错拿到别的大厅的矿
+func hall_mine(hall: Node) -> Node:
+	if not is_instance_valid(hall) or hall.dead or not hall.is_constructed:
+		return null
+	return find_owned_gold(hall.player, hall.center(), owned_mine_px())
+
+
 ## 该势力所有生产建筑的队列里排着的单位一共占多少人口。
 ## 判断"还能不能出兵"必须用这个，而不是单栋建筑自己的队列：
 ## 两三个建筑各排一个兵，各自看都没超上限，一起出营就超了。

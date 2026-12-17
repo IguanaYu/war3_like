@@ -116,13 +116,10 @@ func worker_count() -> int:
 	return int(DataRegistry.const_value("expansion.workers", 5))
 
 
-## 分矿的金矿（对账用，V3-17）。找法和半径都要和 faction_ai.gd 的 _tick_workers 一致
-## （480.0），两边找的必须是同一座矿——农民采的就是这一座
+## 分矿的金矿（对账用，V3-17）。和 faction_ai.gd 的 _tick_workers 用同一个找法（World.hall_mine，
+## V4-02 起），两边找到的必须是同一座矿——农民采的就是这一座；采空了返回 null，不会错拿主基地的矿
 func mine() -> Node:
-	var hall_node := hall()
-	if hall_node == null or not hall_node.is_constructed:
-		return null
-	return World.find_resource("gold", hall_node.center(), 480.0)
+	return World.hall_mine(hall())
 
 
 ## 给波次导演问的"分矿大厅在哪"（V3-17，main.gd 注入）：只有运转中的大厅才算目标，

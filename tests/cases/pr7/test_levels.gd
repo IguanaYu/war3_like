@@ -53,7 +53,8 @@ func test_standard_level_layout() -> void:
 	var enemy_side: Dictionary = bases["enemy"]
 	eq(ally_side["player"].gold, 500, "友方开局 500 金")
 	eq(enemy_side["army"].rally_point, Vector2(1660, 770), "敌方集结点（镜像）")
-	eq(ally_side["ai"].target_workers, 12, "没写覆盖就用默认值：12 个农民")
+	eq(ally_side["ai"].target_workers, 8, "标准关友军养 8 个农民（5 采金 3 砍树，V4-02 起的关卡覆盖；默认是 9，原来是 12）")
+	eq(enemy_side["ai"].target_workers, 9, "标准关敌方没写覆盖，用默认值 9（原来是 12）")
 	eq(ally_side["army"].attack_size, 6, "默认进攻门槛 6")
 	near(enemy_side["player"].income_mult, 1.0, 0.001, "默认收入倍率 1")
 	eq(bases["hero_spawn"], Vector2(560, 1330), "英雄出生点")
@@ -104,7 +105,7 @@ func test_level_overrides_apply_to_both_ais() -> void:
 	eq(bases["enemy"]["player"].gold, 800, "Boss 关：敌方开局 800 金")
 	near(bases["enemy"]["player"].income_mult, 1.35, 0.001, "Boss 关：敌方收入 1.35 倍")
 	near(bases["ally"]["player"].income_mult, 1.1, 0.001, "Boss 关：友方收入 1.1 倍")
-	eq(enemy_ai.target_workers, 14, "Boss 关：敌方养 14 个农民")
+	eq(enemy_ai.target_workers, 10, "Boss 关：敌方养 10 个农民（6 采金 4 砍树，V4-02 起；原来是 14）")
 	near(enemy_ai.think_interval, 1.6, 0.001, "Boss 关：敌方想得更快")
 	eq(enemy_brain.attack_size, 999, "Boss 关：敌方不自行出击，进攻交给波次导演")
 	eq(enemy_brain.attack_size_t2, 999, "Boss 关：二本之后也不自行出击")

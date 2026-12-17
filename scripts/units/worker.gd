@@ -282,11 +282,16 @@ func _back_to_node() -> void:
 	_path_to(resource_node.harvest_point_near(global_position, slot), false)
 
 
-## 资源枯竭后找同类的最近一个。返回 false = 附近没有了
+## 资源枯竭后找同类的最近一个：金矿只找自己大厅旁的（V4-02，野怪的矿不去），树找最近的。
+## 返回 false = 附近没有了
 func _retarget_node() -> bool:
 	if resource_type == "":
 		return false
-	var node = World.find_resource(resource_type, global_position, 2400.0)
+	var node: Node = null
+	if resource_type == "gold":
+		node = World.find_owned_gold(player, global_position, 2400.0)
+	else:
+		node = World.find_resource(resource_type, global_position, 2400.0)
 	if node == null:
 		return false
 	order_gather(node, null if _depot_gone() else depot, slot)

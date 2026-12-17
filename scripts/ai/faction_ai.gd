@@ -53,8 +53,9 @@ var rally_point := Vector2.ZERO        # 新兵集合点，由关卡设置
 var _blueprint_reserved_sites: Array = []   # 蓝图建筑的预留地（V2-03，普通选址避开）
 var faction: String = "human"
 var think_interval: float = 2.0
-var target_workers: int = 12           # 农民养到多少个为止
+var target_workers: int = 9            # 农民最多养到多少个
 var gold_workers: int = 5              # 其中几个采金，其余伐木
+var lumber_full: float = 300.0         # 木头攒到这么多就不补砍树的农民，花了再补（V4-02）
 var tier2_minute: float = 3.0          # 开局第几分钟开始攒钱升二本
 var food_margin: int = 6               # 剩余人口少于这个数就造房子
 var army_cap: int = 12                 # 没有进攻任务时最多养这么多兵；PR4 的军队大脑会放开
@@ -66,7 +67,7 @@ var expansion_workers: int = 0         # 其中几个农民归分矿
 
 ## 关卡配置（data/levels.json 的 sides.X.ai）可以覆盖的参数，按类型分开，覆盖时好转换
 const INT_FIELDS := ["target_workers", "gold_workers", "food_margin", "army_cap_t1", "army_cap_t2", "reserve_food"]
-const FLOAT_FIELDS := ["think_interval", "tier2_minute"]
+const FLOAT_FIELDS := ["think_interval", "tier2_minute", "lumber_full"]
 
 var _cfg: Dictionary = {}
 var _rules: Array = []                 # 建造规则表
@@ -98,8 +99,9 @@ func _ready() -> void:
 func _load_defaults() -> void:
 	var c: Dictionary = DataRegistry.constants.get("ai", {})
 	think_interval = float(c.get("think_interval", 2.0))
-	target_workers = int(c.get("target_workers", 12))
+	target_workers = int(c.get("target_workers", 9))
 	gold_workers = int(c.get("gold_workers", 5))
+	lumber_full = float(c.get("lumber_full", 300.0))
 	tier2_minute = float(c.get("tier2_minute", 3.0))
 	food_margin = int(c.get("food_margin", 6))
 	army_cap_t1 = int(c.get("army_cap_t1", 12))
@@ -242,8 +244,10 @@ func _tick_funding() -> bool:
 ## 补农民、分配采集、给没人建的工地派人
 func _tick_workers() -> void:
 	var workers := _workers()
-	# 补农民：队列里已经排着就不重复排
-	if workers.size() < target_workers and hall.is_constructed and not hall.queue.has(_cfg["worker"]):
+	# 补农民：队列里已经排着就不重复排。木头够了（lumber_full 以上）就不补砍树的农民，花了再补；
+	# 采金的农民不够时照补（V4-02）
+	if workers.size() < target_workers and hall.is_constructed and not hall.queue.has(_cfg["worker"]) \
+			and (_short_of_miners(workers) or player.lumber < lumber_full):
 		var w := DataRegistry.get_unit(_cfg["worker"])
 		if player.food_used + World.queued_food(player) + w.food <= player.food_cap and player.can_afford(w.gold, w.lumber):
 			hall.queue_unit(_cfg["worker"])
@@ -254,11 +258,12 @@ func _tick_workers() -> void:
 	if expansion_hall != null and is_instance_valid(expansion_hall) and not expansion_hall.dead \
 			and expansion_hall.is_constructed and expansion_workers > 0:
 		expansion_start = maxi(0, workers.size() - expansion_workers)
-		mine = World.find_resource("gold", expansion_hall.center(), 480.0)
+		mine = World.hall_mine(expansion_hall)
 		if mine == null:
 			expansion_start = -1
 	# 分配采集：编号靠前的采金，其余伐木。已经在干该干的活的不打扰
-	var has_gold := World.find_resource("gold", hall.center(), 1600.0) != null
+	# （在野怪的矿上采金的算没干该干的活，下一轮派回自己的矿，V4-02）
+	var has_gold := World.find_owned_gold(player, hall.center()) != null
 	var has_lumber := World.find_resource("lumber", hall.center(), 1600.0) != null
 	for i in workers.size():
 		var w = workers[i]
@@ -267,7 +272,8 @@ func _tick_workers() -> void:
 		if i >= expansion_start and expansion_start >= 0:
 			continue
 		var want := "gold" if has_gold and (i < gold_workers or not has_lumber) else "lumber"
-		if w.is_busy() and w.resource_type == want:
+		if w.is_busy() and w.resource_type == want \
+				and (want != "gold" or World.is_owned_gold(player, w.resource_node)):
 			continue
 		_assign_gather(w, want, i)
 	# 分矿的农民：已经在分矿干活的不打扰，其余的派过去，交付点用分矿大厅
@@ -287,10 +293,20 @@ func _tick_workers() -> void:
 				builder.order_construct(b)
 
 
+## 采金的农民够不够（V4-02）：主基地的 gold_workers 个，分矿开着时再加归分矿的 expansion_workers 个。
+## 不够的时候不管木头多少都补农民
+func _short_of_miners(workers: Array) -> bool:
+	var want := gold_workers
+	if expansion_hall != null and is_instance_valid(expansion_hall) and not expansion_hall.dead \
+			and expansion_hall.is_constructed:
+		want += expansion_workers
+	return workers.size() < want
+
+
 ## 按规则表从上往下找第一件该做且还没做的事
 func _tick_construction() -> void:
 	_saving_for = ""
-	var has_gold := World.find_resource("gold", hall.center(), 2400.0) != null
+	var has_gold := World.find_owned_gold(player, hall.center()) != null
 	var has_lumber := World.find_resource("lumber", hall.center(), 2400.0) != null
 	var reserve := SAVING_BUFFER if has_gold else 0
 	for rule in _rules:
@@ -431,14 +447,27 @@ func _find_hall() -> BuildingScript:
 	return null
 
 
-## 给工人派采集任务。kind = "gold" / "lumber"
+## 给工人派采集任务。kind = "gold" / "lumber"。金矿只去自己的（大厅旁的，V4-02），伐木找最近的树；
+## 要的那种没有了就换成另一种。已经在采这个点的（伐木是同一类）不打扰
 func _assign_gather(w, kind: String, index: int) -> void:
-	var node = World.find_resource(kind, w.global_position, 2400.0)
+	var node = _gather_node(kind, w.global_position)
 	if node == null:
-		var other := "lumber" if kind == "gold" else "gold"
-		node = World.find_resource(other, w.global_position, 2400.0)
-	if node != null and (not w.is_busy() or w.resource_type != node.resource_kind()):
-		w.order_gather(node, hall, index % 4)
+		node = _gather_node("lumber" if kind == "gold" else "gold", w.global_position)
+	if node == null:
+		return
+	if w.is_busy() and w.resource_type == node.resource_kind() \
+			and (node.resource_kind() != "gold" or w.resource_node == node):
+		return
+	# 采金送到离矿最近的大厅（分矿的矿送分矿大厅），伐木照旧送主基地
+	var depot = hall if node.resource_kind() == "lumber" else World.nearest_depot(player, node.center())
+	w.order_gather(node, depot, index % 4)
+
+
+## 离 from 最近的采集点：金矿只认自己大厅旁的，树找最近的。附近没有返回 null
+func _gather_node(kind: String, from: Vector2) -> Node:
+	if kind == "gold":
+		return World.find_owned_gold(player, from, 2400.0)
+	return World.find_resource("lumber", from, 2400.0)
 
 
 ## 优先派能走到工地的伐木工，手里背着资源的不叫。
@@ -641,7 +670,7 @@ func _on_unit_trained(_building: Node, unit: Node) -> void:
 		if w.resource_type == "gold" and w.job != WorkerScript.Job.NONE:
 			gold_count += 1
 	var want := "gold" if gold_count < gold_workers else "lumber"
-	if World.find_resource("gold", hall.center(), 1600.0) == null:
+	if World.find_owned_gold(player, hall.center()) == null:
 		want = "lumber"
 	_assign_gather(unit, want, World.next_slot())
 

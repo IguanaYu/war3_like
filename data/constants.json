@@ -59,12 +59,15 @@
   "player_share": 0.3,
   "enemy_target_chance": 0.5,
   "account_seconds": 1.0,
-  "_note": "分矿（V3-16）。大厅的价钱取 hall_key 自己的造价，不在这里写。workers 是分矿专用的农民数（队友会多养这么多农民）。reopen_seconds：分矿丢了以后多久能重开。income_estimate_gold_per_second：开局头 30 秒还没数时，估'出兵会慢多久'用的每秒采金数。near_px：离敌方据点不到这么多像素算'近'。player_share：分矿采到的金子分给玩家多少（0.3 = 三成，17）。enemy_target_chance：分矿开着时每一波先打分矿的机会（0.5 = 一半，17）。account_seconds：多久对一次账把分成进玩家钱包（17）。都是起步数"
+  "mine_px": 480,
+  "_note": "分矿（V3-16）。大厅的价钱取 hall_key 自己的造价，不在这里写。workers 是分矿专用的农民数（队友会多养这么多农民）。reopen_seconds：分矿丢了以后多久能重开。income_estimate_gold_per_second：开局头 30 秒还没数时，估'出兵会慢多久'用的每秒采金数。near_px：离敌方据点不到这么多像素算'近'。player_share：分矿采到的金子分给玩家多少（0.3 = 三成，17）。enemy_target_chance：分矿开着时每一波先打分矿的机会（0.5 = 一半，17）。account_seconds：多久对一次账把分成进玩家钱包（17）。mine_px（V4-02）：金矿离自己一座已建成的大厅这么近才算自己的，农民只去自己的矿；野怪占着的矿、没建大厅的废弃矿不去。用到时才读，立刻生效。都是起步数"
  },
  "ai": {
   "think_interval": 2.0,
-  "target_workers": 12,
+  "target_workers": 9,
   "gold_workers": 5,
+  "lumber_full": 300,
+  "_note": "势力 AI 的默认值（关卡里写了的以关卡为准）。target_workers：农民最多养到几个（V4-02 起是 9：5 个采金、4 个砍树，原来是 12）。gold_workers：其中几个采金，其余伐木。lumber_full（V4-02）：木头攒到这么多就不补砍树的农民，花了再补；采金的农民不够时不管木头多少都补。lumber_full 改了要重开本局生效",
   "start_workers": 5,
   "tier2_minute": 3.0,
   "food_margin": 6,

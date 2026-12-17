@@ -61,7 +61,8 @@ func test_ai_runs_economy_for_three_minutes() -> void:
 		var player: PlayerState = bases[side]["player"]
 		var keys: Dictionary = FACTION_KEYS[player.faction]
 		var who := "友方" if side == "ally" else "敌方"
-		eq(_count_kind(player, "worker"), 12, "%s 三分钟养满 12 个农民" % who)
+		# V4-02 起：标准关（开发地图就是它）友军养 8 个（5 采金 3 砍树），敌方用默认的 9 个，木头够了就不补
+		eq(_count_kind(player, "worker"), 8 if side == "ally" else 9, "%s 三分钟养满 %d 个农民" % [who, 8 if side == "ally" else 9])
 		ok(World.has_building(player, keys["barracks"]), "%s 建好了兵营" % who)
 		ok(World.count_buildings(player, keys["smith"], true) >= 1, "%s 造了铁匠铺 / 战争磨坊" % who)
 		ok(player.food_cap > int(start_cap[side]), "%s 造了人口建筑（%d -> %d）" % [who, start_cap[side], player.food_cap])

@@ -52,8 +52,9 @@
    {"path": "tower_range_px", "name_cn": "射程", "unit": "像素", "min": 0}
   ],
   "ai_params": [
-   {"path": "target_workers", "name_cn": "农民养到几个为止", "int": true, "min": 0},
+   {"path": "target_workers", "name_cn": "农民最多养到几个", "int": true, "min": 0},
    {"path": "gold_workers", "name_cn": "其中几个采金", "int": true, "min": 0},
+   {"path": "lumber_full", "name_cn": "木头攒到多少就不补砍树的农民", "min": 0},
    {"path": "tier2_minute", "name_cn": "第几分钟开始升二本", "min": 0},
    {"path": "food_margin", "name_cn": "剩余人口少于几就造房子", "int": true},
    {"path": "army_cap_t1", "name_cn": "一本时的兵力上限", "int": true, "min": 0},
@@ -608,7 +609,8 @@
       {"path": "constants.expansion.near_px", "name_cn": "离敌方多近算“近”", "unit": "像素", "min": 0},
       {"path": "constants.expansion.player_share", "name_cn": "分矿的收入分给玩家多少（0.3 = 三成）", "min": 0, "max": 1},
       {"path": "constants.expansion.enemy_target_chance", "name_cn": "每一波先打分矿的机会（0.5 = 一半）", "min": 0, "max": 1},
-      {"path": "constants.expansion.account_seconds", "name_cn": "多久对一次账", "unit": "秒", "min": 0.2}
+      {"path": "constants.expansion.account_seconds", "name_cn": "多久对一次账", "unit": "秒", "min": 0.2},
+      {"path": "constants.expansion.mine_px", "name_cn": "大厅旁多远的金矿算自己的", "unit": "像素", "min": 0, "note": "农民只去自己已建成的大厅这么远以内的金矿；野怪占着的矿、没建大厅的废弃矿不算"}
      ]
     },
     {"name_cn": "波前存档", "items": [{"path": "constants.retry.seconds_before_wave", "name_cn": "每一波出发前多少秒存档", "unit": "秒", "min": 21, "max": 600, "effect": "restart"}]},
