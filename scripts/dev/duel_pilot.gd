@@ -147,6 +147,8 @@ func _think_kite(smart: bool) -> void:
 
 ## 近战英雄：照 amove_skills 打；雷霆一击把身边的守卫减速以后，趁它们慢打一下退一下
 func _think_melee(smart: bool) -> void:
+	if _dodge_stomp():
+		return
 	var slowed: Array = []
 	for g in _hittable():
 		if g.is_slowed() and g.global_position.distance_to(hero.global_position) <= 170.0:
@@ -204,7 +206,8 @@ func _cast_skills(smart: bool) -> bool:
 				casts += 1
 				return true
 		elif data.key == "storm_bolt":
-			var target = _bolt_target(hittable, float(data.range_px))
+			var p: Dictionary = data.params(hero.skill_level(i))
+			var target = _bolt_target(hittable, float(data.range_px), float(p.get("damage", 0.0)))
 			if target != null and hero.cast_skill(i, target.global_position, target):
 				casts += 1
 				return true
@@ -244,21 +247,42 @@ func _covered(list: Array, center: Vector2, radius: float) -> int:
 	return n
 
 
-## 风暴之锤打谁：打得着的里面先挑远程的（巨魔猎头者），同类的挑最近的
-func _bolt_target(hittable: Array, cast_range: float):
+## 风暴之锤打谁：打得着的里面先挑一锤能砸死的，其次挑血最多的（深渊领主、豺狼人卫兵这种
+## 威胁最大的），一样时挑最近的。锤子的伤害按技能这一级的 damage 算
+func _bolt_target(hittable: Array, cast_range: float, damage: float):
 	var best = null
-	var best_ranged := false
+	var best_rank := -1
+	var best_hp := -1.0
 	var best_d := INF
 	for g in hittable:
 		var d: float = g.global_position.distance_to(hero.global_position)
 		if d > cast_range:
 			continue
-		var ranged: bool = g.stats.attack_range_px > MELEE_RANGE
-		if (ranged and not best_ranged) or (ranged == best_ranged and d < best_d):
+		var rank := 1 if g.hp <= damage else 0
+		var top: float = g.max_hp()
+		if rank > best_rank or (rank == best_rank and (top > best_hp or (top == best_hp and d < best_d))):
 			best = g
-			best_ranged = ranged
+			best_rank = rank
+			best_hp = top
 			best_d = d
 	return best
+
+
+## 看到踩地板的圈就走出去（和代打机器人一样）。用了返回真
+func _dodge_stomp() -> bool:
+	for g in _living():
+		var warning: Dictionary = g.camp_stomp_warning()
+		if warning.is_empty():
+			continue
+		var center: Vector2 = warning["center"]
+		var radius: float = warning["radius"]
+		var to_hero: Vector2 = hero.global_position - center
+		if to_hero.length() > radius - 12.0:
+			continue
+		var dir: Vector2 = to_hero.normalized() if to_hero.length() > 0.01 else Vector2.DOWN
+		hero.issue_move(center + dir * (radius + 50.0))
+		return true
+	return false
 
 
 func _count_within(list: Array, radius: float) -> int:

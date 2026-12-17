@@ -21,6 +21,7 @@
   --timeout 秒       每个引擎进程最多跑多少真实秒（3600）
   --appdata 目录     引擎的 APPDATA 指到这里，user:// 就不落到 C 盘、也不和别的副本抢
   --dry-run          只打印计划
+  --split            每个场景一个引擎进程（默认同一种英雄配置的场景由同一个进程接着打）
 
 同一种英雄配置（hero、hero_level、build）的场景分在同一组、由同一个引擎进程接着打（换配置要重载关卡）。
 退出码：0 所有引擎都是 0；1 有引擎报错或参数错误；2 参数错误（一组都不跑）。
@@ -79,11 +80,13 @@ def normalise(raw, default_repeats):
     return out
 
 
-def group(scenarios):
+def group(scenarios, split=False):
+    """同一种英雄配置的分在一组；split=True 时每个场景一组（换配置重载关卡只要几秒，
+    场景少而每场又长的时候这样并行得更满）"""
     groups = []
     index = {}
     for sc in scenarios:
-        key = (sc["hero"], sc["hero_level"], sc["build"])
+        key = sc["id"] if split else (sc["hero"], sc["hero_level"], sc["build"])
         if key not in index:
             index[key] = len(groups)
             groups.append([])
@@ -168,6 +171,7 @@ def main():
     parser.add_argument("--timeout", type=float, default=3600.0)
     parser.add_argument("--appdata", default=DEFAULT_APPDATA)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--split", action="store_true", help="每个场景一个引擎进程（默认按英雄配置分组）")
     args = parser.parse_args()
 
     try:
@@ -182,7 +186,7 @@ def main():
     if not pathlib.Path(godot).is_file():
         print("DUEL BATCH: 参数错误：找不到引擎 %s（用环境变量 GODOT 指定）" % godot)
         return 2
-    groups = group(scenarios)
+    groups = group(scenarios, args.split)
     total = sum(sc["repeats"] for g in groups for sc in g)
     print("DUEL BATCH: %d 个场景、%d 组（引擎进程）、一共 %d 场；同时开 %d 个" % (
         len(scenarios), len(groups), total, args.jobs))
