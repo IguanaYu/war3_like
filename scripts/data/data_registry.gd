@@ -40,7 +40,9 @@ const SKILL_CARD_MULTIPLIERS := ["damage_mult", "radius_mult", "summon_hp_mult",
 const SKILL_CARD_VALUES := ["count_set", "summon_armor_type", "channel_seconds", "slow", "delegate_radius",
 	"haste_aura", "ally_mana_mult", "stun_add", "bounce_radius", "bounce_mult", "aoe_stun",
 	"slow_seconds_add", "recast_seconds", "recast_mult", "chance_add", "avatar_speed_mult",
-	"freeze", "split"]
+	"freeze", "split",
+	# 联动卡（V5-01）：暴风雪名下的五张
+	"waves_add", "cast_summon", "wave_cooldown_cut", "hit_temper", "hit_mana"]
 ## 开关：flags 数组里允许出现的
 const SKILL_CARD_FLAGS := ["delegate_cast", "summon_haste_aura", "bounce", "recast", "avatar_haste",
 	"split_on_death"]
@@ -574,7 +576,7 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 ## 不满足就返回一行点名的中文（哪张卡、哪个字段、现在是什么）。检查这些：
 ##   1. key、name_cn 非空，name_cn 不超过 10 个字；desc 非空且不超过 40 个字；
 ##   2. skill 是已登记的技能；rarity 是 white/blue/gold 之一；talent 写了就必须是非空字符串
-##      （要和天赋树那一格的英雄相符这条 15 再加）；
+##      （要和天赋树那一格的英雄相符这条 15 再加）；requires 写了就必须是另一个已登记的技能（V5-01）；
 ##   3. mods 的技能 key 存在，项目在倍率 / 取值两张名单（上面的常量）或 flags 里，
 ##      倍率必须是大于 0 的数，flags 必须是数组且每一项是 SKILL_CARD_FLAGS 之一；
 ##   4. 同一个技能下没有两张卡写同一个取值项目（倍率项目可以重复，拿到时相乘；flags 也可以，并起来）；
@@ -613,6 +615,14 @@ func validate_skill_upgrade_table(doc: Dictionary) -> PackedStringArray:
 		var talent = card.get("talent")
 		if talent != null and (not (talent is String) or String(talent).is_empty()):
 			problems.append("skill_upgrades.json 的卡 %s 的 talent 必须是非空字符串（天赋树那一格的 key），现在是 %s" % [card_key, str(talent)])
+		# requires（V5-01）：效果用到另一个技能的联动卡，那个技能学了才进池。写了就必须是已登记的技能，
+		# 而且不能是这张卡自己的技能（自己的技能抽这张卡时一定学过了，写了没有意义，多半是写错）
+		var requires := String(card.get("requires", ""))
+		if requires != "":
+			if not skills.has(requires):
+				problems.append("skill_upgrades.json 的卡 %s 的 requires 写的是 %s，不是已登记的技能" % [card_key, requires])
+			elif requires == skill_key:
+				problems.append("skill_upgrades.json 的卡 %s 的 requires 不能写它自己的技能 %s" % [card_key, requires])
 		var mods = card.get("mods")
 		if mods == null:
 			problems.append("skill_upgrades.json 的卡 %s 没有 mods，拿到它就没有效果" % card_key)

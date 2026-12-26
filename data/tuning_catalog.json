@@ -218,7 +218,9 @@
       "clap_double": "雷霆一击 · 二次震击", "bash_heavy": "重击 · 加重", "bash_long": "重击 · 延长",
       "bash_crush": "重击 · 重碾", "bash_pierce": "重击 · 破甲", "avatar_power": "天神下凡 · 强化",
       "avatar_save": "天神下凡 · 节省", "avatar_lasting": "天神下凡 · 持久", "avatar_swift": "天神下凡 · 疾行",
-      "avatar_quick": "天神下凡 · 快速化身", "blizzard_deepfreeze": "暴风雪 · 深度冰冻", "water_split": "召唤水元素 · 分裂"}},
+      "avatar_quick": "天神下凡 · 快速化身", "blizzard_deepfreeze": "暴风雪 · 深度冰冻", "water_split": "召唤水元素 · 分裂",
+      "blizzard_calltide": "暴风雪 · 暴雪唤潮", "blizzard_endless": "暴风雪 · 无尽风雪", "blizzard_flow": "暴风雪 · 川流不息",
+      "blizzard_temper": "暴风雪 · 寒冰淬体", "blizzard_arcane": "暴风雪 · 奥术洪流"}},
      "items": [
       {"path": "mods.*.*", "name_cn": "效果", "min": 0.01,
        "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
@@ -231,7 +233,10 @@
         "stun_add": "眩晕加几秒", "stun_mult": "眩晕时间倍率", "bounce_radius": "连锁弹多远（像素）", "bounce_mult": "连锁伤害倍率",
         "slow_seconds_add": "减速时间加几秒", "recast_seconds": "几秒内能再放", "recast_mult": "第二下伤害倍率",
         "chance_add": "触发几率加多少（0.1 = 加一成）", "bonus_mult": "加成倍率", "avatar_speed_mult": "期间移动速度倍率",
-        "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率"}},
+        "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率",
+        "waves_add": "多下几波", "cast_summon": "施放暴风雪时多召一个水元素", "wave_cooldown_cut": "每落一波给召唤水元素减几秒冷却",
+        "hit_temper": "每命中一个敌人给附近的水元素加生命上限", "hit_mana": "每命中一个敌人回几点蓝",
+        "scale": "血量和攻击的倍率（0.5 = 一半）", "hp": "每次生命上限加几点"}},
       {"path": "mods.*.*.*", "name_cn": "效果", "min": 0.01,
        "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
         "brilliance_aura": "辉煌光环", "mass_teleport": "群体传送", "avatar": "天神下凡",
@@ -243,7 +248,10 @@
         "stun_add": "眩晕加几秒", "stun_mult": "眩晕时间倍率", "bounce_radius": "连锁弹多远（像素）", "bounce_mult": "连锁伤害倍率",
         "slow_seconds_add": "减速时间加几秒", "recast_seconds": "几秒内能再放", "recast_mult": "第二下伤害倍率",
         "chance_add": "触发几率加多少（0.1 = 加一成）", "bonus_mult": "加成倍率", "avatar_speed_mult": "期间移动速度倍率",
-        "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率"}}
+        "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率",
+        "waves_add": "多下几波", "cast_summon": "施放暴风雪时多召一个水元素", "wave_cooldown_cut": "每落一波给召唤水元素减几秒冷却",
+        "hit_temper": "每命中一个敌人给附近的水元素加生命上限", "hit_mana": "每命中一个敌人回几点蓝",
+        "scale": "血量和攻击的倍率（0.5 = 一半）", "hp": "每次生命上限加几点"}}
      ]
     }
    ]

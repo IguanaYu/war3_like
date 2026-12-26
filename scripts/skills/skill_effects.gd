@@ -8,6 +8,7 @@ extends RefCounted
 
 const BuildingScript := preload("res://scripts/buildings/building.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
+const SkillLinks := preload("res://scripts/skills/skill_links.gd")   # 联动卡（V5-01）：每一波、每一次命中时通知它
 
 ## 施放一个技能。target_pos 是地面点，target 是选中的单位或建筑，用哪个看 data.target。
 ## damage_mult_extra 是英雄在施放那一刻给伤害另乘的倍率（"二次震击"的第二下）
@@ -34,11 +35,13 @@ static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target
 			push_error("技能 %s 没有实现效果" % data.key)
 
 
-## 暴风雪的一波：以 center 为中心的圆里的敌人各受一次法术伤害。由英雄的引导逻辑每波调一次
-static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2) -> void:
+## 暴风雪的一波：以 center 为中心的圆里的敌人各受一次法术伤害。由英雄的引导逻辑每波调一次。
+## damage_mult_extra 是这一轮额外的伤害倍率（V5-01 起联动卡免费放的暴风雪用它），默认不变
+## 这一波算"落下"：联动卡里按波算的（川流不息）在末尾触发；每打中一个敌人，按命中算的（寒冰淬体、奥术洪流）触发一次
+static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2, damage_mult_extra: float = 1.0) -> void:
 	var p := data.params(level)
 	# 伤害吃"加深冰雨"这类倍率；范围吃装备等加的倍率（冰霜法杖），查询、判断、特效都用同一个数
-	var damage: float = float(p.get("wave_damage", 0.0)) * hero.skill_mod(data.key, "damage_mult")
+	var damage: float = float(p.get("wave_damage", 0.0)) * hero.skill_mod(data.key, "damage_mult") * damage_mult_extra
 	var radius: float = hero.skill_radius(data)
 	for u in UnitGrid.query(center, radius):
 		if not _is_enemy_of(hero, u):
@@ -46,6 +49,7 @@ static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2) ->
 		if u.global_position.distance_to(center) > radius:
 			continue
 		u.take_damage(damage, hero, "spell", true)
+		SkillLinks.on_blizzard_hit(hero, center)
 		# 目标可能被这一波打死
 		if is_instance_valid(u) and not u.dead:
 			# "冰霜减速"卡：打中的敌人按卡上的参数减速
@@ -61,6 +65,7 @@ static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2) ->
 	# 一波冰雨：圈里炸开一圈蓝色的点
 	Fx.burst(center, Fx.ICE, 16, 0.35, radius)
 	Fx.ring(center, radius, Fx.ICE, 0.4)
+	SkillLinks.on_blizzard_wave(hero)
 
 
 static func _summon(hero, data: SkillData, p: Dictionary) -> void:
@@ -81,12 +86,14 @@ static func _summon(hero, data: SkillData, p: Dictionary) -> void:
 	Fx.ring(hero.global_position, 110.0, Fx.TELEPORT, 0.5)
 
 
-## 造一个水元素（V3-15）：技能（上面的 _summon）和天赋"自带水元素"（main.apply_meta）共用。
-## summon_level 是召唤时的技能等级（1 级起）：等级越高越强，装备（召唤护符）和卡（源泉）
-## 的倍率从英雄身上读。duration 是存活秒数（技能按数据和卡算，天赋的按默认 60 秒）
-static func spawn_summon(hero, unit_key: String, summon_level: int, pos: Vector2, duration: float = 60.0) -> Node:
-	var hp_scale: float = (1.0 + 0.35 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_hp_mult")
-	var damage_scale: float = (1.0 + 0.4 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_damage_mult")
+## 造一个水元素（V3-15）：技能（上面的 _summon）和天赋"自带水元素"（main.apply_meta）共用，
+## 联动卡召出来的（hero.spawn_link_summon）也走这里。summon_level 是召唤时的技能等级（1 级起）：
+## 等级越高越强，装备（召唤护符）和卡（源泉）的倍率从英雄身上读。duration 是存活秒数
+## （技能按数据和卡算，天赋的按默认 60 秒）。extra_scale 是这一个再乘的血量和攻击倍率（默认不变）
+static func spawn_summon(hero, unit_key: String, summon_level: int, pos: Vector2, duration: float = 60.0,
+		extra_scale: float = 1.0) -> Node:
+	var hp_scale: float = (1.0 + 0.35 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_hp_mult") * extra_scale
+	var damage_scale: float = (1.0 + 0.4 * float(summon_level - 1)) * hero.skill_mod("water_elemental", "summon_damage_mult") * extra_scale
 	var unit = spawn_summon_unit(hero, unit_key, pos, hp_scale, damage_scale, duration)
 	Fx.burst(pos, Fx.TELEPORT, 10, 0.5, 50.0)
 	return unit

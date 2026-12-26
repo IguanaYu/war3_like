@@ -284,7 +284,8 @@ func _hero_level() -> int:
 	return 1
 
 
-## 这个技能现在能出现的卡：是它的、还没拿过、带 talent 字段的卡要等天赋买了才进池（这一步没有）
+## 这个技能现在能出现的卡：是它的、还没拿过、带 talent 字段的卡要等天赋买了才进池；
+## 带 requires 的联动卡（V5-01）要那个技能学了才进池——效果用到另一个技能，没学时抽到就是一张没用的卡
 func _available_cards(skill_key: String) -> Array:
 	var pool: Array = []
 	for key in DataRegistry.skill_upgrades:
@@ -296,8 +297,21 @@ func _available_cards(skill_key: String) -> Array:
 		var talent := String(card.get("talent", ""))
 		if talent != "" and (game == null or not game.has_talent(talent)):
 			continue
+		var requires := String(card.get("requires", ""))
+		if requires != "" and not _skill_learned(requires):
+			continue
 		pool.append(String(key))
 	return pool
+
+
+## 英雄学没学这个技能（等级大于 0）。没有英雄一律算没学
+func _skill_learned(skill_key: String) -> bool:
+	if game == null or game.hero == null or not is_instance_valid(game.hero):
+		return false
+	for i in game.hero.skill_count():
+		if String(game.hero.skill_data(i).key) == skill_key:
+			return game.hero.skill_level(i) > 0
+	return false
 
 
 ## 按英雄等级查概率表：取 min_hero_level 不大于等级的最后一行

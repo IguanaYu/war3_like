@@ -3,7 +3,7 @@ extends "res://tests/support/test_case.gd"
 ##   数据：16 张卡、装载无错误、validate_skill_upgrade_table 对改坏的字典逐条点名；
 ##   抽卡：花一点抽一次、结果按种子定住、1 到 2 级不出金、概率随等级、往下找和补齐、
 ##   不重复、池子快空、选走和战报、grant 和合并、调数值改了卡的数值跟着变；
-##   目录：Tuning 的 skill_upgrades 分支能落到表上、技能卡分组正好 74 项（07 加卡后）。
+##   目录：Tuning 的 skill_upgrades 分支能落到表上、技能卡分组正好 81 项（07 加卡后 74，V5-01 加 7）。
 
 const TEST_SAVE := "user://test_v3_06_cards_save.json"
 
@@ -92,10 +92,10 @@ func _gold_ratio(upgrades, level: int, rolls: int) -> float:
 # 数据
 # ---------------------------------------------------------------------------
 
-## 48 张卡（06 的 16 + 07 的 32）、装载无错误、概率表 5 行；五种改坏各返回一行点名的错误；
+## 53 张卡（06 的 16 + 07 的 32 + V5-01 的 5）、装载无错误、概率表 5 行；五种改坏各返回一行点名的错误；
 ## 同一个技能两张卡写同一个取值项目也被拦
 func test_data() -> void:
-	eq(DataRegistry.skill_upgrades.size(), 48, "48 张卡")
+	eq(DataRegistry.skill_upgrades.size(), 53, "53 张卡（V5-01 加了 5 张联动卡）")
 	eq((DataRegistry.skill_upgrade_rules["odds"] as Array).size(), 5, "概率表 5 行")
 	eq(DataRegistry.load_errors.size(), 0, "底表装载没有错误")
 	eq(DataRegistry.validate_skill_upgrade_table(_card_doc()).size(), 0, "正常的表查不出问题")
@@ -270,25 +270,28 @@ func test_no_repeats() -> void:
 	ok(seen_discarded > 0, "作废的两张以后还能抽到（200 次里出现 %d 张次）" % seen_discarded)
 
 
-## 池子快空：15 级（三档都能出）拿走暴风雪 7 张以后下一次抽只有 2 张，
-## 再选走 1 张只有 1 张；全拿完 roll 返回空、待选数不变
+## 池子快空：15 级（三档都能出）拿走暴风雪 9 张以后下一次抽只有 2 张，
+## 再选走 1 张只有 1 张；全拿完 roll 返回空、待选数不变。
+## V5-01 加的 5 张联动卡里无尽风雪、奥术洪流不要前置，一起先拿掉；另外三张要学过召唤水元素
+## 才进池（这里没学），不影响
 func test_pool_running_out() -> void:
 	var game = await _open_game()
 	var upgrades = game.skill_upgrades
 	game.hero.level = 15
 	for key in ["blizzard_widen", "blizzard_deepen", "blizzard_save", "blizzard_frost",
-			"blizzard_fastcast", "blizzard_farcast", "blizzard_delegate"]:
-		ok(upgrades.grant(key), "先拿掉 7 张：%s" % key)
+			"blizzard_fastcast", "blizzard_farcast", "blizzard_delegate",
+			"blizzard_endless", "blizzard_arcane"]:
+		ok(upgrades.grant(key), "先拿掉 9 张：%s" % key)
 	var entry: Dictionary = upgrades.roll("blizzard")
-	eq((entry["cards"] as Array).size(), 2, "拿走 7 张以后这一项只有 2 张")
+	eq((entry["cards"] as Array).size(), 2, "拿走 9 张以后这一项只有 2 张")
 	eq(upgrades.pending_count(), 1, "待选 1 项")
-	ok(upgrades.take(String(entry["cards"][0])), "从待选里选走第八张（另一张作废）")
-	eq(upgrades.owned_cards().size(), 8, "已拿 8 张")
+	ok(upgrades.take(String(entry["cards"][0])), "从待选里选走第十张（另一张作废）")
+	eq(upgrades.owned_cards().size(), 10, "已拿 10 张")
 	entry = upgrades.roll("blizzard")
-	eq((entry["cards"] as Array).size(), 1, "拿走 8 张以后只有 1 张")
+	eq((entry["cards"] as Array).size(), 1, "拿走 10 张以后只有 1 张")
 	eq(upgrades.pending_count(), 1, "待选又是 1 项")
 	ok(upgrades.take(String(entry["cards"][0])), "最后一张也从待选里选走")
-	eq(upgrades.owned_cards().size(), 9, "9 张全拿完")
+	eq(upgrades.owned_cards().size(), 11, "11 张全拿完")
 	var before: int = upgrades.pending_count()
 	eq(upgrades.roll("blizzard"), {}, "全拿完 roll 返回空")
 	eq(upgrades.pending_count(), before, "待选数不变")
@@ -396,7 +399,7 @@ func test_grant_and_merge() -> void:
 # 目录
 # ---------------------------------------------------------------------------
 
-## 四条路径都能落到表上；技能卡分组正好 74 项（06 是 36，07 加了 38 项）；概率路径改的是正在用的规则表
+## 四条路径都能落到表上；技能卡分组正好 81 项（06 是 36，07 加了 38 项，V5-01 加了 7 项）；概率路径改的是正在用的规则表
 func test_catalog() -> void:
 	var tuning = tree.root.get_node("Tuning")
 	for path in [
@@ -410,7 +413,7 @@ func test_catalog() -> void:
 	for entry in tuning.entries():
 		if String(entry["group"]) == "cards":
 			cards_count += 1
-	eq(cards_count, 74, "技能卡分组正好 74 项（15 项概率 + 59 项卡片数值）")
+	eq(cards_count, 81, "技能卡分组正好 81 项（15 项概率 + 66 项卡片数值；V5-01 的五张联动卡加了 7 项）")
 	# 改了要落在正在用的数据上
 	ok(bool(tuning.set_value("skill_upgrades.odds[4].gold", 0.5, false)["ok"]), "改 14 级起的金卡机会")
 	near(float(DataRegistry.skill_upgrade_rules["odds"][4]["gold"]), 0.5, 0.0001, "写进了正在用的概率表")

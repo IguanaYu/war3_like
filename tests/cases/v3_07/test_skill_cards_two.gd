@@ -137,10 +137,10 @@ func _card_doc() -> Dictionary:
 # 数据
 # ---------------------------------------------------------------------------
 
-## 48 张卡、装载无错误；八个技能都有白卡和蓝卡；带 talent 的正好 6 张、是那六个 key；
+## 53 张卡（06 的 16、07 的 32、V5-01 的 5）、装载无错误；八个技能都有白卡和蓝卡；带 talent 的正好 6 张、是那六个 key；
 ## _note 里有 talent 的说明；四种改坏各返回一行点名的错误
 func test_data() -> void:
-	eq(DataRegistry.skill_upgrades.size(), 48, "48 张卡（06 的 16 + 07 的 32）")
+	eq(DataRegistry.skill_upgrades.size(), 53, "53 张卡（06 的 16 + 07 的 32 + V5-01 的 5）")
 	eq(DataRegistry.load_errors.size(), 0, "底表装载没有错误")
 	for skill_key in ALL_SKILLS:
 		var rarities := {}

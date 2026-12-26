@@ -115,6 +115,21 @@
    "desc": "冰雨的中心会把敌人冻结 2 秒。", "mods": {"blizzard": {"freeze": {"ratio": 0.4, "seconds": 2.0}}}},
   "water_split": {"key": "water_split", "name_cn": "分裂", "skill": "water_elemental", "rarity": "gold", "talent": "am_5",
    "desc": "水元素死亡时分裂成 2 个小的。",
-   "mods": {"water_elemental": {"flags": ["split_on_death"], "split": {"count": 2, "hp_mult": 0.35, "damage_mult": 0.4}}}}
+   "mods": {"water_elemental": {"flags": ["split_on_death"], "split": {"count": 2, "hp_mult": 0.35, "damage_mult": 0.4}}}},
+  "blizzard_calltide": {"key": "blizzard_calltide", "name_cn": "暴雪唤潮", "skill": "blizzard", "rarity": "gold", "requires": "water_elemental",
+   "desc": "你施放暴风雪时，落点旁多召 1 个水元素，血量和攻击减半。联动出来的不触发。",
+   "mods": {"blizzard": {"cast_summon": {"scale": 0.5}}}},
+  "blizzard_endless": {"key": "blizzard_endless", "name_cn": "无尽风雪", "skill": "blizzard", "rarity": "gold",
+   "desc": "暴风雪多下 5 波（4 波变 9 波），每一波的伤害 -30%。",
+   "mods": {"blizzard": {"waves_add": 5, "damage_mult": 0.7}}},
+  "blizzard_flow": {"key": "blizzard_flow", "name_cn": "川流不息", "skill": "blizzard", "rarity": "blue", "requires": "water_elemental",
+   "desc": "暴风雪每落下一波，召唤水元素的冷却减 0.5 秒（已经好了的不记）。",
+   "mods": {"blizzard": {"wave_cooldown_cut": 0.5}}},
+  "blizzard_temper": {"key": "blizzard_temper", "name_cn": "寒冰淬体", "skill": "blizzard", "rarity": "blue", "requires": "water_elemental",
+   "desc": "暴风雪每打中一个敌人，落点 300 以内的水元素生命上限 +1，并回 1 点血。",
+   "mods": {"blizzard": {"hit_temper": {"radius": 300, "hp": 1}}}},
+  "blizzard_arcane": {"key": "blizzard_arcane", "name_cn": "奥术洪流", "skill": "blizzard", "rarity": "blue",
+   "desc": "暴风雪每打中一个敌人，英雄回 2 点蓝。",
+   "mods": {"blizzard": {"hit_mana": 2}}}
  }
 }

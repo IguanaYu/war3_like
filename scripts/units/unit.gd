@@ -138,6 +138,9 @@ var timed_life_until: float = -1.0  # > 0 表示活到这个游戏时间为止�
 ## refresh_from_data 重算基础值时要乘上，不然一调数值召唤物就被打回原形
 var summon_hp_scale: float = 1.0
 var summon_damage_scale: float = 1.0
+## 寒冰淬体（联动卡，V5-01）攒下的层数：暴风雪每打中一个敌人，落点附近的水元素生命上限 +1。
+## 层数跟着单位走，它没了就清零（召唤物不存进局内存档）
+var link_temper_stacks: int = 0
 
 
 # ---------------------------------------------------------------------------
