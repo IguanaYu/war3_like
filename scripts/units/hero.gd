@@ -14,6 +14,7 @@ signal respawned(hero: Node)
 
 const SkillRuntimeScript := preload("res://scripts/skills/skill_runtime.gd")
 const SkillEffectsScript := preload("res://scripts/skills/skill_effects.gd")
+const SkillLinks := preload("res://scripts/skills/skill_links.gd")   # 联动卡（V5-01）：施放暴风雪时通知它
 const HeroItemsScript := preload("res://scripts/units/hero_items.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
 const BuildingScript := preload("res://scripts/buildings/building.gd")
@@ -37,7 +38,7 @@ var respawn_bonus_seconds: float = 0.0   # 局外天赋对复活时间的修正�
 
 var _respawn_left: float = -1.0
 var _channel: Dictionary = {}       # 正在引导的技能（暴风雪的几波）
-var _delegated: Dictionary = {}     # 水元素代放中的暴风雪（金卡）：英雄不用站着，波照常落
+var _delegated: Array = []          # 不站着引导的暴风雪（水元素代放的金卡、联动卡免费放的）：英雄不用站着，波照常落；可以同时好几轮
 var _recast: Dictionary = {}        # "再放一次"窗口（金卡"二次震击"）：{"index": 技能序号, "until": 到期时间}
 var _freeze_frozen: Array = []      # 深度冰冻（金卡）：这次施法里冻过的敌人，引导 / 代放开始时清空
 var _split_children: Array = []     # 分裂（金卡）生出来的小水元素，它们死了不再分裂
@@ -512,6 +513,10 @@ func cast_skill(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -
 		s.start_cooldown()
 	note_combat()   # 成功施法（含发起引导技能）刷新脱战时间（V2-02）
 	SkillEffectsScript.apply(self, s.data, s.level, target_pos, target, recast_mult)
+	# 联动卡认"施放"（设计文档第 3 节）：水元素代放也算，因为那一下还是玩家放的。
+	# 联动卡免费放的暴风雪不走这里（hero.start_free_blizzard），不会自己触发自己
+	if s.data.key == "blizzard":
+		SkillLinks.on_blizzard_cast(self, target_pos)
 	skill_cast.emit(index)
 	return true
 
@@ -531,18 +536,22 @@ func cooldown_left(index: int) -> float:
 func start_channel(data: SkillData, skill_level_value: int, center: Vector2) -> void:
 	stop()
 	_freeze_frozen.clear()   # 深度冰冻：一次施法每个敌人只冻一次，名单重新记
-	var p := data.params(skill_level_value)
 	_channel = {
 		"data": data,
 		"level": skill_level_value,
 		"center": center,
-		"left": int(p.get("waves", 1)),
+		"left": blizzard_waves(data, skill_level_value),
 		"next": GameClock.now,
 	}
 
 
 func channel_count() -> int:
 	return 0 if _channel.is_empty() else 1
+
+
+## 这一轮暴风雪一共几波：数据里的波数加上联动卡加的（"无尽风雪"），至少 1 波
+func blizzard_waves(data: SkillData, skill_level_value: int) -> int:
+	return SkillLinks.blizzard_waves(self, data, skill_level_value)
 
 
 func _tick_channel() -> void:
@@ -588,37 +597,74 @@ func _wave_interval(data: SkillData, skill_level_value: int) -> float:
 	return float(p.get("wave_interval", 0.25))
 
 
-## 水元素代放（金卡"水元素代放"）：英雄不站着引导，四波冰雨按同样的节奏落在目标点，
+## 水元素代放（金卡"水元素代放"）：英雄不站着引导，几波冰雨按同样的节奏落在目标点，
 ## 伤害来源仍是英雄。不被移动、攻击、眩晕清掉（那些清的是 _channel）
 func start_delegated_blizzard(data: SkillData, skill_level_value: int, center: Vector2) -> void:
 	_freeze_frozen.clear()   # 深度冰冻：代放也算一次施法，名单重新记
-	_delegated = {
+	_delegated.append(_new_blizzard_run(data, skill_level_value, center, 1.0))
+
+
+## 联动卡免费放一轮完整的暴风雪（V5-01）：按暴风雪现在的等级和英雄身上的卡算，不耗蓝、不进冷却、
+## 不用站着引导。它算"落下"不算"施放"：不走 cast_skill()，所以认施放的卡（暴雪唤潮）不会被它触发，
+## 卡和卡之间不会无限循环。damage_mult 是这一轮额外的伤害倍率。暴风雪没学返回 false
+func start_free_blizzard(center: Vector2, damage_mult: float = 1.0) -> bool:
+	var index := _skill_index("blizzard")
+	if index < 0 or skills[index].level <= 0:
+		return false
+	_delegated.append(_new_blizzard_run(skills[index].data, skills[index].level, center, damage_mult))
+	return true
+
+
+func _new_blizzard_run(data: SkillData, skill_level_value: int, center: Vector2, damage_mult: float) -> Dictionary:
+	return {
 		"data": data,
 		"level": skill_level_value,
 		"center": center,
-		"left": int(data.params(skill_level_value).get("waves", 1)),
+		"left": blizzard_waves(data, skill_level_value),
 		"next": GameClock.now,
+		"mult": damage_mult,
 	}
 
 
+## 正在进行的、不站着引导的暴风雪有几轮
 func delegated_count() -> int:
-	return 0 if _delegated.is_empty() else 1
+	return _delegated.size()
 
 
 func _tick_delegated() -> void:
 	var now := GameClock.now
-	if _delegated.is_empty() or now < float(_delegated["next"]):
-		return
-	var data: SkillData = _delegated["data"]
-	var skill_level: int = _delegated["level"]
-	var center: Vector2 = _delegated["center"]
-	_delegated["left"] = int(_delegated["left"]) - 1
-	if int(_delegated["left"]) <= 0:
-		_delegated.clear()
-	else:
-		_delegated["next"] = maxf(float(_delegated["next"]) + _wave_interval(data, skill_level), now)
-	# 水元素中途死了，剩下的波照样落
-	SkillEffectsScript.blizzard_wave(self, data, skill_level, center)
+	# 这一帧到点的几轮：先从名单里摘出来再放。放的中间名单变了（英雄倒下清空、别的卡又加一轮）也不乱
+	var due: Array = []
+	for i in range(_delegated.size() - 1, -1, -1):
+		if now >= float(_delegated[i]["next"]):
+			due.append(_delegated[i])
+			_delegated.remove_at(i)
+	for run in due:
+		var data: SkillData = run["data"]
+		var skill_level: int = run["level"]
+		if int(run["left"]) > 1:
+			# 还没放完：下一波按"上一波原定的时刻 + 间隔"排，节拍不会一帧一帧往后漂；
+			# 卡了一下已经过了点，就从现在起算（不连着补波）
+			run["next"] = maxf(float(run["next"]) + _wave_interval(data, skill_level), now)
+			run["left"] = int(run["left"]) - 1
+			_delegated.append(run)
+		# 水元素中途死了，剩下的波照样落
+		SkillEffectsScript.blizzard_wave(self, data, skill_level, run["center"], float(run["mult"]))
+
+
+## 联动卡召出来的水元素（V5-01）：按召唤水元素现在的等级和数据算，血量和攻击再乘 scale
+## （暴雪唤潮是减半）。存活时间默认和普通的一样（技能的数据乘"悠长"的倍率），seconds 大于 0 就用它的。
+## 站的位置找空位放（会对齐到格子中心）。没学召唤水元素返回 null
+func spawn_link_summon(pos: Vector2, scale: float, seconds: float = -1.0):
+	var index := _skill_index("water_elemental")
+	if index < 0 or skills[index].level <= 0:
+		return null
+	var water: SkillRuntimeScript = skills[index]
+	var p := water.data.params(water.level)
+	var duration: float = seconds if seconds > 0.0 else float(p.get("duration", 60.0)) * skill_mod(water.data.key, "duration_mult")
+	var radius: float = float(DataRegistry.get_unit(water.data.summon_key).radius)
+	return SkillEffectsScript.spawn_summon(self, water.data.summon_key, int(p.get("summon_level", 1)),
+		World.find_free_spot(pos, radius), duration, scale)
 
 
 ## 深度冰冻（金卡）：记下 u 这次施法已经冻过。返回 true = 之前已经冻过（不要再冻）。

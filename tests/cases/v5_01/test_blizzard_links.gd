@@ -251,7 +251,7 @@ func test_free_blizzard() -> void:
 	ok(is_instance_valid(target), "事件之后再跑几帧，靶子还在")
 
 
-## 三轮同时放（一轮代放、两轮免费的，其中一轮伤害减半），各落各的：两个农民各挨 160，一个挨 80
+## 三轮同时放（一轮代放、两轮免费的，其中一轮伤害减半），各落各的：1 秒内都落完；两个农民各挨 160，一个挨 80
 func test_many_at_once() -> void:
 	var hero = await _hero(Vector2(400, 800), [BLIZZARD])
 	var centers: Array = [Vector2(1000, 400), Vector2(1000, 800), Vector2(1000, 1200)]
@@ -262,7 +262,9 @@ func test_many_at_once() -> void:
 	hero.start_free_blizzard(centers[1])
 	hero.start_free_blizzard(centers[2], 0.5)
 	eq(hero.delegated_count(), 3, "三轮同时落")
-	ok(await wait_until(func() -> bool: return hero.delegated_count() == 0, 120), "都落完了")
+	# 一轮 4 波要 0.75 秒。三轮是同时落的，1 秒内就该都落完；一轮放完再放下一轮的话，最后一轮要到
+	# 1.8 秒左右才落完（后开的那轮已经过了点，头两波会连着落）。原来等 2 秒，分不出来
+	ok(await wait_until(func() -> bool: return hero.delegated_count() == 0, 60), "三轮同时落：1 秒内都落完")
 	for i in 2:
 		ok(is_instance_valid(targets[i]), "第 %d 个靶子还在" % i)
 		if is_instance_valid(targets[i]):
