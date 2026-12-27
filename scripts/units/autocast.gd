@@ -5,6 +5,7 @@ extends Node
 ##   slow       女巫：减速射程内一个还没被减速的敌人
 ##   bloodlust  萨满：给射程内一个还没有嗜血的战斗单位加嗜血
 ## 每 SCAN_INTERVAL 秒找一次目标；法力不够就不放。参数在 data/skills.json 的 autocast 里。
+## 放成了发 World.unit_spell_cast（V5-03，英雄的联动卡听着）。force_cast() 是联动卡"法术回响"用的
 
 const Fx := preload("res://scripts/fx/fx.gd")
 
@@ -36,17 +37,31 @@ func _physics_process(delta: float) -> void:
 			continue
 		if unit.mana < float(data.get("mana", 0)) * unit.mana_cost_multiplier():
 			continue
-		var cast := false
-		match key:
-			"heal":
-				cast = _heal(data)
-			"slow":
-				cast = _slow(data)
-			"bloodlust":
-				cast = _bloodlust(data)
-		if cast:
+		if _cast(key, data):
 			unit.mana -= float(data.get("mana", 0)) * unit.mana_cost_multiplier()
 			_cooldowns[key] = GameClock.now + float(data.get("cooldown", 1.0))
+			World.unit_spell_cast.emit(unit, key)
+
+
+## 放一个法术：找得到目标、放成了返回 true。上面自己找目标的循环和 force_cast() 共用
+func _cast(key: String, data) -> bool:
+	match key:
+		"heal":
+			return _heal(data)
+		"slow":
+			return _slow(data)
+		"bloodlust":
+			return _bloodlust(data)
+	return false
+
+
+## 立刻再放一次 key 这个法术，不花蓝、不等冷却（联动卡"法术回响"，V5-03）。
+## 没找到目标返回 false。不发 unit_spell_cast：回响出来的这一下不算"队友放了一个法术"
+func force_cast(key: String) -> bool:
+	var data = DataRegistry.autocast.get(key)
+	if data == null or unit.dead:
+		return false
+	return _cast(key, data)
 
 
 ## 射程内、和本单位同阵营、还活着的单位

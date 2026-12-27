@@ -57,6 +57,7 @@ var stats: UnitStats
 var player: PlayerState
 var modifiers: StatSet             # 运行时属性：升级、buff、减速都加在这上面
 var autocast_mult: Dictionary = {} # 自动施法的倍率表（V3-09 队友科技写进来）：{"heal": 1.5}；空 = 没有加成
+var autocast: Node = null          # 自动施法的子节点（会放法术的单位才有）。V5-03 留个引用，联动卡"法术回响"用
 var state: int = State.IDLE
 var hp: float = 1.0
 var mana: float = 0.0
@@ -148,6 +149,13 @@ var link_taunt_ready_at: float = -1.0
 var _taunt_until: float = -1.0     # 被嘲讽到什么时候（嘲讽结束以后 _taunter 清空，所以看 _taunter 判断是不是被嘲讽着）
 var _taunter = null                # 嘲讽它的那个水元素（不标类型：它可能已经释放）
 var _taunt_saved: Dictionary = {}  # 被嘲讽前手里的命令，嘲讽结束以后放回去
+## 下一次可以因联动卡触发的游戏时间（V5-03，辉煌光环名下的两张卡）：-1 = 随时可以，触发了一次记成"当时 + 间隔"。
+## link_gate_ready_at 是紫罗兰之门（队友放法术时身边冒小水元素），link_echo_ready_at 是法术回响（免费再放一次）。
+## 两张卡各算各的。计时跟着单位走，不存进局内存档
+var link_gate_ready_at: float = -1.0
+var link_echo_ready_at: float = -1.0
+## true = 离英雄再远也不叫回来（紫罗兰之门在队友身旁冒出来的小水元素，站在冒出来的地方）
+var summon_stays: bool = false
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +231,7 @@ func _ready() -> void:
 	apply_upgrades()
 	# 数据的 abilities 里列了自动施法的技能（牧师治疗、女巫减速、萨满嗜血），挂一个自动施法组件
 	if not stats.abilities.is_empty():
-		var autocast: Node = AutocastScript.new()
+		autocast = AutocastScript.new()
 		autocast.name = "Autocast"
 		add_child(autocast)
 	_separation_index = World.units.size()
@@ -1180,6 +1188,14 @@ func heal(amount: float) -> void:
 	if dead:
 		return
 	hp = minf(max_hp(), hp + amount)
+
+
+## 闪一下白（联动卡"法术回响"，V5-03）：和出手时那一下是同一套，到点在 _tick_common() 里自己复原
+func flash(seconds: float = 0.15) -> void:
+	if dead:
+		return
+	body_sprite.modulate = Color(_base_modulate.r * 1.6, _base_modulate.g * 1.6, _base_modulate.b * 1.6)
+	_attack_flash_time = seconds
 
 
 func die(killer: Node) -> void:

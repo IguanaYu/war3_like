@@ -86,6 +86,7 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 func _ready() -> void:
 	_spawn_pos = global_position
 	World.unit_died.connect(_on_unit_died)
+	World.unit_spell_cast.connect(_on_unit_spell_cast)
 	super._ready()
 
 
@@ -741,6 +742,9 @@ func _tick_summons(delta: float) -> void:
 			continue
 		if s.is_attacking() or dead:
 			continue
+		# 紫罗兰之门在队友身旁冒出来的小水元素站在原地，不叫回来（V5-03）
+		if s.summon_stays:
+			continue
 		if s.global_position.distance_to(global_position) > FOLLOW_DISTANCE:
 			s.issue_move(global_position + Vector2.from_angle(TAU * float(i % 3) / 3.0) * 60.0)
 	# 授能光环（金卡"授能"）：活着的水元素给身边的同阵营普通单位和工人加移速（不含英雄自己），
@@ -800,6 +804,25 @@ func _is_split_child(u) -> bool:
 ## 有单位没了：联动卡里"水元素没了""水元素打死了人"从这里进（V5-02）
 func _on_unit_died(unit, killer) -> void:
 	SkillLinks.on_unit_died(self, unit, killer)
+
+
+## 有单位放成了一个法术（自动施法发的 World.unit_spell_cast）：联动卡里"光环里的队友放了一个法术"
+## 从这里进（V5-03，紫罗兰之门、法术回响）
+func _on_unit_spell_cast(unit, key) -> void:
+	SkillLinks.on_ally_spell_cast(self, unit, key)
+
+
+## unit 现在在不在辉煌光环里（V5-03）：光环学了、英雄没倒下、unit 活着、和英雄同阵营、
+## 不是英雄自己、离英雄不超过光环现在的半径。_tick_aura() 回蓝的那一圈就是它
+func aura_covers(unit) -> bool:
+	var index := _skill_index("brilliance_aura")
+	if dead or index < 0 or skills[index].level == 0:
+		return false
+	if unit == null or not is_instance_valid(unit) or unit == self or unit.dead:
+		return false
+	if unit.player == null or player == null or unit.player.team != player.team:
+		return false
+	return unit.global_position.distance_to(global_position) <= skill_radius(skills[index].data)
 
 
 ## 联动卡里按时间走的（V5-02）：每个活着的水元素到了可以嘲讽的时刻就看一眼身边。英雄倒下期间不看

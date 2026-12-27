@@ -9,6 +9,7 @@ signal unit_spawned(unit: Node)
 signal unit_trained(building: Node, unit: Node)
 signal unit_damaged(unit: Node, amount: float, source: Node)
 signal unit_died(unit: Node, killer: Node)
+signal unit_spell_cast(unit: Node, key: String)   # 普通单位的自动施法放成了一个法术（V5-03）
 signal building_spawned(building: Node)
 signal building_completed(building: Node)
 signal building_damaged(building: Node, amount: float, source: Node)

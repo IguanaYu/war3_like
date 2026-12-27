@@ -148,6 +148,12 @@
    "mods": {"water_elemental": {"kill_attack": 2}}},
   "water_mirror": {"key": "water_mirror", "name_cn": "镜像", "skill": "water_elemental", "rarity": "gold",
    "desc": "水元素继承英雄装备加成的一半：血量、护甲、攻击、回血、移速，法力不算。",
-   "mods": {"water_elemental": {"inherit_items": {"share": 0.5}}}}
+   "mods": {"water_elemental": {"inherit_items": {"share": 0.5}}}},
+  "aura_gate": {"key": "aura_gate", "name_cn": "紫罗兰之门", "skill": "brilliance_aura", "rarity": "gold", "requires": "water_elemental",
+   "desc": "光环里的队友（英雄自己不算）每放一个法术，身边冒出一个小水元素，活 15 秒。",
+   "mods": {"brilliance_aura": {"ally_cast_summon": {"scale": 0.3, "seconds": 15, "cooldown": 15}}}},
+  "aura_echo": {"key": "aura_echo", "name_cn": "法术回响", "skill": "brilliance_aura", "rarity": "gold",
+   "desc": "光环里的队友放完一个法术，立刻免费再放一次，每个队友 15 秒最多一次。",
+   "mods": {"brilliance_aura": {"ally_cast_echo": {"cooldown": 15}}}}
  }
 }

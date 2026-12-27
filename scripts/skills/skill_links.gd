@@ -2,13 +2,15 @@ extends RefCounted
 ## 技能联动卡（V5）：卡和卡之间自己触发的那些效果，设计在 docs/design/大法师技能联动卡设计.md。
 ## 每张卡只做一件事——一个"什么时候"接一个"发生什么"。"什么时候"到了的地方（hero.gd 的施放、
 ## skill_effects.gd 的每一波和每一次命中、单位没了（hero.gd 听 World.unit_died）、召唤物刚出来（skill_effects.gd
-## 的 spawn_summon_unit）、水元素到了可以嘲讽的时刻（hero.gd 每帧查））调一下这里的函数。
+## 的 spawn_summon_unit）、水元素到了可以嘲讽的时刻（hero.gd 每帧查）、光环里的队友放了一个法术
+## （hero.gd 听 World.unit_spell_cast））调一下这里的函数。
 ## 拿没拿卡、卡上的数是多少，都从英雄的技能倍率表里读（skill_value / skill_mod），用到的时候才读，
 ## 所以调数值页面改了立刻生效。
 ##
 ## "施放"和"落下"分开（设计文档第 3 节）：施放 = 玩家放出去的那一次（扣蓝、进冷却，水元素代放也算）；
 ## 落下 = 任何一轮冰雨落下来（玩家放的、别的卡免费放出来的，都算）。
 ## 免费的暴风雪不走 cast_skill()，所以只触发"落下"的、不触发"施放"的，不会无限循环。
+## 回响出来的那一下（autocast.force_cast()）也不发"放了一个法术"的事件，道理一样。
 ##
 ## 这里不 preload skill_effects.gd（它 preload 本脚本），要造召唤物、放暴风雪都通过 hero 的方法，
 ## 免得两个脚本互相引用。
@@ -17,6 +19,7 @@ const Fx := preload("res://scripts/fx/fx.gd")
 
 const BLIZZARD := "blizzard"
 const WATER_ELEMENTAL := "water_elemental"
+const AURA := "brilliance_aura"
 const SUMMON_OFFSET_PX := 90.0   # 暴雪唤潮：多出来的水元素站在离落点这么远的地方（朝英雄那一侧）
 
 
@@ -129,6 +132,33 @@ static func on_summon_spawned(hero, unit) -> void:
 		unit.add_timed_modifier("link_blood", "attack_cooldown", 0.0, 1.0 / float(buff_dict.get("haste", 1.5)), seconds)
 		unit.add_timed_modifier("link_blood", "hp_regen", float(buff_dict.get("regen", 5.0)), 1.0, seconds)
 	hero.refresh_summon_mirror()
+
+
+## 光环里的队友放了一个法术（hero.gd 听着 World.unit_spell_cast；不在光环里的、英雄倒下了的，hero.aura_covers() 已经拦掉）。
+## 先紫罗兰之门、后法术回响，两张卡各算各的时间。紫罗兰之门：在这个队友身旁冒一个小水元素，血量和攻击乘 scale，
+## 活 seconds 秒，站在冒出来的地方；每个队友 cooldown 秒最多一次，造出来了才记（没学召唤水元素时造不出来）。
+## 法术回响：不花蓝、不等冷却再放一次同一个法术，放成了才记 cooldown，并且让它闪一下白、冒"回响"；
+## 没找到目标不记，下一次有目标还能回响。回响出来的那一下 force_cast() 不发事件，不会再到这里
+static func on_ally_spell_cast(hero, unit, key) -> void:
+	if not hero.aura_covers(unit):
+		return
+	var now := GameClock.now
+	var gate = hero.skill_value(AURA, "ally_cast_summon")
+	if gate is Dictionary and now >= unit.link_gate_ready_at:
+		var gate_dict: Dictionary = gate
+		var small = hero.spawn_link_summon(unit.global_position + Vector2(0.0, 44.0),
+			float(gate_dict.get("scale", 0.3)), float(gate_dict.get("seconds", 15.0)))
+		if small != null:
+			small.summon_stays = true
+			unit.link_gate_ready_at = now + float(gate_dict.get("cooldown", 15.0))
+	var echo = hero.skill_value(AURA, "ally_cast_echo")
+	if not (echo is Dictionary) or now < unit.link_echo_ready_at or unit.autocast == null:
+		return
+	var echo_dict: Dictionary = echo
+	if unit.autocast.force_cast(String(key)):
+		unit.link_echo_ready_at = now + float(echo_dict.get("cooldown", 15.0))
+		unit.flash()
+		Fx.text(unit.global_position - Vector2(0.0, unit.sprite_height()), "回响", Fx.HOLY)
 
 
 ## 这个单位是这个英雄的召唤物（可能已经死了、还没被清出名单）
