@@ -166,7 +166,8 @@ static func on_ally_spell_cast(hero, unit, key) -> void:
 
 ## 群体传送落地（V5-04，skill_effects._mass_teleport 的末尾调）。风雪随行：在落点免费放一轮完整的暴风雪，
 ## 伤害乘卡上的 damage_mult——它算"落下"不算"施放"（hero.start_free_blizzard 不走 cast_skill），放成了冒"风雪"。
-## 时间扭曲：之后 seconds 秒里暴风雪和召唤水元素不看冷却（记在 hero.link_warp_until），冒"时间扭曲"
+## 时间扭曲：之后 seconds 秒里暴风雪和召唤水元素不看冷却（记在 hero.link_warp_until），冒"时间扭曲"。
+## 两个词都从落点往上排（英雄多半站在落点旁 70 像素处，跟着英雄走会压到据点的名字上）
 static func on_teleport(hero, dest: Vector2) -> void:
 	var landing = hero.skill_value(TELEPORT, "landing_blizzard")
 	if landing is Dictionary and hero.start_free_blizzard(dest, float((landing as Dictionary).get("damage_mult", 1.0))):
@@ -174,7 +175,7 @@ static func on_teleport(hero, dest: Vector2) -> void:
 	var warp = hero.skill_value(TELEPORT, "warp_window")
 	if warp is Dictionary:
 		hero.link_warp_until = GameClock.now + float((warp as Dictionary).get("seconds", 4.0))
-		Fx.text(hero.global_position - Vector2(0.0, hero.sprite_height()), "时间扭曲", Fx.TELEPORT)
+		Fx.text(dest - Vector2(0.0, 88.0), "时间扭曲", Fx.TELEPORT)
 
 
 ## 这个单位是这个英雄的召唤物（可能已经死了、还没被清出名单）

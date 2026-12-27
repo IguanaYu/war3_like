@@ -170,6 +170,15 @@ func _flags() -> Array:
 	return result
 
 
+## 那一面营地旗帜。不是正好一面就先记一条失败、返回 null（调用的地方要就此打住，不去取下标）
+func _the_flag():
+	var flags := _flags()
+	if flags.size() != 1:
+		fail("应该正好有一面营地旗帜，现在 %d 面" % flags.size())
+		return null
+	return flags[0]
+
+
 func _living(hero) -> Array:
 	var result: Array = []
 	for s in hero.summons:
@@ -381,7 +390,9 @@ func test_flag_blocks_nothing_and_is_untargetable() -> void:
 	var hero = await _hero([])
 	var camp = await _camp()
 	await _hero_clears(hero, camp)
-	var flag = _flags()[0]
+	var flag = _the_flag()
+	if flag == null:
+		return
 	hero.teleport_to(HERO_POS)
 	var foe = World.spawn_unit("or_grunt", enemy, CAMP_POS + Vector2(200.0, 0.0))
 	foe.teleport_to(CAMP_POS + Vector2(200.0, 0.0))
@@ -389,7 +400,10 @@ func test_flag_blocks_nothing_and_is_untargetable() -> void:
 	var hp_before: float = flag.hp
 	flag.take_damage(99999.0, foe, "spell", true)
 	await frames(2)
-	ok(not flag.dead and is_instance_valid(flag), "打了 99999 也没死")
+	if not is_instance_valid(flag):
+		fail("旗帜挨了 99999 伤害就没了：标记建筑不能被打")
+		return
+	ok(not flag.dead, "打了 99999 也没死")
 	near(flag.hp, hp_before, 0.001, "血没变")
 	ok(World.buildings.has(flag), "还在建筑名单里")
 	eq(World.nearest_hostile_building(foe.global_position, 2000.0, enemy), null, "敌人找最近的敌方建筑：没有")
@@ -409,10 +423,12 @@ func test_flag_never_frees_a_solid_cell() -> void:
 	var hero = await _hero([])
 	var camp = await _camp()
 	await _hero_clears(hero, camp)
-	eq(_flags().size(), 1, "旗帜放出来了")
+	var flag = _the_flag()
+	if flag == null:
+		return
 	ok(PathGrid.is_solid(cell), "放上旗帜：那一格还是实心的")
 	# 读档时撤建筑走的是这个
-	LevelSaveScript.new()._remove_building_quietly(_flags()[0])
+	LevelSaveScript.new()._remove_building_quietly(flag)
 	await frames(1)
 	eq(_flags().size(), 0, "撤掉了")
 	ok(PathGrid.is_solid(cell), "撤掉旗帜：那一格还是实心的")
@@ -435,7 +451,9 @@ func test_flag_is_a_teleport_target() -> void:
 	eq(hero.cannot_cast_reason(TELEPORT, CAMP_POS, null), "要点一个己方单位或建筑", "清营以前对着营地中心放不出来")
 	ok(not hero.cast_skill(TELEPORT, CAMP_POS, null), "没放出来")
 	await _hero_clears(hero, camp)
-	var flag = _flags()[0]
+	var flag = _the_flag()
+	if flag == null:
+		return
 	eq(World.pick_ally_at(CAMP_POS, 20.0, ally), flag, "点营地中心：旗帜")
 	eq(World.pick_ally_at(CAMP_POS + Vector2(0.0, -50.0), 20.0, ally), flag, "点中心上方 50（旗子那儿）：也是旗帜")
 	eq(World.pick_ally_at(CAMP_POS + Vector2(0.0, -(FLAG_PICK_RADIUS + 10.0)), 20.0, ally), null, "再远就选不到了")
@@ -491,7 +509,9 @@ func test_save_keeps_flag_and_old_save_gets_one() -> void:
 	var again = _camp_of(game, "std_near")
 	ok(again != null and again.is_captured and again.captured_by == game.ally_player(), "读出来据点还是己方清掉的")
 	eq(_flags().size(), 1, "旧档读出来补了一面旗帜")
-	ok(again != null and _flags()[0].cells.position == PathGrid.to_cell(again.global_position), "补在营地中心那一格")
+	if _flags().is_empty():
+		return
+	ok(_flags()[0].cells.position == PathGrid.to_cell(again.global_position), "补在营地中心那一格")
 
 
 func _saved_flags(state: Dictionary) -> Array:
