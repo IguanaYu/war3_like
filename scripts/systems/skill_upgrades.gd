@@ -390,6 +390,8 @@ func _grant_locked(card_key: String) -> bool:
 func _apply_mods() -> void:
 	if game != null and game.hero != null and is_instance_valid(game.hero):
 		game.hero.set_source_mods("cards", card_mods())
+		# 镜像卡（V5-02）是拿到以后对活着的水元素重算一遍的，拿到时、调数值以后都要跟一遍
+		game.hero.refresh_summon_mirror()
 
 
 ## 选走一张的战报（总览 3.4：来源 ID 用 card:<卡 key>，两行是稀有度和效果）

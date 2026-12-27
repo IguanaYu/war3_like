@@ -22,6 +22,7 @@ const UnitScript := preload("res://scripts/units/unit.gd")
 
 const FOLLOW_DISTANCE := 200.0      # 召唤物离英雄超过这么远就跟上来
 const MIN_RESPAWN_SECONDS := 3.0    # 复活时间最短这么多（天赋减不到比它更短）
+const MIRROR_STATS := ["max_hp", "armor", "attack_damage", "hp_regen", "move_speed"]   # 镜像卡：水元素继承英雄装备的这几项
 
 var hero_stats: HeroStats
 var level: int = 1
@@ -84,6 +85,7 @@ func setup(stats_key: String, owner_player: PlayerState) -> void:
 
 func _ready() -> void:
 	_spawn_pos = global_position
+	World.unit_died.connect(_on_unit_died)
 	super._ready()
 
 
@@ -100,11 +102,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _tick_common(delta: float) -> void:
+	# 每秒回血（恢复戒指）在父类里按帧结算，召唤物也一样有
 	super._tick_common(delta)
-	# 装备的每秒回血（恢复戒指），和父类的回蓝一样按帧结算。死了不进来（_physics_process 提前返回）
-	var regen := modifiers.get_value("hp_regen")
-	if regen > 0.0:
-		hp = minf(max_hp(), hp + regen * delta)
 	for s in skills:
 		s.tick(delta)
 	# "再放一次"的窗口到点没放第二下：从这一刻起进正常冷却
@@ -117,6 +116,7 @@ func _tick_common(delta: float) -> void:
 	_tick_delegated()
 	_tick_aura(delta)
 	_tick_summons(delta)
+	_tick_summon_links()
 
 
 func _tick_state(delta: float) -> void:
@@ -795,6 +795,47 @@ func _is_split_child(u) -> bool:
 		if s == u:
 			return true
 	return false
+
+
+## 有单位没了：联动卡里"水元素没了""水元素打死了人"从这里进（V5-02）
+func _on_unit_died(unit, killer) -> void:
+	SkillLinks.on_unit_died(self, unit, killer)
+
+
+## 联动卡里按时间走的（V5-02）：每个活着的水元素到了可以嘲讽的时刻就看一眼身边。英雄倒下期间不看
+func _tick_summon_links() -> void:
+	var now := GameClock.now
+	for s in summons:
+		if is_instance_valid(s) and not s.dead and now >= s.link_taunt_ready_at:
+			SkillLinks.on_summon_taunt_ready(self, s)
+
+
+## 镜像（联动卡，V5-02）：活着的水元素继承英雄装备加成的 share（MIRROR_STATS 这几项，法力不算）。
+## 先把它们身上的全撤掉再按现在的装备重算，所以拿到卡、换装备、调数值以后都调它
+func refresh_summon_mirror() -> void:
+	var inherit = skill_value("water_elemental", "inherit_items")
+	var share: float = float((inherit as Dictionary).get("share", 0.5)) if inherit is Dictionary else 0.0
+	var totals := {}
+	for stat in MIRROR_STATS:
+		var flat := 0.0
+		var mult := 1.0
+		for entry in modifiers.get_modifier_entries(stat):
+			if String(entry["source"]).begins_with("item:"):
+				flat += float(entry["flat"])
+				mult *= float(entry["mult"])
+		# 倍率只算超出 1 的那一部分的 share（装备 +10%，一半就是 +5%）
+		totals[stat] = [flat * share, 1.0 + (mult - 1.0) * share]
+	for s in summons:
+		if not is_instance_valid(s) or s.dead:
+			continue
+		s.modifiers.remove_source("link_mirror")
+		var old_max: float = s.max_hp()
+		for stat in totals:
+			if float(totals[stat][0]) != 0.0 or float(totals[stat][1]) != 1.0:
+				s.modifiers.add_modifier("link_mirror", stat, float(totals[stat][0]), float(totals[stat][1]))
+		# 血量上限涨了多少当前血量就加多少，降了压回上限以内（和英雄换装备一样）
+		s.hp = minf(s.max_hp(), s.hp + maxf(0.0, s.max_hp() - old_max))
+		s.overlay.queue_redraw()
 
 
 # ---------------------------------------------------------------------------

@@ -220,7 +220,9 @@
       "avatar_save": "天神下凡 · 节省", "avatar_lasting": "天神下凡 · 持久", "avatar_swift": "天神下凡 · 疾行",
       "avatar_quick": "天神下凡 · 快速化身", "blizzard_deepfreeze": "暴风雪 · 深度冰冻", "water_split": "召唤水元素 · 分裂",
       "blizzard_calltide": "暴风雪 · 暴雪唤潮", "blizzard_endless": "暴风雪 · 无尽风雪", "blizzard_flow": "暴风雪 · 川流不息",
-      "blizzard_temper": "暴风雪 · 寒冰淬体", "blizzard_arcane": "暴风雪 · 奥术洪流"}},
+      "blizzard_temper": "暴风雪 · 寒冰淬体", "blizzard_arcane": "暴风雪 · 奥术洪流",
+      "water_taunt": "召唤水元素 · 惊涛骇浪", "water_avalanche": "召唤水元素 · 冰消雪崩", "water_many": "召唤水元素 · 弱水三千",
+      "water_blood": "召唤水元素 · 冰冷血脉", "water_hunter": "召唤水元素 · 潮汐猎人", "water_mirror": "召唤水元素 · 镜像"}},
      "items": [
       {"path": "mods.*.*", "name_cn": "效果", "min": 0.01,
        "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
@@ -236,7 +238,10 @@
         "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率",
         "waves_add": "多下几波", "cast_summon": "施放暴风雪时多召一个水元素", "wave_cooldown_cut": "每落一波给召唤水元素减几秒冷却",
         "hit_temper": "每命中一个敌人给附近的水元素加生命上限", "hit_mana": "每命中一个敌人回几点蓝",
-        "scale": "血量和攻击的倍率（0.5 = 一半）", "hp": "每次生命上限加几点"}},
+        "taunt": "定时嘲讽", "death_blizzard": "水元素没了时放的那一轮暴风雪", "count_add": "每次召唤多召几个",
+        "summon_buff": "水元素刚被召出来时的加成", "kill_attack": "每打死一个敌人攻击加几点", "inherit_items": "继承英雄的装备加成",
+        "scale": "血量和攻击的倍率（0.5 = 一半）", "hp": "每次生命上限加几点",
+        "interval": "每隔几秒嘲讽一次", "haste": "攻速倍率（1.5 = 快 50%）", "regen": "每秒回几点血", "share": "继承几成（0.5 = 一半）"}},
       {"path": "mods.*.*.*", "name_cn": "效果", "min": 0.01,
        "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
         "brilliance_aura": "辉煌光环", "mass_teleport": "群体传送", "avatar": "天神下凡",
@@ -251,7 +256,10 @@
         "ratio": "中心占半径的比例", "count": "分裂成几个", "hp_mult": "分裂体血量倍率",
         "waves_add": "多下几波", "cast_summon": "施放暴风雪时多召一个水元素", "wave_cooldown_cut": "每落一波给召唤水元素减几秒冷却",
         "hit_temper": "每命中一个敌人给附近的水元素加生命上限", "hit_mana": "每命中一个敌人回几点蓝",
-        "scale": "血量和攻击的倍率（0.5 = 一半）", "hp": "每次生命上限加几点"}}
+        "taunt": "定时嘲讽", "death_blizzard": "水元素没了时放的那一轮暴风雪", "count_add": "每次召唤多召几个",
+        "summon_buff": "水元素刚被召出来时的加成", "kill_attack": "每打死一个敌人攻击加几点", "inherit_items": "继承英雄的装备加成",
+        "scale": "血量和攻击的倍率（0.5 = 一半）", "hp": "每次生命上限加几点",
+        "interval": "每隔几秒嘲讽一次", "haste": "攻速倍率（1.5 = 快 50%）", "regen": "每秒回几点血", "share": "继承几成（0.5 = 一半）"}}
      ]
     }
    ]

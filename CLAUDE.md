@@ -109,7 +109,8 @@ PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的�
 - 看不到单位、或者东西被盖住了：存一张截图，先查 `z_index`（地面 -10、营地 -5、营地装饰 -4、单位 0、特效 2 到 4）。
 - 右上角有界面挡着战场：V3-22 起右上角平时是空的（指令区在右下，面板贴着它往上弹、点了才出来）。跑 `tools\verify.bat v3_22`，坐标都在 `scripts/ui/ui_theme.gd` 的 `CONSOLE`；叠在这一列里的面板要互相收起，见速查索引的易错点。
 - 敌人的驻军被打了不还手、追得太远或太近：驻军只在两种情况下动——兽族的建筑挨打（援护半径 `garrison.call_px`，V3-21）、驻军自己挨打（追击半径 `garrison.chase_px`，V4-01），两个数都在 `data/constants.json`，调数值页面“规则参数 → 守军援护”能改、立刻生效。平时的索敌范围很小（前哨 128），没被打到就不动。**兽族的普通兵和友军的兵挨打不还手是已知的**（V4-01 只做驻军），不是坏了。规则在 `scripts/ai/enemy_wave_controller.gd`，跑 `tools\verify.bat v4_01`。
-- 联动卡抽不到，或者效果没触发：效果用到另一个技能的卡，那个技能学了才进池（卡上的 `requires`）；玩家放出去的暴风雪才触发暴雪唤潮，别的卡免费放出来的不触发。效果都在 `scripts/skills/skill_links.gd`，钩子在 `scripts/units/hero.gd` 的 `cast_skill()` 末尾和 `scripts/skills/skill_effects.gd` 的 `blizzard_wave()`。规格 [V5 总览](docs/plans/v5/00_总览.md)，跑 `tools\verify.bat v5_01`。
+- 联动卡抽不到，或者效果没触发：效果用到另一个技能的卡，那个技能学了才进池（卡上的 `requires`）；玩家放出去的暴风雪才触发暴雪唤潮，别的卡免费放出来的不触发。效果都在 `scripts/skills/skill_links.gd`，钩子在 `scripts/units/hero.gd` 的 `cast_skill()` 末尾、`_on_unit_died()`、`_tick_summon_links()` 和 `scripts/skills/skill_effects.gd` 的 `blizzard_wave()`、`spawn_summon_unit()`。规格 [V5 总览](docs/plans/v5/00_总览.md)，跑 `tools\verify.bat v5_01`。
+- 水元素不嘲讽、敌人突然转头去打水元素、水元素没了没放暴风雪：嘲讽在 `scripts/skills/skill_links.gd` 的 `on_summon_taunt_ready()` 和 `scripts/units/unit.gd` 的 `apply_taunt()`、`_tick_taunt()`（身边 250 像素内没有敌人不放；正在回巢的营地守卫不吃嘲讽）；冰消雪崩在 `on_unit_died()`（英雄听着 `World.unit_died`，英雄倒下、暴风雪没学时不放）。规格 [V5-02](docs/plans/v5/02_水元素六张.md)，跑 `tools\verify.bat v5_02`。
 - 调数值页面打不开：带窗口运行时看控制台有没有 `TUNING PAGE:` 这一行。没有就是无头运行、导出版，或者加了 `--tuning=off`；端口被占会往后挪，网址以打印出来的为准。
 - 页面改了数值，游戏里没变：先看那一项标的是不是"重开本局生效"。标着"立刻生效"却没变，多半是那个系统开局时抄了一份、又没有 `refresh_from_data()`，按 `docs/design/数值调整方案.md` 第 4 节处理。
 - 规格把数据文件整份替换之后，控制台出现 `TUNING: … 不在可调目录里，忽略了`，或者页面提示"底表已变"：是玩家以前用页面保存过的旧路径，预期行为，不用修。

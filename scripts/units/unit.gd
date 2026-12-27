@@ -141,6 +141,13 @@ var summon_damage_scale: float = 1.0
 ## 寒冰淬体（联动卡，V5-01）攒下的层数：暴风雪每打中一个敌人，落点附近的水元素生命上限 +1。
 ## 层数跟着单位走，它没了就清零（召唤物不存进局内存档）
 var link_temper_stacks: int = 0
+## 潮汐猎人（联动卡，V5-02）攒下的层数：自己每打死一个敌人加一层，攻击跟着涨；它没了就清零
+var link_kill_stacks: int = 0
+## 下一次可以嘲讽的游戏时间（惊涛骇浪，V5-02）：-1 = 随时可以，放了一次记成"当时 + 间隔"
+var link_taunt_ready_at: float = -1.0
+var _taunt_until: float = -1.0     # 被嘲讽到什么时候（嘲讽结束以后 _taunter 清空，所以看 _taunter 判断是不是被嘲讽着）
+var _taunter = null                # 嘲讽它的那个水元素（不标类型：它可能已经释放）
+var _taunt_saved: Dictionary = {}  # 被嘲讽前手里的命令，嘲讽结束以后放回去
 
 
 # ---------------------------------------------------------------------------
@@ -264,11 +271,17 @@ func _tick_common(delta: float) -> void:
 	_slow_mult = _slow_value if GameClock.now < _slow_until else 1.0
 	if max_mana() > 0.0 and mana < max_mana():
 		mana = minf(max_mana(), mana + modifiers.get_value("mana_regen") * delta)
+	# 每秒回血（英雄装备的恢复戒指、联动卡冰冷血脉）按帧结算；死了的不进来
+	var regen := modifiers.get_value("hp_regen")
+	if regen > 0.0:
+		hp = minf(max_hp(), hp + regen * delta)
 	_tick_timed_effects()
 
 
 ## 按状态推进。工人覆盖了它来接管行为；英雄（PR5）在 super 之前处理技能
 func _tick_state(delta: float) -> void:
+	if _tick_taunt(delta):
+		return
 	if camp_guard != null and is_instance_valid(camp_guard):
 		_tick_camp_guard(delta)
 		return
@@ -768,6 +781,112 @@ func _after_target_lost() -> void:
 		_path_to(guard_pos)
 	else:
 		_set_idle()
+
+
+# ---------------------------------------------------------------------------
+# 被嘲讽（联动卡"惊涛骇浪"，V5-02）
+# ---------------------------------------------------------------------------
+
+## 被嘲讽 seconds 秒：这段时间只打 taunter。返回 false = 不吃嘲讽（死了的、不战斗的、正在回巢的
+## 营地守卫、不在营地追击边界内的）。原来的命令记在 _taunt_saved 里，嘲讽结束以后接着执行；
+## 已经被嘲讽着就只换嘲讽者和时间
+func apply_taunt(taunter, seconds: float) -> bool:
+	if dead or stats == null or not stats.can_fight:
+		return false
+	if is_instance_valid(camp_guard) and (camp_guard_returning or not camp_guard.is_guard_target_allowed(taunter, false)):
+		return false
+	if _taunter == null:
+		_taunt_saved = _taunt_snapshot()
+	_taunt_until = GameClock.now + seconds
+	_taunter = taunter
+	if is_instance_valid(camp_guard):
+		# 营地守卫只换目标：走还是打、出了追击边界回巢，都还是营地的规矩管
+		camp_guard_attacker = taunter
+		_begin_attack(taunter, true)
+		return true
+	_turn_to_taunter()
+	return true
+
+
+func _tick_taunt(delta: float) -> bool:
+	if GameClock.now >= _taunt_until:
+		if _taunter != null:
+			_end_taunt()
+		return false
+	if not _target_valid(_taunter):
+		_end_taunt()
+		return false
+	if is_instance_valid(camp_guard):
+		return false
+	# 嘲讽期间被别的命令改了状态或目标：那是新命令，记下来替换掉原来的，嘲讽结束以后执行它
+	if attack_target != _taunter or state != State.ATTACK:
+		_taunt_saved = _taunt_snapshot()
+		_turn_to_taunter()
+	_engage(delta, true)
+	return true
+
+
+## 嘲讽结束：把原来的命令放回去。原来的目标已经没了的，照"目标丢了"处理；
+## 原来待命的，被拽离了站岗点就走回去
+func _end_taunt() -> void:
+	_taunt_until = -1.0
+	_taunter = null
+	var saved: Dictionary = _taunt_saved
+	_taunt_saved = {}
+	if saved.is_empty():
+		return
+	if is_instance_valid(camp_guard):
+		# 守卫交还给营地：下一帧按营地的规矩重新选目标，离站岗点远了就回巢
+		camp_guard_attacker = saved["attacker"]
+		_drop_target()
+		return
+	move_dest = saved["dest"]
+	path_goal = saved["goal"]
+	move_path = saved["path"]
+	_relax_arrive = saved["relax"]
+	attack_target = saved["target"]
+	_auto_acquired = saved["auto"]
+	_attack_move_engaged = saved["engaged"]
+	state = saved["state"]
+	_repath_timer = 0.0
+	if _target_valid(attack_target):
+		return
+	match state:
+		State.MOVE, State.RETURN:
+			pass
+		State.ATTACK, State.ATTACK_MOVE:
+			_after_target_lost()
+		_:
+			if global_position.distance_to(guard_pos) > 24.0:
+				state = State.RETURN
+				_path_to(guard_pos)
+			else:
+				_set_idle()
+
+
+## 现在手里的命令。路径拷一份：原来那个数组以后被改了也不受影响
+func _taunt_snapshot() -> Dictionary:
+	return {
+		"state": state,
+		"target": attack_target,
+		"auto": _auto_acquired,
+		"engaged": _attack_move_engaged,
+		"dest": move_dest,
+		"goal": path_goal,
+		"path": move_path.duplicate(),
+		"relax": _relax_arrive,
+		"attacker": camp_guard_attacker,
+	}
+
+
+## 丢下手里的路径，回过头来打嘲讽者；不算自动索敌来的，所以不受追击距离限制
+func _turn_to_taunter() -> void:
+	attack_target = _taunter
+	_auto_acquired = false
+	_attack_move_engaged = false
+	move_path = PackedVector2Array()
+	_repath_timer = 0.0
+	state = State.ATTACK
 
 
 func _attack_range() -> float:

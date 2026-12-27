@@ -130,6 +130,24 @@
    "mods": {"blizzard": {"hit_temper": {"radius": 300, "hp": 1}}}},
   "blizzard_arcane": {"key": "blizzard_arcane", "name_cn": "奥术洪流", "skill": "blizzard", "rarity": "blue",
    "desc": "暴风雪每打中一个敌人，英雄回 2 点蓝。",
-   "mods": {"blizzard": {"hit_mana": 2}}}
+   "mods": {"blizzard": {"hit_mana": 2}}},
+  "water_taunt": {"key": "water_taunt", "name_cn": "惊涛骇浪", "skill": "water_elemental", "rarity": "gold",
+   "desc": "水元素每 8 秒嘲讽一次，周围 250 以内的敌人会转过来打它，持续 3 秒。",
+   "mods": {"water_elemental": {"taunt": {"radius": 250, "interval": 8, "seconds": 3}}}},
+  "water_avalanche": {"key": "water_avalanche", "name_cn": "冰消雪崩", "skill": "water_elemental", "rarity": "gold", "requires": "blizzard",
+   "desc": "水元素死亡或到期消失时，在原地免费放一轮完整的暴风雪。小水元素也算。",
+   "mods": {"water_elemental": {"death_blizzard": {"damage_mult": 1.0}}}},
+  "water_many": {"key": "water_many", "name_cn": "弱水三千", "skill": "water_elemental", "rarity": "gold",
+   "desc": "每次召唤多召 2 个水元素，水元素的生命 -30%。",
+   "mods": {"water_elemental": {"count_add": 2, "summon_hp_mult": 0.7}}},
+  "water_blood": {"key": "water_blood", "name_cn": "冰冷血脉", "skill": "water_elemental", "rarity": "blue",
+   "desc": "水元素被召出来后的 20 秒里，攻速 +50%，每秒回 5 点血。",
+   "mods": {"water_elemental": {"summon_buff": {"seconds": 20, "haste": 1.5, "regen": 5}}}},
+  "water_hunter": {"key": "water_hunter", "name_cn": "潮汐猎人", "skill": "water_elemental", "rarity": "blue",
+   "desc": "水元素每打死一个敌人，攻击 +2；它死了就清零。",
+   "mods": {"water_elemental": {"kill_attack": 2}}},
+  "water_mirror": {"key": "water_mirror", "name_cn": "镜像", "skill": "water_elemental", "rarity": "gold",
+   "desc": "水元素继承英雄装备加成的一半：血量、护甲、攻击、回血、移速，法力不算。",
+   "mods": {"water_elemental": {"inherit_items": {"share": 0.5}}}}
  }
 }

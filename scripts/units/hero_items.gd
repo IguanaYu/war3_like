@@ -80,6 +80,8 @@ func apply_all() -> void:
 	hero.hp = minf(hero.max_hp(), hero.hp + maxf(0.0, hero.max_hp() - old_max_hp))
 	hero.mana = minf(hero.max_mana(), hero.mana + maxf(0.0, hero.max_mana() - old_max_mana))
 	hero.overlay.queue_redraw()
+	# 镜像卡（V5-02）：活着的水元素继承装备加成的一半，换了装备跟着变
+	hero.refresh_summon_mirror()
 
 
 ## 一件装备的数值效果，换算成英雄的修正（规格 3.2 那张表）

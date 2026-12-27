@@ -8,7 +8,7 @@ extends RefCounted
 
 const BuildingScript := preload("res://scripts/buildings/building.gd")
 const Fx := preload("res://scripts/fx/fx.gd")
-const SkillLinks := preload("res://scripts/skills/skill_links.gd")   # 联动卡（V5-01）：每一波、每一次命中时通知它
+const SkillLinks := preload("res://scripts/skills/skill_links.gd")   # 联动卡（V5）：每一波、每一次命中、召唤物刚出来时通知它
 
 ## 施放一个技能。target_pos 是地面点，target 是选中的单位或建筑，用哪个看 data.target。
 ## damage_mult_extra 是英雄在施放那一刻给伤害另乘的倍率（"二次震击"的第二下）
@@ -69,9 +69,12 @@ static func blizzard_wave(hero, data: SkillData, level: int, center: Vector2, da
 
 
 static func _summon(hero, data: SkillData, p: Dictionary) -> void:
-	# 数量：有"战潮"这类卡（count_set 取值）就按卡上的来，否则用数据里的 count
+	# 数量：有"战潮"这类卡（count_set 取值）就按卡上的来，否则用数据里的 count；
+	# "弱水三千"这类卡（count_add）再加几个
 	var count_value = hero.skill_value(data.key, "count_set")
 	var count := maxi(1, int(count_value)) if count_value != null else maxi(1, int(p.get("count", 1)))
+	var count_add = hero.skill_value(data.key, "count_add")
+	count += int(count_add) if count_add != null else 0
 	var summon_level := int(p.get("summon_level", 1))
 	# 存活时间吃"悠长"卡的倍率
 	var duration: float = float(p.get("duration", 60.0)) * hero.skill_mod(data.key, "duration_mult")
@@ -99,8 +102,8 @@ static func spawn_summon(hero, unit_key: String, summon_level: int, pos: Vector2
 	return unit
 
 
-## 造一个召唤物：按倍率设好血量、攻击，套上存活时间，进英雄的召唤物名单。
-## 召唤（上面）和分裂（hero.gd 的 _split_dead_summon）两处共用
+## 造一个召唤物：按倍率设好血量、攻击，套上存活时间，进英雄的召唤物名单，最后通知联动卡
+## （冰冷血脉、镜像）。召唤（上面）和分裂（hero.gd 的 _split_dead_summon）两处共用
 static func spawn_summon_unit(hero, summon_key: String, pos: Vector2, hp_scale: float, damage_scale: float, duration: float):
 	var unit = World.spawn_unit(summon_key, hero.player, pos)
 	# 记下放大的倍数：调数值页面重算基础值时（unit.refresh_from_data）要乘上
@@ -111,6 +114,7 @@ static func spawn_summon_unit(hero, summon_key: String, pos: Vector2, hp_scale: 
 	unit.modifiers.set_base("attack_damage", (unit.stats.damage_min + unit.stats.damage_max) * 0.5 * damage_scale)
 	unit.apply_timed_life(duration)
 	hero.summons.append(unit)
+	SkillLinks.on_summon_spawned(hero, unit)
 	return unit
 
 

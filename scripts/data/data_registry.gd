@@ -42,7 +42,9 @@ const SKILL_CARD_VALUES := ["count_set", "summon_armor_type", "channel_seconds",
 	"slow_seconds_add", "recast_seconds", "recast_mult", "chance_add", "avatar_speed_mult",
 	"freeze", "split",
 	# 联动卡（V5-01）：暴风雪名下的五张
-	"waves_add", "cast_summon", "wave_cooldown_cut", "hit_temper", "hit_mana"]
+	"waves_add", "cast_summon", "wave_cooldown_cut", "hit_temper", "hit_mana",
+	# 联动卡（V5-02）：召唤水元素名下的六张（弱水三千的 summon_hp_mult 是倍率，在上面的名单里）
+	"count_add", "taunt", "death_blizzard", "summon_buff", "kill_attack", "inherit_items"]
 ## 开关：flags 数组里允许出现的
 const SKILL_CARD_FLAGS := ["delegate_cast", "summon_haste_aura", "bounce", "recast", "avatar_haste",
 	"split_on_death"]
