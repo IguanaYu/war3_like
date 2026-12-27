@@ -126,7 +126,7 @@ func test_a_newly_trained_worker_goes_to_the_halls_mine() -> void:
 	var game = await _open_game()
 	var ai = _ally()
 	var own: Node = _own_mine()
-	# 新兵的集结点 (900, 1150)：离野怪的矿（中心 848, 1744）比离自己的矿（144, 1776）近
+	# 新兵的集结点 (900, 2046)：离野怪的矿（中心 848, 2640）比离自己的矿（144, 2672）近（V4-03 起地图放大，坐标跟着变）
 	var w = _spawn_worker(ai.rally_point)
 	ok(World.find_resource("gold", w.global_position, 2400.0) == _creep_mine(), "在集结点看，最近的金矿是野怪的那座")
 	ai.gold_workers = 6   # 采金的还缺一个，新出的这个该去采金
