@@ -10,10 +10,10 @@ const MAIN := preload("res://scenes/main.tscn")
 const SAVE_PATH := "user://test_enemy_hero_save.json"
 
 ## 中路路线的出生点（levels.json 教学关 mid_road 的 entry），在这里生剑圣
-const KILL_SPOT := Vector2(1488, 1232)
-## 英雄停的位置（照 v3_10 的 _park_hero）：离 KILL_SPOT 577 像素，超过击杀经验的 420，
+const KILL_SPOT := Vector2(2512, 1936)
+## 英雄停的位置（照 v3_10 的 _park_hero）：离 KILL_SPOT 1605 像素（V4-03 以前是 577），超过击杀经验的 420，
 ## 经验账里只剩 V3-18 的那一笔
-const HERO_SPOT := Vector2(912, 1168)
+const HERO_SPOT := Vector2(912, 2064)
 
 var game_inst = null
 var _save_path: String = ""

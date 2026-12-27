@@ -182,7 +182,7 @@ func _close_game(game: Node) -> void:
 ## 把英雄挪到中路路线的最后一个路点附近：离友军主堡和两条路线的出生点都超过
 ## 击杀经验的范围（420 像素），后面清波时的经验账最干净
 func _park_hero(game: Node) -> void:
-	game.hero.teleport_to(Vector2(912, 1168))
+	game.hero.teleport_to(Vector2(912, 2064))
 	await frames(1)
 
 
@@ -387,7 +387,7 @@ func test_no_reward_for_retreat_or_light_wave() -> void:
 	GameClock.now = 180.0
 	await frames(3)
 	for member: Dictionary in waves._waves[0]["members"]:
-		member["unit"].teleport_to(Vector2(1232, 1264))
+		member["unit"].teleport_to(Vector2(1232, 2160))
 	GameClock.now = 266.0
 	await frames(2)
 	eq(String(waves.snapshot()["waves"]["w_0300"]["state"]), "retreating", "85 秒后开始撤退")
@@ -405,7 +405,7 @@ func test_no_reward_for_retreat_or_light_wave() -> void:
 	GameClock.now = 600.0
 	await frames(3)
 	for member: Dictionary in waves._waves[2]["members"]:
-		member["unit"].teleport_to(Vector2(1232, 1264))
+		member["unit"].teleport_to(Vector2(1232, 2160))
 	GameClock.now = 686.0
 	await frames(2)
 	eq(String(waves.snapshot()["waves"]["w_1000"]["state"]), "retreating", "大波到点也开始撤退")

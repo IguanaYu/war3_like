@@ -9,22 +9,27 @@ const WORN_GRASS := 2
 const EARTH := 3
 const SLATE := 4
 
-# 主路绕过现有中央岩群的南侧和东侧。
+# 主路（V4-03 地图放大后重画）：从友军基地往东，绕过中央岩石的南侧和东南那片树，经过中路前哨的北边，
+# 再从东侧岩石的北侧走到兽族主堡。和两条敌军路线走的是同一条走廊
 const MAIN_TRAIL := [
-	Vector2(350, 1465), Vector2(510, 1420), Vector2(710, 1320), Vector2(900, 1200),
-	Vector2(1080, 1220), Vector2(1264, 1245), Vector2(1460, 1165), Vector2(1622, 1120),
-	Vector2(1705, 1005), Vector2(1740, 880), Vector2(1830, 750), Vector2(1995, 635),
-	Vector2(2140, 550), Vector2(2220, 470),
+	Vector2(350, 2361), Vector2(510, 2316), Vector2(710, 2216), Vector2(900, 2096),
+	Vector2(1080, 2116), Vector2(1264, 2141), Vector2(1460, 2061), Vector2(1622, 2016),
+	Vector2(1800, 1965), Vector2(2000, 1990), Vector2(2160, 2016), Vector2(2300, 1890),
+	Vector2(2450, 1800), Vector2(2700, 1780), Vector2(2960, 1810), Vector2(3230, 1850),
+	Vector2(3390, 1890), Vector2(3620, 1800), Vector2(3890, 1680), Vector2(4150, 1700),
+	Vector2(4400, 1780), Vector2(4620, 1790), Vector2(4700, 1640), Vector2(4700, 1560),
 ]
 
-# 只在旷地画浅草。每组是圆斑中心及横纵半径，边缘由噪声打散。
+# 只在旷地画浅草。每组是圆斑中心及横纵半径，边缘由噪声打散。四列五行铺满整张地图，位置带着抖动
 const OPEN_PATCHES := [
-	Vector4(550, 1030, 245, 143), Vector4(865, 1560, 285, 190),
-	Vector4(1190, 1580, 190, 128), Vector4(1380, 1780, 245, 128),
-	Vector4(1760, 1485, 158, 190), Vector4(2220, 1250, 240, 174),
-	Vector4(2010, 995, 206, 143), Vector4(1060, 550, 267, 133),
-	Vector4(865, 365, 180, 121), Vector4(1600, 465, 240, 132),
-	Vector4(415, 425, 164, 116), Vector4(445, 810, 141, 95),
+	Vector4(520, 600, 205, 133), Vector4(430, 1420, 164, 121), Vector4(620, 3080, 245, 143),
+	Vector4(560, 3560, 180, 116),
+	Vector4(1450, 880, 267, 143), Vector4(2050, 300, 220, 128), Vector4(1380, 1500, 206, 128),
+	Vector4(1500, 3060, 240, 132), Vector4(1780, 3560, 225, 133),
+	Vector4(2750, 520, 240, 143), Vector4(3400, 1250, 240, 174), Vector4(2900, 2450, 267, 153),
+	Vector4(3250, 3300, 240, 132),
+	Vector4(4150, 600, 245, 133), Vector4(4900, 950, 180, 121), Vector4(4400, 2450, 240, 143),
+	Vector4(4700, 3300, 225, 141),
 ]
 
 var _image: Image
@@ -61,10 +66,10 @@ func bake(map_size: Vector2, map: Dictionary, level: Dictionary) -> Image:
 		_trail(MAIN_TRAIL[index], MAIN_TRAIL[index + 1], 76.0, 37.0, 0.82)
 
 	# 只给本关实际存在的营地绘制入口，教学关不会留下其他营地的空土圈。
+	# 营地只摆在左半边（V4-03），镜像的位置上没有营地，不再画
 	for camp in level.get("camps", []):
 		var position := Vector2(float(camp["pos"][0]), float(camp["pos"][1]))
 		_paint_camp(position, map_size * 0.5)
-		_paint_camp(map_size - position, map_size * 0.5)
 
 	return _image
 

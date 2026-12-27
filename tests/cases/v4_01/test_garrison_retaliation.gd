@@ -301,10 +301,10 @@ func test_guards_leaving_a_destroyed_post_are_not_called_back() -> void:
 	ok(not is_instance_valid(_post()) or _post().dead, "前哨被拆了")
 	for u in guards:
 		ok(not _controller()._defending.has(u), "%s 的还手记录划掉了" % u.stats.key)
-		near(u.move_dest.distance_to(WaveController.MAIN_RETREAT_POINT), 0.0, 0.5, "%s 接到的是撤往主堡的命令" % u.stats.key)
+		near(u.move_dest.distance_to(_controller().main_retreat_point()), 0.0, 0.5, "%s 接到的是撤往主堡的命令" % u.stats.key)
 	var walked := []
 	for u in guards:
-		walked.append(u.global_position.distance_to(WaveController.MAIN_RETREAT_POINT))
+		walked.append(u.global_position.distance_to(_controller().main_retreat_point()))
 	# 主堡的一个守军正好路过废墟旁边（离前哨的槽位 300 像素，在援护圈里）：也不该被叫到废墟去
 	var passerby = _guards_of("orc_main")[0]
 	passerby.global_position = _home_of(_slots("mid_post")[0]) + Vector2(0.0, 300.0)
@@ -315,8 +315,8 @@ func test_guards_leaving_a_destroyed_post_are_not_called_back() -> void:
 	for i in guards.size():
 		var u = guards[i]
 		eq(u.attack_target, null, "%s 照旧往主堡走" % u.stats.key)
-		near(u.move_dest.distance_to(WaveController.MAIN_RETREAT_POINT), 0.0, 0.5, "%s 的目的地没变" % u.stats.key)
-		ok(u.global_position.distance_to(WaveController.MAIN_RETREAT_POINT) < float(walked[i]) - 20.0, "%s 在往主堡走，没被叫回废墟" % u.stats.key)
+		near(u.move_dest.distance_to(_controller().main_retreat_point()), 0.0, 0.5, "%s 的目的地没变" % u.stats.key)
+		ok(u.global_position.distance_to(_controller().main_retreat_point()) < float(walked[i]) - 20.0, "%s 在往主堡走，没被叫回废墟" % u.stats.key)
 	eq(passerby.attack_target, null, "路过的主堡守军没去打英雄")
 	near(passerby.global_position.distance_to(_home_of(_slots("mid_post")[0]) + Vector2(0.0, 300.0)), 0.0, 60.0, "它还留在路过的地方")
 

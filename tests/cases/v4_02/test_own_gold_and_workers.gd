@@ -6,8 +6,8 @@ extends "res://tests/support/test_case.gd"
 
 const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
 
-const CREEP_MINE := Rect2i(25, 53, 3, 3)     # 标准关的分矿金矿（野怪占着的那座）
-const EXPANSION_SITE := Rect2i(30, 53, 4, 4)  # 分矿大厅的地块
+const CREEP_MINE := Rect2i(25, 81, 3, 3)     # 标准关的分矿金矿（野怪占着的那座）
+const EXPANSION_SITE := Rect2i(30, 81, 4, 4)  # 分矿大厅的地块
 
 var game_inst = null
 var _save_path: String = ""

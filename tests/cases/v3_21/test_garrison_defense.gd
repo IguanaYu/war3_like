@@ -304,17 +304,17 @@ func test_guards_do_not_go_home_when_their_post_is_destroyed() -> void:
 	ok(await wait_until(func() -> bool: return _targeting(guards, hero), 30), "守军出来追英雄")
 	var before := []
 	for u in guards:
-		before.append(u.global_position.distance_to(WaveController.MAIN_RETREAT_POINT))
+		before.append(u.global_position.distance_to(_controller().main_retreat_point()))
 	_post().take_damage(99999.0, hero, "spell", true)
 	ok(not is_instance_valid(_post()) or _post().dead, "前哨被拆了")
 	for i in guards.size():
 		var u = guards[i]
 		ok(not _controller()._defending.has(u), "%s 的援护记录划掉了" % u.stats.key)
-		near(u.move_dest.distance_to(WaveController.MAIN_RETREAT_POINT), 0.0, 0.5, "%s 接到的是撤往主堡的命令" % u.stats.key)
+		near(u.move_dest.distance_to(_controller().main_retreat_point()), 0.0, 0.5, "%s 接到的是撤往主堡的命令" % u.stats.key)
 	await seconds(2.0)
 	for i in guards.size():
 		var u = guards[i]
-		ok(u.global_position.distance_to(WaveController.MAIN_RETREAT_POINT) < float(before[i]) - 20.0, "%s 在往主堡走，没被叫回废墟" % u.stats.key)
+		ok(u.global_position.distance_to(_controller().main_retreat_point()) < float(before[i]) - 20.0, "%s 在往主堡走，没被叫回废墟" % u.stats.key)
 
 
 func test_loading_a_save_brings_displaced_guards_home() -> void:

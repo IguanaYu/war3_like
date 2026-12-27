@@ -111,11 +111,11 @@ func test_unreadable_saves() -> void:
 	var old_version := LevelSaveScript.read(LEVEL)
 	eq(bool(old_version["ok"]), false, "version 对不上读不了")
 	# 关卡对不上
-	_write_raw(JSON.stringify({"version": 1, "level_key": "tutorial", "state": {}}))
+	_write_raw(JSON.stringify({"version": int(DataRegistry.const_value("save.version", 1)), "level_key": "tutorial", "state": {}}))
 	var other_level := LevelSaveScript.read(LEVEL)
 	eq(bool(other_level["ok"]), false, "关卡对不上读不了")
 	# 单位里有数据表不认识的 key
-	_write_raw(JSON.stringify({"version": 1, "level_key": LEVEL,
+	_write_raw(JSON.stringify({"version": int(DataRegistry.const_value("save.version", 1)), "level_key": LEVEL,
 		"state": {"units": [{"key": "hu_no_such_unit"}]}}))
 	var unknown := LevelSaveScript.read(LEVEL)
 	eq(bool(unknown["ok"]), false, "不认识的 key 读不了")

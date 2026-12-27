@@ -35,25 +35,25 @@ func _clear(camp, killer) -> void:
 ## 三关营地数：教学 3、标准 8、Boss 8；教学是 explicit 三档
 func test_build_level_camp_counts() -> void:
 	var tut: Dictionary = LevelBuilder.build_level("tutorial")
-	eq(tut["camps"].size(), 3, "教学 3 个营地")
+	eq(tut["camps"].size(), 6, "教学 6 个营地（V4-03 起地图放大、营地翻倍）")
 	var ids := {}
 	var tiers := {}
 	for camp in World.camps:
 		ids[camp.camp_instance_id] = true
 		tiers[camp.data.get("tier", "")] = true
-	eq(World.camps.size(), 3, "教学都登记了")
+	eq(World.camps.size(), 6, "教学都登记了")
 	ok(ids.has("tutorial_scouts") and ids.has("tutorial_shop") and ids.has("tutorial_ogres"), "三个实例 ID 齐全")
 	ok(tiers.has("light") and tiers.has("medium") and tiers.has("heavy"), "轻中重三档都有")
 	var first = World.camps[0]
-	near(first.global_position.x, 816.0, 0.01, "首营 x 坐标")
-	near(first.global_position.y, 1552.0, 0.01, "首营 y 坐标")
+	near(first.global_position.x, 500.0, 0.01, "首营 x 坐标")
+	near(first.global_position.y, 520.0, 0.01, "首营 y 坐标")
 	eq(first.get("blueprint_pool"), null, "V3-08 起营地不再带蓝图池（三选一归队友科技）")
 	World.reset()
 	var std: Dictionary = LevelBuilder.build_level("standard")
-	eq(std["camps"].size(), 8, "标准 8 个营地")
+	eq(std["camps"].size(), 16, "标准 16 个营地")
 	World.reset()
 	var boss: Dictionary = LevelBuilder.build_level("boss")
-	eq(boss["camps"].size(), 8, "Boss 8 个营地")
+	eq(boss["camps"].size(), 16, "Boss 16 个营地")
 	World.reset()
 
 

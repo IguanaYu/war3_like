@@ -9,7 +9,7 @@ const MAIN := preload("res://scenes/main.tscn")
 const SAVE_PATH := "user://test_hybrid_enemy_save.json"
 
 ## 主堡 4 名守军的守位（规格 2.2）：跑一段时间后还得在各自 leash（176 像素）以内
-const MAIN_SLOTS := [Vector2(2160, 400), Vector2(2160, 464), Vector2(2224, 560), Vector2(2288, 560)]
+const MAIN_SLOTS := [Vector2(4720, 1424), Vector2(4720, 1488), Vector2(4784, 1584), Vector2(4848, 1584)]
 
 var _feedback: Array = []            # 关卡期间发出来的所有战报
 var _save_path: String = ""
@@ -110,8 +110,8 @@ func test_hybrid_layout_builds() -> void:
 		# 主堡还是镜像位置：两座主基地绕地图中心对称
 		var a: Rect2 = bases["ally"]["hall"].rect()
 		var b: Rect2 = enemy["hall"].rect()
-		near(a.position.x + b.end.x, 2560.0, 0.001, "%s：主基地绕地图中心对称（横）" % key)
-		near(a.position.y + b.end.y, 1920.0, 0.001, "%s：主基地绕地图中心对称（纵）" % key)
+		near(a.position.x + b.end.x, 5120.0, 0.001, "%s：主基地绕地图中心对称（横）" % key)
+		near(a.position.y + b.end.y, 3840.0, 0.001, "%s：主基地绕地图中心对称（纵）" % key)
 		# 敌方有金矿、树、5 个苦工（照常能运营）
 		var workers := 0
 		for u in World.alive_units_of(enemy["player"]):
@@ -121,14 +121,14 @@ func test_hybrid_layout_builds() -> void:
 		var mines := 0
 		var trees := 0
 		for node in World.resource_nodes:
-			if (node.cells as Rect2i).position.x <= 40:
+			if (node.cells as Rect2i).position.x <= 80:
 				continue
 			if node.resource_kind() == "gold":
 				mines += 1
 			elif node.resource_kind() == "lumber":
 				trees += 1
 		eq(mines, 1, "%s：敌方一座金矿" % key)
-		eq(trees, 37, "%s：敌方半场 37 棵树（镜像林 30 + 中部树落在或转到敌方半场的 7）" % key)
+		eq(trees, 69, "%s：敌方半场 69 棵树（镜像林 30 + 中部树转到敌方半场的 39）" % key)
 		World.reset()
 
 
@@ -185,7 +185,7 @@ func test_validate_no_extra_main_hall_in_structures() -> void:
 func test_validate_route_blocked_by_structure() -> void:
 	# 把主堡旁边的地堡挪到主堡路线的入口群里（挪到 [64,12] 会连主堡撤退点一起挡住，
 	# 那样报的是"主堡撤退点被挡"，这里挑一个只挡入口的位置，专门查路线那条）
-	DataRegistry.levels["standard"]["enemy_layout"]["structures"][0]["rect"] = [64, 10, 2, 2]
+	DataRegistry.levels["standard"]["enemy_layout"]["structures"][0]["rect"] = [144, 42, 2, 2]
 	var bases: Dictionary = _build("standard")
 	ok(String(bases.get("error", "")).contains("路线 main_road 有非法或被挡的路点"),
 		"建筑挡住路线入口会被拦下（%s）" % bases.get("error", ""))
@@ -328,7 +328,7 @@ func test_sites_avoid_wave_routes() -> void:
 	# 直接调 _site_ok：压到主堡路线入口的工地被拒绝；清掉留空名单以后同一块地就合法了
 	var keep: Array = ai._keep_clear
 	var from: Vector2 = ai.hall.approach_point(ai.rally_point, 24.0)
-	var blocked := Rect2i(64, 12, 2, 2)
+	var blocked := Rect2i(144, 42, 2, 2)
 	ok(not ai._site_ok(blocked, from), "压到主堡路线入口的工地被拒绝")
 	ai._keep_clear = []
 	ok(ai._site_ok(blocked, from), "同一块地没有入口约束时是合法的")

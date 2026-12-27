@@ -183,7 +183,7 @@ func test_drawer_does_not_block_world_click() -> void:
 	var hero_panel: Rect2 = (hud.get_node("Root/HeroPanel") as Control).get_global_rect()
 	var map_frame: Rect2 = (hud.get_node("Root/MapFrame") as Control).get_global_rect()
 	var target_world := Vector2.ZERO
-	for offset in [Vector2(-300, -100), Vector2(-350, 40), Vector2(-260, -200), Vector2(-380, -60), Vector2(-300, 80)]:
+	for offset in [Vector2(300, -60), Vector2(350, 40), Vector2(260, -200), Vector2(380, -60), Vector2(300, 80)]:
 		var world: Vector2 = game.hero.global_position + offset
 		if not PathGrid.rect.has_point(world):
 			continue

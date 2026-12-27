@@ -299,7 +299,7 @@ func test_blueprint_slot_validation_names_level_and_index() -> void:
 	var tutorial: Dictionary = LevelBuilder.build_level("tutorial")
 	# V3-03 起预留地三关相同，都是 6 块（总览第 7 节）
 	eq(tutorial["ally_blueprint_slots"].size(), 6, "教学关的 6 块正式预留地都通过校验")
-	eq(tutorial["ally_blueprint_slots"][0], Rect2i(14, 44, 2, 2), "第一块还是原来那块")
+	eq(tutorial["ally_blueprint_slots"][0], Rect2i(14, 72, 2, 2), "第一块还是原来那块（V4-03 起整体下移 28 格）")
 
 
 func test_kobolds_do_not_use_army_cap_and_site_stays_reserved() -> void:

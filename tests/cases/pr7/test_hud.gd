@@ -72,8 +72,8 @@ func test_hud_shows_level_hero_and_ally() -> void:
 	var ally_rows: Array = game.get_ally_bonus_rows()
 	eq(String(ally_rows[0]["text"]), "金 500 · 木 150 · 人口 10 / 12", "「友军」面板里有友军的资源")
 	ok(String(ally_rows[1]["text"]).contains("集结 · 0 人"), "「友军」面板里有队友的军队状态：%s" % ally_rows[1]["text"])
-	eq(hud.camp_label.text, "营地 0 / 8", "指令区信息行的营地进度，只写数字：%s" % hud.camp_label.text)
-	eq(String(ally_rows[2]["text"]), "已清 0 / 8（还没清）", "营地进度连类型的那一行在「友军」面板里")
+	eq(hud.camp_label.text, "营地 0 / 16", "指令区信息行的营地进度，只写数字：%s" % hud.camp_label.text)
+	eq(String(ally_rows[2]["text"]), "已清 0 / 16（还没清）", "营地进度连类型的那一行在「友军」面板里")
 	eq(hud.time_label.text, "0:00", "用时")
 	ok(hud.help_text().contains("Alt+左键") and hud.help_text().contains("Esc 菜单"), "完整的按键提示（V3-22 起在暂停菜单里）")
 
@@ -203,7 +203,7 @@ func test_victory_unlocks_and_offers_the_next_level() -> void:
 	await frames(3)
 	ok(not tree.paused, "进入下一关时解除暂停")
 	eq(shell.game.level_key, "standard", "开始第二关")
-	eq(World.camps.size(), 8, "第二关的营地摆出来了")
+	eq(World.camps.size(), 16, "第二关的营地摆出来了（V4-03 起 16 个）")
 
 
 func test_restart_from_pause_menu_rebuilds_the_level() -> void:
@@ -218,7 +218,7 @@ func test_restart_from_pause_menu_rebuilds_the_level() -> void:
 	await frames(3)
 	ok(not tree.paused, "重开时解除暂停")
 	ok(shell.game != first and is_instance_valid(shell.game), "换了一个新的关卡场景")
-	eq(World.camps.size(), 3, "营地重新摆过")
+	eq(World.camps.size(), 6, "营地重新摆过")
 	eq(shell.current_level_key, TUTORIAL, "还是同一关")
 
 

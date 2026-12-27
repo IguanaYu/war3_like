@@ -422,8 +422,8 @@ func test_camp_xp_follows_tuning() -> void:
 func test_hud_camp_label_counts_types() -> void:
 	var game = await _open_game()
 	var hero = game.hero
-	eq(String(game.hud.camp_label.text), "营地 0 / 3", "开局一个都没清")
-	eq(game.camp_progress_text(), "已清 0 / 3（还没清）", "开局一个都没清（连类型的那一行）")
+	eq(String(game.hud.camp_label.text), "营地 0 / 6", "开局一个都没清")
+	eq(game.camp_progress_text(), "已清 0 / 6（还没清）", "开局一个都没清（连类型的那一行）")
 	var camp = _camp_of("tutorial_scouts")
 	ok(camp != null, "教学关有 tutorial_scouts")
 	if camp == null:
@@ -432,7 +432,7 @@ func test_hud_camp_label_counts_types() -> void:
 	await frames(1)
 	await _kill_guards(camp, hero)
 	ok(await wait_until(func() -> bool:
-		return String(game.hud.camp_label.text) == "营地 1 / 3" and game.camp_progress_text() == "已清 1 / 3（普通 1）", 60),
+		return String(game.hud.camp_label.text) == "营地 1 / 6" and game.camp_progress_text() == "已清 1 / 6（普通 1）", 60),
 		"清掉第一营后：%s / %s" % [game.hud.camp_label.text, game.camp_progress_text()])
 	camp = _camp_of("tutorial_shop")
 	ok(camp != null, "教学关有英雄商店")
@@ -442,6 +442,6 @@ func test_hud_camp_label_counts_types() -> void:
 	await frames(1)
 	await _kill_guards(camp, hero)
 	ok(await wait_until(func() -> bool:
-		return String(game.hud.camp_label.text) == "营地 2 / 3" \
-			and game.camp_progress_text() == "已清 2 / 3（普通 1、商店 1）", 60),
+		return String(game.hud.camp_label.text) == "营地 2 / 6" \
+			and game.camp_progress_text() == "已清 2 / 6（普通 1、商店 1）", 60),
 		"清掉英雄商店后：%s / %s" % [game.hud.camp_label.text, game.camp_progress_text()])

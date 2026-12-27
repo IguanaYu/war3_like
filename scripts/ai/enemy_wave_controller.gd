@@ -6,7 +6,8 @@ extends Node
 signal wave_state_changed(wave_id: String, state: String, at_seconds: float)
 signal garrison_refilled(source_id: String, unit_key: String, at_seconds: float)
 
-const MAIN_RETREAT_POINT := Vector2(2080.0, 432.0)
+## 主堡的撤退点离主堡占地边缘多远（V4-03 起按主堡算，见 retreat_point()）
+const RETREAT_MARGIN := 96.0
 const MIN_PROGRESS := 24.0
 
 var _player: PlayerState
@@ -15,6 +16,7 @@ var _ally_hall: Node
 var _main_id: String
 var _rules: Dictionary
 var _round_seed: int = 20261128
+var _main_retreat := Vector2.INF   # 主堡的撤退点：configure() 里按主堡的占地算一次，主堡没了也还留着
 var _garrisons: Dictionary = {}
 var _routes: Dictionary = {}
 var _waves: Array[Dictionary] = []
@@ -32,6 +34,7 @@ func configure(player: PlayerState, structures_by_id: Dictionary, ally_hall: Nod
 	_structures = structures_by_id.duplicate()
 	_ally_hall = ally_hall
 	_main_id = cfg["main_id"]
+	_main_retreat = retreat_point((_structures[_main_id] as Node2D).rect())
 	_rules = cfg["wave_rules"].duplicate()
 	_round_seed = round_seed
 	for source_cfg: Dictionary in cfg["garrisons"]:
@@ -340,7 +343,19 @@ func _begin_retreat(member: Dictionary, goal: Vector2, now: float) -> void:
 
 
 func _retreat_goal(route: Dictionary, entry: Vector2) -> Vector2:
-	return entry if _alive(_structures.get(route["source_id"])) else MAIN_RETREAT_POINT
+	return entry if _alive(_structures.get(route["source_id"])) else _main_retreat
+
+
+func main_retreat_point() -> Vector2:
+	return _main_retreat
+
+
+## 主堡的撤退点（V4-03）：从主堡中心朝地图中心方向走出占地边缘，再多走 RETREAT_MARGIN。
+## 地图放大以后主堡的位置变了，不再写死坐标；主堡在地图右上，算出来的点在它朝着战场的那一侧
+static func retreat_point(footprint: Rect2) -> Vector2:
+	var center := footprint.get_center()
+	var nearest: Vector2 = World.map_rect.get_center().clamp(footprint.position, footprint.end)
+	return nearest + center.direction_to(nearest) * RETREAT_MARGIN
 
 
 func _disband(unit: Node) -> void:
@@ -413,7 +428,7 @@ func _on_building_died(building: Node, _killer) -> void:
 					_defending.erase(unit)
 					unit.acquire_range = float(main_source.get("acquire_px", unit.acquire_range))
 					unit.guard_leash = float(main_source.get("leash_px", unit.guard_leash))
-					unit.issue_move(MAIN_RETREAT_POINT)
+					unit.issue_move(_main_retreat)
 		return
 
 

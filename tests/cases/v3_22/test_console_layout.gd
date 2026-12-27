@@ -129,14 +129,14 @@ func test_top_right_is_empty_in_steady_state() -> void:
 	eq(offenders, [], "右上角 x 944–1272、y 0–544 里没有看得见的控件")
 
 
-## 信息行：时间、“营地 0 / 8”（不带类型）；连类型的那一行在「友军」面板里
+## 信息行：时间、“营地 0 / 16”（不带类型）；连类型的那一行在「友军」面板里
 func test_info_line_shows_time_and_camp_count() -> void:
 	var game = await _open_game()
 	var hud = game.hud
 	await frames(3)
 	eq(hud.time_label.text, "0:00", "信息行的用时")
-	eq(hud.camp_label.text, "营地 0 / 8", "信息行的营地进度只写数字：%s" % hud.camp_label.text)
-	eq(game.camp_progress_text(), "已清 0 / 8（还没清）", "连类型的营地进度")
+	eq(hud.camp_label.text, "营地 0 / 16", "信息行的营地进度只写数字：%s" % hud.camp_label.text)
+	eq(game.camp_progress_text(), "已清 0 / 16（还没清）", "连类型的营地进度")
 
 
 ## 「友军」面板的头三行：资源、军队、营地；清掉一个营地以后营地那一行带着类型
@@ -157,16 +157,16 @@ func test_ally_detail_lists_resources_army_and_camps() -> void:
 		var text := String(game.get_ally_bonus_rows()[1]["text"])
 		eq(text, "%s · 0 人" % army.STATE_NAMES[army.state], "军队那一行不带坐标（%s）：%s" % [state_name, text])
 	eq(String(rows[2]["label"]), "营地", "第三行是营地")
-	eq(String(rows[2]["text"]), "已清 0 / 8（还没清）", "营地连类型")
+	eq(String(rows[2]["text"]), "已清 0 / 16（还没清）", "营地连类型")
 	var camp = _camp_of("std_near")
 	ok(camp != null, "标准关有 std_near")
 	if camp == null:
 		return
 	await _clear_camp(camp)
 	ok(await wait_until(func() -> bool:
-		return String(game.get_ally_bonus_rows()[2]["text"]) == "已清 1 / 8（普通 1）", 60),
+		return String(game.get_ally_bonus_rows()[2]["text"]) == "已清 1 / 16（普通 1）", 60),
 		"清掉一个营地以后：%s" % game.camp_progress_text())
-	eq(game.hud.camp_label.text, "营地 1 / 8", "信息行的数字跟着变")
+	eq(game.hud.camp_label.text, "营地 1 / 16", "信息行的数字跟着变")
 	game.hud.battle_feedback._open_detail("ally")
 	await frames(3)
 	var texts := []
@@ -175,7 +175,7 @@ func test_ally_detail_lists_resources_army_and_camps() -> void:
 	# 队友的钱一直在变（它会花钱造东西），所以只查行的开头，不查具体的数
 	ok(texts.any(func(t: String) -> bool: return t.contains("资源：金 ")),
 		"「友军」面板里画出了资源那一行：%s" % str(texts))
-	ok(texts.any(func(t: String) -> bool: return t.contains("营地：已清 1 / 8（普通 1）")),
+	ok(texts.any(func(t: String) -> bool: return t.contains("营地：已清 1 / 16（普通 1）")),
 		"「友军」面板里画出了营地那一行：%s" % str(texts))
 
 

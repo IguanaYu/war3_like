@@ -53,7 +53,7 @@ func test_asymmetric_layout() -> void:
 	eq(enemy["ai"], null, "无经济 AI")
 	eq(enemy["army"], null, "无普通军队大脑")
 	ok(enemy["hall"] != enemy["structures"]["mid_post"], "前哨独立于主堡")
-	eq(World.camps.size(), 3, "三座野地营地保留")
+	eq(World.camps.size(), 6, "六座野地营地保留")
 	var mines := 0
 	for resource in World.resource_nodes:
 		if resource.resource_kind() == "gold":
@@ -121,8 +121,8 @@ func test_destroyed_post_before_launch_reroutes_all() -> void:
 
 func _block_entries() -> Array[Vector2i]:
 	var changed: Array[Vector2i] = []
-	for x in range(43, 51):
-		for y in range(36, 45):
+	for x in range(75, 83):
+		for y in range(57, 66):
 			var cell := Vector2i(x, y)
 			if not PathGrid.is_solid(cell):
 				PathGrid.set_solid(cell, true)
@@ -250,7 +250,7 @@ func test_retreating_members_can_be_killed_but_leaving_grants_nothing() -> void:
 	var victim = members[0]["unit"]
 	# 成员此刻还站在入口：先挪到半路，否则一开始撤退就因为"已到入口"直接收队
 	for member: Dictionary in members:
-		member["unit"].teleport_to(Vector2(1232, 1264))
+		member["unit"].teleport_to(Vector2(1232, 2160))
 	_at(265.0)
 	eq(String(director.snapshot()["waves"]["w_0300"]["state"]), "retreating", "出发 85 秒后开始撤退")
 	var ally: PlayerState = bases["ally"]["player"]

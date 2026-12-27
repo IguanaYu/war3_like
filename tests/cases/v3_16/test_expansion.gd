@@ -6,7 +6,7 @@ extends "res://tests/support/test_case.gd"
 ## 存档指到临时文件，不碰玩家的真存档。
 
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
-const SITE := Rect2i(30, 53, 4, 4)
+const SITE := Rect2i(30, 81, 4, 4)   # V4-03 起地图放大，地块下移 28 格
 
 const TEST_SAVE := "user://test_v3_16_expansion_save.json"
 
@@ -112,7 +112,7 @@ func _active_game():
 	ok(hall != null and is_instance_valid(hall), "expansions.hall() 是工地")
 	if hall == null:
 		return game
-	eq(hall.cells, SITE, "工地落在 [30,53,4,4]")
+	eq(hall.cells, SITE, "工地落在 [30,81,4,4]")
 	hall.add_build_progress(float(hall.stats.build_time))
 	ok(hall.is_constructed, "补满工期后完工")
 	eq(game.expansions.status(), "active", "完工后状态是 active")
@@ -129,7 +129,7 @@ func test_layouts() -> void:
 	for level_key in ["standard", "boss"]:
 		var result: Dictionary = LevelBuilder.build_level(level_key)
 		ok(not result.has("error"), "%s 搭得起来（%s）" % [level_key, String(result.get("error", ""))])
-		ok(PathGrid.is_rect_free(SITE, 2), "%s 分矿大厅的地 [30,53,4,4] 外扩 2 格是空的" % level_key)
+		ok(PathGrid.is_rect_free(SITE, 2), "%s 分矿大厅的地 [30,81,4,4] 外扩 2 格是空的" % level_key)
 		World.reset()
 	var game = await _open_game("tutorial")
 	eq(String(game.expansions.status()), "none", "教学关没有分矿地块，status 是 none")
@@ -189,8 +189,8 @@ func test_cleared_ready() -> void:
 		eq(String(rows[2].get("label", "")), "位置", "第三行是位置")
 		var pos_text := String(rows[2].get("text", ""))
 		ok(pos_text.contains("前哨"), "位置行写了来源：%s" % pos_text)
-		ok(pos_text.contains("中距离"), "位置行判定是中距离（724 像素 > 600）：%s" % pos_text)
-		ok(pos_text.contains("724 像素"), "位置行写了距离 724 像素：%s" % pos_text)
+		ok(pos_text.contains("中距离"), "位置行判定是中距离（1711 像素 > 600，V4-03 起前哨挪到了地图中央）：%s" % pos_text)
+		ok(pos_text.contains("1711 像素"), "位置行写了距离 1711 像素：%s" % pos_text)
 
 
 # ---------------------------------------------------------------------------
@@ -259,7 +259,7 @@ func test_funded_builds() -> void:
 	var hall: Node = game.expansions.hall()
 	ok(hall != null and is_instance_valid(hall) and not hall.is_constructed, "大厅工地放下了")
 	if hall != null and is_instance_valid(hall):
-		eq(hall.cells, SITE, "工地在 [30,53,4,4]")
+		eq(hall.cells, SITE, "工地在 [30,81,4,4]")
 		ok(hall.builders.size() >= 1, "有农民在去施工（已经在工地名单里）")
 	eq(Vector2i(game.wallet.spent_on_self, game.wallet.spent_on_ally), player_spent, "大厅是队友付的钱，玩家的钱包没花一分")
 

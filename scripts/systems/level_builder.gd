@@ -224,8 +224,9 @@ static func validate_enemy_layout(cfg, ally_hall: Node, blueprint_slots: Array =
 
 static func _validate_enemy_roster(cfg: Dictionary, footprints: Dictionary, capacity: int, ally_hall: Node,
 		reserve_food: int = 0) -> String:
-	# 主堡撤退点两种模式都查：它在主堡路线的入口群里，必须是空的（V3-11）
-	if PathGrid.is_solid_at(EnemyWaveController.MAIN_RETREAT_POINT):
+	# 主堡撤退点两种模式都查：它在主堡路线的入口群里，必须是空的（V3-11）。
+	# V4-03 起按主堡的占地算，不再写死坐标
+	if PathGrid.is_solid_at(EnemyWaveController.retreat_point(PathGrid.cells_to_rect(footprints[cfg["main_id"]]))):
 		return "主堡撤退点被挡"
 	var guard_food := 0
 	var guard_cells := {}
