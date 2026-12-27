@@ -229,6 +229,7 @@ func test_card_data() -> void:
 	eq(_rarity_count("white"), 20, "白卡 20 张")
 	eq(_rarity_count("blue"), 24, "蓝卡 24 张")
 	eq(_rarity_count("gold"), 17, "金卡 17 张")
+	eq(DataRegistry.load_errors.size(), 0, "底表装载没有错误")
 
 
 ## 只学了辉煌光环：池子里有法术回响，没有紫罗兰之门（要学了召唤水元素）；学了召唤水元素以后进池
@@ -251,6 +252,9 @@ func test_spell_cast_signal() -> void:
 	var priest = await _priest()
 	await _patient()
 	ok(await wait_until(func() -> bool: return _cast_count(priest) >= 1, 120), "牧师放了一次治疗")
+	# 事件没发出来：上面那条已经红了，这里不再往下取（不然是越界报错，不是断言失败）
+	if _casts.is_empty():
+		return
 	eq(_casts.size(), 1, "事件发了一次")
 	eq(_casts[0][0], priest, "是这个牧师")
 	eq(String(_casts[0][1]), "heal", '法术是 "heal"')
