@@ -208,7 +208,7 @@ func _press_skill(index: int) -> void:
 				_say("%s：%s" % [data.name_cn, reason])
 				return
 			_aiming = index
-			_set_hint("给【%s】选目标：左键确认，右键或 Esc 取消" % data.name_cn, INF)
+			_set_hint(_aim_hint(data), INF)
 
 
 ## Ctrl + 技能键：升一级
@@ -255,7 +255,8 @@ func _confirm_aim(click: Vector2) -> void:
 				return
 		"ally":
 			target = World.pick_ally_at(click, 20.0, hero.player)
-			if target == null:
+			# 天涯咫尺（V5-04）：群体传送可以落在任意位置，没点中己方目标就落在点击处
+			if target == null and not hero.skill_flags(data.key).has("free_landing"):
 				_say("%s：要点一个己方单位或建筑" % data.name_cn)
 				return
 	_cast_or_say(index, click, target)
@@ -276,7 +277,17 @@ func cancel_pending_targeting() -> void:
 func aiming_text() -> String:
 	if _aiming < 0 or hero == null or not is_instance_valid(hero):
 		return ""
-	return "给【%s】选目标：左键确认，右键或 Esc 取消" % hero.skill_data(_aiming).name_cn
+	return _aim_hint(hero.skill_data(_aiming))
+
+
+## 选目标时的提示文字。目标要是"友方"的只有群体传送：拿了天涯咫尺（V5-04）写"点地图上任意位置"，
+## 没拿写清楚据点也能点（己方清掉的据点中心有一面营地旗帜）
+func _aim_hint(data: SkillData) -> String:
+	if data.target == "ally" and is_instance_valid(hero):
+		if hero.skill_flags(data.key).has("free_landing"):
+			return "给【%s】选落点：点地图上任意位置，左键确认，右键或 Esc 取消" % data.name_cn
+		return "给【%s】选目标：点己方单位、建筑或己方清掉的据点，左键确认，右键或 Esc 取消" % data.name_cn
+	return "给【%s】选目标：左键确认，右键或 Esc 取消" % data.name_cn
 
 
 func is_aiming() -> bool:

@@ -30,7 +30,7 @@ static func apply(hero, data: SkillData, level: int, target_pos: Vector2, target
 		"avatar":
 			_avatar(hero, p)
 		"mass_teleport":
-			_mass_teleport(hero, data, target)
+			_mass_teleport(hero, data, target, target_pos)
 		_:
 			push_error("技能 %s 没有实现效果" % data.key)
 
@@ -216,10 +216,16 @@ static func _avatar(hero, p: Dictionary) -> void:
 	Fx.text(hero.global_position + Vector2(0.0, -70.0), "天神下凡", Fx.HOLY)
 
 
-static func _mass_teleport(hero, data: SkillData, target) -> void:
-	if target == null or not is_instance_valid(target) or target.dead:
+## 群体传送：把英雄和身边 radius 里的友军搬到目标（己方单位、建筑、营地旗帜）旁。拿了天涯咫尺（V5-04）
+## 以后没有目标也行，落在 target_pos。搬完通知联动卡（风雪随行、时间扭曲）
+static func _mass_teleport(hero, data: SkillData, target, target_pos: Vector2 = Vector2.ZERO) -> void:
+	var dest: Vector2
+	if target != null and is_instance_valid(target) and not target.dead:
+		dest = target.center() if target is BuildingScript else target.global_position
+	elif hero.skill_flags(data.key).has("free_landing") and target_pos.is_finite():
+		dest = target_pos
+	else:
 		return
-	var dest: Vector2 = target.center() if target is BuildingScript else target.global_position
 	var source: Vector2 = hero.global_position
 	# 能带走的范围吃卡的倍率（远行）
 	var radius: float = hero.skill_radius(data)
@@ -234,6 +240,7 @@ static func _mass_teleport(hero, data: SkillData, target) -> void:
 		var offset := Vector2.from_angle(TAU * float(i) / float(movers.size())) * 70.0
 		movers[i].teleport_to(World.find_free_spot(dest + offset, movers[i].stats.radius))
 	Fx.ring(dest, 100.0, Fx.TELEPORT, 0.5)
+	SkillLinks.on_teleport(hero, dest)
 
 
 static func _is_enemy_of(hero, u) -> bool:

@@ -25,6 +25,8 @@ const CampScript := preload("res://scripts/systems/camp.gd")
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const BUILDING_SCENE := preload("res://scenes/buildings/building.tscn")
 const RESOURCE_SCENE := preload("res://scenes/resources/resource_node.tscn")
+const CAMP_FLAG_KEY := "hu_camp_flag"   # 营地旗帜（V5-04）：己方清掉的据点中心的一座标记建筑，群体传送的落点
+const MARKER_PICK_RADIUS := 72.0        # 点选标记建筑时，离它中心这么近以内都算点到了（旗子和帐篷都在据点中心上方）
 
 const TEAM_ALLY := 0
 const TEAM_ENEMY := 1
@@ -175,6 +177,33 @@ func spawn_camp(camp_key: String, world_pos: Vector2, placement: Dictionary = {}
 	camp.setup(DataRegistry.get_camp(camp_key), world_pos, placement)
 	level_root.add_child(camp)
 	return camp
+
+
+## 己方清掉一个据点时，在据点中心那一格放一面营地旗帜（V5-04）：一座标记建筑，不占格子、不能被打，
+## 群体传送可以落在它那儿。外观就是据点自己画的旗。归属用营地的 captured_by
+func spawn_camp_flag(camp: Node) -> BuildingScript:
+	var cell := PathGrid.to_cell(camp.global_position)
+	return spawn_building(CAMP_FLAG_KEY, camp.captured_by, Rect2i(cell, Vector2i(1, 1)), 1.0)
+
+
+## 读档以后补营地旗帜：己方清掉的据点还没有旗帜的（这一步以前存的档）补放一面。返回补了几面
+func ensure_camp_flags() -> int:
+	var made := 0
+	for camp in camps:
+		if not is_instance_valid(camp) or not camp.is_captured or camp.captured_by == null \
+				or camp.captured_by.team != TEAM_ALLY:
+			continue
+		if _marker_at(Rect2i(PathGrid.to_cell(camp.global_position), Vector2i(1, 1))) == null:
+			spawn_camp_flag(camp)
+			made += 1
+	return made
+
+
+func _marker_at(cells: Rect2i) -> Node:
+	for b in buildings:
+		if is_instance_valid(b) and not b.dead and b.stats.is_marker and b.cells == cells:
+			return b
+	return null
 
 
 ## 生成一个资源点。kind 用 ResourceScript.Kind，amount 是总量（岩石可省略）
@@ -462,12 +491,14 @@ func nearest_hostile_unit(pos: Vector2, radius: float, player: PlayerState, pred
 	return best
 
 
-## 离 pos 不超过 radius 的、与 player 敌对的最近建筑（按墙边距离算）。找不到返回 null
+## 离 pos 不超过 radius 的、与 player 敌对的最近建筑（按墙边距离算）。找不到返回 null。
+## 标记建筑（营地旗帜）不算：敌人不打它
 func nearest_hostile_building(pos: Vector2, radius: float, player: PlayerState) -> Node:
 	var best: Node = null
 	var best_dist := radius
 	for b in buildings:
-		if not is_instance_valid(b) or b.dead or b.player == null or not is_hostile(player, b.player):
+		if not is_instance_valid(b) or b.dead or b.player == null or b.stats.is_marker \
+				or not is_hostile(player, b.player):
 			continue
 		var d: float = b.hit_point(pos).distance_to(pos)
 		if d < best_dist:
@@ -496,13 +527,15 @@ func pick_hostile_at(pos: Vector2, radius: float, player: PlayerState) -> Node:
 	if best != null:
 		return best
 	for b in buildings:
-		if is_instance_valid(b) and not b.dead and b.player != null and is_hostile(player, b.player) and b.rect().has_point(pos):
+		if is_instance_valid(b) and not b.dead and b.player != null and not b.stats.is_marker \
+				and is_hostile(player, b.player) and b.rect().has_point(pos):
 			return b
 	return null
 
 
 ## 鼠标点选用：pos 附近 radius 像素内离得最近的己方单位；没有的话看点在不在某栋己方建筑里。
-## 技能选"友方"目标时用（群体传送）
+## 技能选"友方"目标时用（群体传送）。标记建筑（营地旗帜）宽一点：没点中格子时，离它中心
+## MARKER_PICK_RADIUS 以内也算点到了
 func pick_ally_at(pos: Vector2, radius: float, player: PlayerState) -> Node:
 	var best: Node = null
 	var best_dist := INF
@@ -518,10 +551,18 @@ func pick_ally_at(pos: Vector2, radius: float, player: PlayerState) -> Node:
 	for b in buildings:
 		if is_instance_valid(b) and not b.dead and b.player == player and b.rect().has_point(pos):
 			return b
-	return null
+	best_dist = MARKER_PICK_RADIUS
+	for b in buildings:
+		if is_instance_valid(b) and not b.dead and b.player == player and b.stats.is_marker:
+			var d: float = b.center().distance_to(pos)
+			if d <= best_dist:
+				best_dist = d
+				best = b
+	return best
 
 
-## 只读查看用点选（V2-04）：单位优先、再建筑、最后营地。命中任意阵营，不给英雄指令
+## 只读查看用点选（V2-04）：单位优先、再建筑、最后营地。命中任意阵营，不给英雄指令。
+## 标记建筑（营地旗帜）跳过：它站在营地中心，不跳过的话清掉的据点点不开
 func pick_inspectable_at(point: Vector2) -> Node:
 	var best: Node = null
 	var best_dist := INF
@@ -535,7 +576,7 @@ func pick_inspectable_at(point: Vector2) -> Node:
 	if best != null:
 		return best
 	for b in buildings:
-		if is_instance_valid(b) and not b.dead and b.rect().has_point(point):
+		if is_instance_valid(b) and not b.dead and not b.stats.is_marker and b.rect().has_point(point):
 			return b
 	for camp in camps:
 		if not is_instance_valid(camp):

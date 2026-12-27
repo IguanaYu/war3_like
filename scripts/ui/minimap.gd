@@ -97,7 +97,8 @@ func _draw() -> void:
 		var cells: Rect2 = PathGrid.cells_to_rect(node.cells)
 		draw_rect(Rect2(_to_map(cells.position), cells.size * scale), color)
 	for b in World.buildings:
-		if not is_instance_valid(b) or b.dead:
+		# 标记建筑（营地旗帜）不画：据点自己的小地图点清掉以后就是己方颜色
+		if not is_instance_valid(b) or b.dead or b.stats.is_marker:
 			continue
 		var rect: Rect2 = b.rect()
 		var box := Rect2(_to_map(rect.position), rect.size * scale)

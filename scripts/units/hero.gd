@@ -43,6 +43,7 @@ var _delegated: Array = []          # 不站着引导的暴风雪（水元素代
 var _recast: Dictionary = {}        # "再放一次"窗口（金卡"二次震击"）：{"index": 技能序号, "until": 到期时间}
 var _freeze_frozen: Array = []      # 深度冰冻（金卡）：这次施法里冻过的敌人，引导 / 代放开始时清空
 var _split_children: Array = []     # 分裂（金卡）生出来的小水元素，它们死了不再分裂
+var link_warp_until: float = -1.0   # 时间扭曲（V5-04）：到这个游戏时间为止，暴风雪和召唤水元素不看冷却、放了也不进冷却
 var _summon_timer: float = 0.0
 var _spawn_pos := Vector2.ZERO
 # 三围里有多少是升级长出来的（_growth）、多少是额外加的（_bonus：天赋、装备、营地奖励）。
@@ -436,6 +437,10 @@ func _target_reason(data: SkillData, target_pos: Vector2, target) -> String:
 				return "要点一个敌方单位"
 			target_pos = target.global_position
 		"ally":
+			# 天涯咫尺（V5-04）：群体传送可以落在地图上任意一点，没点中己方单位或建筑时看点的位置
+			if skill_flags(data.key).has("free_landing") and target_pos.is_finite() \
+					and (typeof(target) != TYPE_OBJECT or not is_instance_valid(target)):
+				return "" if PathGrid.rect.has_point(target_pos) else "目标在地图外"
 			if typeof(target) != TYPE_OBJECT or not is_instance_valid(target) \
 					or not (target is UnitScript or target is BuildingScript) or target.dead or target.player != player:
 				return "要点一个己方单位或建筑"
@@ -476,8 +481,9 @@ func cannot_cast_reason(index: int, target_pos: Variant = null, target = null) -
 	var s: SkillRuntimeScript = skills[index]
 	if not s.is_learned():
 		return "还没学"
-	# "再放一次"的窗口里，冷却那一条不算数（第一次放本来就没进冷却，这是双保险）
-	if not s.is_ready() and not _recast_open(index):
+	# "再放一次"的窗口里，冷却那一条不算数（第一次放本来就没进冷却，这是双保险）。
+	# 时间扭曲的窗口里也不算数（V5-04）
+	if not s.is_ready() and not _recast_open(index) and not warp_open(s.data.key):
 		return "冷却中 %.0f 秒" % s.cooldown_left
 	if mana < s.mana_cost():
 		return "法力不够"
@@ -510,7 +516,8 @@ func cast_skill(index: int, target_pos: Vector2 = Vector2.ZERO, target = null) -
 		else:
 			var seconds = skill_value(s.data.key, "recast_seconds")
 			_recast = {"index": index, "until": GameClock.now + (float(seconds) if seconds != null else 0.0)}
-	else:
+	# 时间扭曲的窗口里（V5-04）暴风雪和召唤水元素放了不进冷却，窗口过了也是好的
+	elif not warp_open(s.data.key):
 		s.start_cooldown()
 	note_combat()   # 成功施法（含发起引导技能）刷新脱战时间（V2-02）
 	SkillEffectsScript.apply(self, s.data, s.level, target_pos, target, recast_mult)
@@ -528,9 +535,16 @@ func _recast_open(index: int) -> bool:
 		and GameClock.now < float(_recast.get("until", 0.0))
 
 
-## 冷却还剩几秒
+## 冷却还剩几秒。时间扭曲的窗口里（V5-04）暴风雪和召唤水元素算不冷却（技能按钮和 skill_text() 都用这个）
 func cooldown_left(index: int) -> float:
+	if index >= 0 and index < skills.size() and warp_open(skills[index].data.key):
+		return 0.0
 	return skills[index].cooldown_left if index >= 0 and index < skills.size() else 0.0
+
+
+## 时间扭曲的窗口（V5-04）现在对这个技能是否有效：窗口还没过，而且是窗口管的那两个技能之一
+func warp_open(skill_key: String) -> bool:
+	return GameClock.now < link_warp_until and SkillLinks.WARP_SKILLS.has(skill_key)
 
 
 ## 原地开始引导：每 wave_interval 秒在 center 放一波，共 waves 波
@@ -938,6 +952,6 @@ func skill_text(index: int) -> String:
 	var s: SkillRuntimeScript = skills[index]
 	if not s.is_learned():
 		return "%s 未学" % s.data.name_cn
-	if s.cooldown_left > 0.0:
-		return "%s Lv%d 冷却 %.0fs" % [s.data.name_cn, s.level, s.cooldown_left]
+	if cooldown_left(index) > 0.0:
+		return "%s Lv%d 冷却 %.0fs" % [s.data.name_cn, s.level, cooldown_left(index)]
 	return "%s Lv%d" % [s.data.name_cn, s.level]

@@ -23,6 +23,7 @@ extends Resource
 @export var is_tower: bool = false
 @export var is_altar: bool = false             # 英雄复活点
 @export var is_main_hall: bool = false         # 胜负判定用
+@export var is_marker: bool = false            # 标记建筑（营地旗帜，V5-04）：不占格子、没有碰撞、不能被打、敌人不选它
 @export var tower_damage_min: float = 0.0
 @export var tower_damage_max: float = 0.0
 @export var tower_attack_type: String = "pierce"
@@ -56,6 +57,7 @@ static func from_dict(d: Dictionary) -> BuildingStats:
 	s.is_tower = bool(d.get("is_tower", false))
 	s.is_altar = bool(d.get("is_altar", false))
 	s.is_main_hall = bool(d.get("is_main_hall", false))
+	s.is_marker = bool(d.get("is_marker", false))
 	s.tower_damage_min = float(d.get("tower_damage_min", 0.0))
 	s.tower_damage_max = float(d.get("tower_damage_max", 0.0))
 	s.tower_attack_type = String(d.get("tower_attack_type", "pierce"))

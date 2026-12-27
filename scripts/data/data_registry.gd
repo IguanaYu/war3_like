@@ -46,10 +46,12 @@ const SKILL_CARD_VALUES := ["count_set", "summon_armor_type", "channel_seconds",
 	# 联动卡（V5-02）：召唤水元素名下的六张（弱水三千的 summon_hp_mult 是倍率，在上面的名单里）
 	"count_add", "taunt", "death_blizzard", "summon_buff", "kill_attack", "inherit_items",
 	# 联动卡（V5-03）：辉煌光环名下的两张
-	"ally_cast_summon", "ally_cast_echo"]
+	"ally_cast_summon", "ally_cast_echo",
+	# 联动卡（V5-04）：群体传送名下的两张（天涯咫尺是开关，在下面的名单里）
+	"landing_blizzard", "warp_window"]
 ## 开关：flags 数组里允许出现的
 const SKILL_CARD_FLAGS := ["delegate_cast", "summon_haste_aura", "bounce", "recast", "avatar_haste",
-	"split_on_death"]
+	"split_on_death", "free_landing"]
 ## 干净的底表副本：文件名 -> 解析后的 JSON（深拷贝）。调数值页面（Tuning）拿它当"默认值"，
 ## 运行时的调参不会改到这里。DataRegistry 里真正在用的那些字典和对象才是被改的对象
 var raw_defaults: Dictionary = {}
@@ -576,11 +578,42 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 	return problems
 
 
+## 一张卡进池以前还要学会的技能（V5-01 的 requires）：写一个技能（字符串），或者写几个（数组，学会任意一个
+## 就进池，V5-04 的时间扭曲）。统一成技能 key 的列表返回，没写是空数组。写法对不对由 validate_skill_upgrade_table() 查
+func card_requires(card: Dictionary) -> PackedStringArray:
+	var requires = card.get("requires")
+	var result := PackedStringArray()
+	if requires is String:
+		if not String(requires).is_empty():
+			result.append(String(requires))
+	elif requires is Array:
+		for r in requires:
+			if r is String and not String(r).is_empty():
+				result.append(String(r))
+	return result
+
+
+## requires 的写法：字符串（空的不算条件）、或者每项都是非空字符串的非空数组
+func _requires_shape_ok(requires) -> bool:
+	if requires is String:
+		return true
+	if not (requires is Array):
+		return false
+	var list: Array = requires
+	if list.is_empty():
+		return false
+	for r in list:
+		if not (r is String) or String(r).is_empty():
+			return false
+	return true
+
+
 ## 技能卡表的检查（V3-06，07 补全）。doc 是 skill_upgrades.json 整份。对 cards 里每一张卡和概率表检查，
 ## 不满足就返回一行点名的中文（哪张卡、哪个字段、现在是什么）。检查这些：
 ##   1. key、name_cn 非空，name_cn 不超过 10 个字；desc 非空且不超过 40 个字；
 ##   2. skill 是已登记的技能；rarity 是 white/blue/gold 之一；talent 写了就必须是非空字符串
-##      （要和天赋树那一格的英雄相符这条 15 再加）；requires 写了就必须是另一个已登记的技能（V5-01）；
+##      （要和天赋树那一格的英雄相符这条 15 再加）；requires 写了就必须是另一个已登记的技能（V5-01），
+##      可以写几个、学会任意一个就进池（V5-04）；
 ##   3. mods 的技能 key 存在，项目在倍率 / 取值两张名单（上面的常量）或 flags 里，
 ##      倍率必须是大于 0 的数，flags 必须是数组且每一项是 SKILL_CARD_FLAGS 之一；
 ##   4. 同一个技能下没有两张卡写同一个取值项目（倍率项目可以重复，拿到时相乘；flags 也可以，并起来）；
@@ -620,13 +653,17 @@ func validate_skill_upgrade_table(doc: Dictionary) -> PackedStringArray:
 		if talent != null and (not (talent is String) or String(talent).is_empty()):
 			problems.append("skill_upgrades.json 的卡 %s 的 talent 必须是非空字符串（天赋树那一格的 key），现在是 %s" % [card_key, str(talent)])
 		# requires（V5-01）：效果用到另一个技能的联动卡，那个技能学了才进池。写了就必须是已登记的技能，
-		# 而且不能是这张卡自己的技能（自己的技能抽这张卡时一定学过了，写了没有意义，多半是写错）
-		var requires := String(card.get("requires", ""))
-		if requires != "":
-			if not skills.has(requires):
-				problems.append("skill_upgrades.json 的卡 %s 的 requires 写的是 %s，不是已登记的技能" % [card_key, requires])
-			elif requires == skill_key:
-				problems.append("skill_upgrades.json 的卡 %s 的 requires 不能写它自己的技能 %s" % [card_key, requires])
+		# 而且不能是这张卡自己的技能（自己的技能抽这张卡时一定学过了，写了没有意义，多半是写错）。
+		# V5-04 起可以写几个（数组）：学会任意一个就进池
+		var requires = card.get("requires")
+		if requires != null and not _requires_shape_ok(requires):
+			problems.append("skill_upgrades.json 的卡 %s 的 requires 要写一个技能 key，或者几个技能 key 的数组（不能空、每一项都是字符串），现在是 %s" % [card_key, str(requires)])
+		else:
+			for required in card_requires(card):
+				if not skills.has(required):
+					problems.append("skill_upgrades.json 的卡 %s 的 requires 写的是 %s，不是已登记的技能" % [card_key, required])
+				elif required == skill_key:
+					problems.append("skill_upgrades.json 的卡 %s 的 requires 不能写它自己的技能 %s" % [card_key, required])
 		var mods = card.get("mods")
 		if mods == null:
 			problems.append("skill_upgrades.json 的卡 %s 没有 mods，拿到它就没有效果" % card_key)

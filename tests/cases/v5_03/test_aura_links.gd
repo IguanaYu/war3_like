@@ -203,7 +203,7 @@ func _heal_steps(units: Array, unit, n: int) -> Array:
 # ---------------------------------------------------------------------------
 
 ## 两张卡的 key、名字、档、归属、进池条件和规格第 3 节一样；描述不超过 40 个字；
-## 一共 61 张：白 20、蓝 24、金 17
+## 一共 64 张：白 20、蓝 24、金 20（V5-04 的群体传送三张都是金卡）
 func test_card_data() -> void:
 	var expect := {
 		"aura_gate": ["紫罗兰之门", "gold", "water_elemental"],
@@ -225,10 +225,10 @@ func test_card_data() -> void:
 			if String(DataRegistry.skill_upgrades[other].get("name_cn", "")) == String(expect[key][0]):
 				same_name += 1
 		eq(same_name, 1, "%s 的名字只有它一个用" % key)
-	eq(DataRegistry.skill_upgrades.size(), 61, "大法师名下 61 张卡")
+	eq(DataRegistry.skill_upgrades.size(), 64, "大法师名下 64 张卡")
 	eq(_rarity_count("white"), 20, "白卡 20 张")
 	eq(_rarity_count("blue"), 24, "蓝卡 24 张")
-	eq(_rarity_count("gold"), 17, "金卡 17 张")
+	eq(_rarity_count("gold"), 20, "金卡 20 张")
 	eq(DataRegistry.load_errors.size(), 0, "底表装载没有错误")
 
 

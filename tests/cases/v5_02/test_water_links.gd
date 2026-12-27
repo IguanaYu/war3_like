@@ -247,7 +247,7 @@ func _one_guard_camp() -> Dictionary:
 # ---------------------------------------------------------------------------
 
 ## 六张卡的 key、名字、档、归属、进池条件照规格第 3 节；描述不超过 40 个字；名字不和别的卡重复；
-## 一共 61 张：白 20、蓝 24、金 17（V5-03 的辉煌光环两张都是金卡）
+## 一共 64 张：白 20、蓝 24、金 20（V5-03 的辉煌光环两张、V5-04 的群体传送三张都是金卡）
 func test_card_data() -> void:
 	var expect := {
 		"water_taunt": ["惊涛骇浪", "gold", ""],
@@ -273,10 +273,10 @@ func test_card_data() -> void:
 			if String(DataRegistry.skill_upgrades[other].get("name_cn", "")) == String(expect[key][0]):
 				same_name += 1
 		eq(same_name, 1, "'%s' 这个名字只有一张卡用" % String(expect[key][0]))
-	eq(DataRegistry.skill_upgrades.size(), 61, "大法师名下 61 张卡")
+	eq(DataRegistry.skill_upgrades.size(), 64, "大法师名下 64 张卡")
 	eq(_rarity_count("white"), 20, "白卡 20 张")
 	eq(_rarity_count("blue"), 24, "蓝卡 24 张")
-	eq(_rarity_count("gold"), 17, "金卡 17 张")
+	eq(_rarity_count("gold"), 20, "金卡 20 张")
 	eq(DataRegistry.load_errors.size(), 0, "底表装载没有错误")
 
 

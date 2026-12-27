@@ -142,6 +142,9 @@ func _capture(killer: Node) -> void:
 			team = null       # 野怪自己人打死了最后一个，没人领奖
 	captured_by = team
 	queue_redraw()
+	# 己方清掉的据点中心出现一面营地旗帜（V5-04）：标记建筑，群体传送可以落在它那儿。敌方清掉的不放
+	if team != null and team.team == World.TEAM_ALLY:
+		World.spawn_camp_flag(self)
 	# 清营的反馈：绿圈扩散、绿光四散（PR9）
 	Fx.ring(global_position, 120.0, CAPTURED_COLOR, 0.8)
 	Fx.burst(global_position, CAPTURED_COLOR, 18, 0.7, 90.0)

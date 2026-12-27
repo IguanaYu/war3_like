@@ -154,6 +154,15 @@
    "mods": {"brilliance_aura": {"ally_cast_summon": {"scale": 0.3, "seconds": 15, "cooldown": 15}}}},
   "aura_echo": {"key": "aura_echo", "name_cn": "法术回响", "skill": "brilliance_aura", "rarity": "gold",
    "desc": "光环里的队友放完一个法术，立刻免费再放一次，每个队友 15 秒最多一次。",
-   "mods": {"brilliance_aura": {"ally_cast_echo": {"cooldown": 15}}}}
+   "mods": {"brilliance_aura": {"ally_cast_echo": {"cooldown": 15}}}},
+  "teleport_blizzard": {"key": "teleport_blizzard", "name_cn": "风雪随行", "skill": "mass_teleport", "rarity": "gold", "requires": "blizzard",
+   "desc": "群体传送落地时，在落点免费放一轮完整的暴风雪，伤害翻倍。",
+   "mods": {"mass_teleport": {"landing_blizzard": {"damage_mult": 2.0}}}},
+  "teleport_warp": {"key": "teleport_warp", "name_cn": "时间扭曲", "skill": "mass_teleport", "rarity": "gold", "requires": ["blizzard", "water_elemental"],
+   "desc": "群体传送后 4 秒内，暴风雪和召唤水元素没有冷却，蓝够就能连放。",
+   "mods": {"mass_teleport": {"warp_window": {"seconds": 4}}}},
+  "teleport_anywhere": {"key": "teleport_anywhere", "name_cn": "天涯咫尺", "skill": "mass_teleport", "rarity": "gold",
+   "desc": "群体传送可以落在地图上任意位置，包括没清的据点旁边和敌方基地里。",
+   "mods": {"mass_teleport": {"flags": ["free_landing"]}}}
  }
 }

@@ -236,6 +236,8 @@ func apply(game: Node, state: Dictionary) -> void:
 	_apply_resources(game, state)
 	_apply_camps(game, state)
 	_apply_buildings(game, state)
+	# 营地旗帜（V5-04）：这一步以前存的档里没有它，己方清掉的据点在这里补上
+	World.ensure_camp_flags()
 	_apply_units(game, state)
 	_apply_hero(game, state)
 	_recount_food(game)
@@ -620,6 +622,8 @@ func _apply_hero(game: Node, state: Dictionary) -> void:
 	var hero = game.hero
 	if saved.is_empty() or hero == null or not is_instance_valid(hero):
 		return
+	# 时间扭曲的窗口（V5-04）不存进存档：读档以后清零
+	hero.link_warp_until = -1.0
 	hero.level = int(saved.get("level", 1))
 	hero.xp = float(saved.get("xp", 0.0))
 	hero.skill_points = int(saved.get("skill_points", 0))
@@ -797,7 +801,7 @@ func _remove_unit_quietly(u: Node) -> void:
 
 ## 撤一栋建筑：让出格子、从登记表里注销（人口在注销时自动扣回），不 destroyed、不 building_died
 func _remove_building_quietly(b: Node) -> void:
-	PathGrid.set_rect_solid(b.cells, false)
+	b.release_cells()   # 标记建筑（营地旗帜）不占格子，release_cells() 自己知道不让
 	World.unregister_building(b)
 	b.free()
 

@@ -631,7 +631,8 @@ func _enemy_base_point():
 	var nearest_dist := INF
 	var from := _base_center()
 	for b in World.buildings:
-		if not is_instance_valid(b) or b.dead or b.player == null or not World.is_hostile(player, b.player):
+		if not is_instance_valid(b) or b.dead or b.player == null or b.stats.is_marker \
+				or not World.is_hostile(player, b.player):
 			continue
 		if b.stats.is_main_hall and b.is_constructed:
 			main = b

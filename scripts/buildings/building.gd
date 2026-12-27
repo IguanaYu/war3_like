@@ -64,6 +64,15 @@ func setup(stats_key: String, owner_player: PlayerState, cell_rect: Rect2i, star
 
 
 func _ready() -> void:
+	if stats.is_marker:
+		# 标记建筑（营地旗帜，V5-04）：不占格子、不挂碰撞体、每帧不跑逻辑，也不发完工信号
+		# （听完工信号的势力 AI、分矿、模拟都不用知道它）。外观靠别的东西（据点自己画的旗）
+		is_constructed = true
+		progress = 1.0
+		overlay.visible = false
+		set_physics_process(false)
+		World.register_building(self)
+		return
 	var size := PathGrid.cells_to_rect(cells).size
 	var shape := RectangleShape2D.new()
 	shape.size = size
@@ -98,7 +107,8 @@ func _physics_process(delta: float) -> void:
 
 ## 受到伤害。amount 是对方掷出来的基础伤害，这里再乘克制倍率和护甲减免
 func take_damage(amount: float, source: Node, attack_type: String = "normal", ignore_armor: bool = false) -> void:
-	if dead:
+	# 标记建筑不能被打（营地旗帜：敌人不打它，谁打都不掉血）
+	if dead or stats.is_marker:
 		return
 	var dealt := DamageTable.compute(amount, attack_type, 0.0 if ignore_armor else stats.armor, stats.armor_type)
 	hp -= dealt
@@ -121,11 +131,17 @@ func destroy(killer: Node) -> void:
 	if dead:
 		return
 	dead = true
-	PathGrid.set_rect_solid(cells, false)
+	release_cells()
 	World.unregister_building(self)
 	destroyed.emit(self)
 	World.building_died.emit(self, killer)
 	queue_free()
+
+
+## 让出占的格子。标记建筑从来不占格子（它站的格子可能是别的实心东西，比如金矿），不让
+func release_cells() -> void:
+	if not stats.is_marker:
+		PathGrid.set_rect_solid(cells, false)
 
 
 # ---------------------------------------------------------------------------

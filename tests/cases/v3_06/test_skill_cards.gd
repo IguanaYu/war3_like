@@ -92,10 +92,10 @@ func _gold_ratio(upgrades, level: int, rolls: int) -> float:
 # 数据
 # ---------------------------------------------------------------------------
 
-## 61 张卡（06 的 16 + 07 的 32 + V5-01 的 5 + V5-02 的 6 + V5-03 的 2）、装载无错误、概率表 5 行；五种改坏各返回一行点名的错误；
+## 64 张卡（06 的 16 + 07 的 32 + V5-01 的 5 + V5-02 的 6 + V5-03 的 2 + V5-04 的 3）、装载无错误、概率表 5 行；五种改坏各返回一行点名的错误；
 ## 同一个技能两张卡写同一个取值项目也被拦
 func test_data() -> void:
-	eq(DataRegistry.skill_upgrades.size(), 61, "61 张卡（V5-01 到 V5-03 加了 13 张联动卡）")
+	eq(DataRegistry.skill_upgrades.size(), 64, "64 张卡（V5-01 到 V5-04 加了 16 张联动卡）")
 	eq((DataRegistry.skill_upgrade_rules["odds"] as Array).size(), 5, "概率表 5 行")
 	eq(DataRegistry.load_errors.size(), 0, "底表装载没有错误")
 	eq(DataRegistry.validate_skill_upgrade_table(_card_doc()).size(), 0, "正常的表查不出问题")
@@ -413,7 +413,7 @@ func test_catalog() -> void:
 	for entry in tuning.entries():
 		if String(entry["group"]) == "cards":
 			cards_count += 1
-	eq(cards_count, 96, "技能卡分组正好 96 项（15 项概率 + 81 项卡片数值；V5-01 的五张联动卡加了 7 项，V5-02 的六张加了 11 项，V5-03 的两张加了 4 项）")
+	eq(cards_count, 98, "技能卡分组正好 98 项（15 项概率 + 83 项卡片数值；V5-01 的五张联动卡加了 7 项，V5-02 的六张加了 11 项，V5-03 的两张加了 4 项，V5-04 的三张加了 2 项）")
 	# 改了要落在正在用的数据上
 	ok(bool(tuning.set_value("skill_upgrades.odds[4].gold", 0.5, false)["ok"]), "改 14 级起的金卡机会")
 	near(float(DataRegistry.skill_upgrade_rules["odds"][4]["gold"]), 0.5, 0.0001, "写进了正在用的概率表")

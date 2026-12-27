@@ -3,7 +3,7 @@ extends RefCounted
 ## 每张卡只做一件事——一个"什么时候"接一个"发生什么"。"什么时候"到了的地方（hero.gd 的施放、
 ## skill_effects.gd 的每一波和每一次命中、单位没了（hero.gd 听 World.unit_died）、召唤物刚出来（skill_effects.gd
 ## 的 spawn_summon_unit）、水元素到了可以嘲讽的时刻（hero.gd 每帧查）、光环里的队友放了一个法术
-## （hero.gd 听 World.unit_spell_cast））调一下这里的函数。
+## （hero.gd 听 World.unit_spell_cast）、群体传送落地（skill_effects.gd 的 _mass_teleport））调一下这里的函数。
 ## 拿没拿卡、卡上的数是多少，都从英雄的技能倍率表里读（skill_value / skill_mod），用到的时候才读，
 ## 所以调数值页面改了立刻生效。
 ##
@@ -20,6 +20,9 @@ const Fx := preload("res://scripts/fx/fx.gd")
 const BLIZZARD := "blizzard"
 const WATER_ELEMENTAL := "water_elemental"
 const AURA := "brilliance_aura"
+const TELEPORT := "mass_teleport"
+## 时间扭曲的窗口里，这几个技能不看冷却、放了也不进冷却（hero.gd 的 warp_open() 查）
+const WARP_SKILLS := ["blizzard", "water_elemental"]
 const SUMMON_OFFSET_PX := 90.0   # 暴雪唤潮：多出来的水元素站在离落点这么远的地方（朝英雄那一侧）
 
 
@@ -159,6 +162,19 @@ static func on_ally_spell_cast(hero, unit, key) -> void:
 		unit.link_echo_ready_at = now + float(echo_dict.get("cooldown", 15.0))
 		unit.flash()
 		Fx.text(unit.global_position - Vector2(0.0, unit.sprite_height()), "回响", Fx.HOLY)
+
+
+## 群体传送落地（V5-04，skill_effects._mass_teleport 的末尾调）。风雪随行：在落点免费放一轮完整的暴风雪，
+## 伤害乘卡上的 damage_mult——它算"落下"不算"施放"（hero.start_free_blizzard 不走 cast_skill），放成了冒"风雪"。
+## 时间扭曲：之后 seconds 秒里暴风雪和召唤水元素不看冷却（记在 hero.link_warp_until），冒"时间扭曲"
+static func on_teleport(hero, dest: Vector2) -> void:
+	var landing = hero.skill_value(TELEPORT, "landing_blizzard")
+	if landing is Dictionary and hero.start_free_blizzard(dest, float((landing as Dictionary).get("damage_mult", 1.0))):
+		Fx.text(dest - Vector2(0.0, 60.0), "风雪", Fx.ICE)
+	var warp = hero.skill_value(TELEPORT, "warp_window")
+	if warp is Dictionary:
+		hero.link_warp_until = GameClock.now + float((warp as Dictionary).get("seconds", 4.0))
+		Fx.text(hero.global_position - Vector2(0.0, hero.sprite_height()), "时间扭曲", Fx.TELEPORT)
 
 
 ## 这个单位是这个英雄的召唤物（可能已经死了、还没被清出名单）
