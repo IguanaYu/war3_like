@@ -310,6 +310,7 @@
     {
      "name_cn": "教学关的中路前哨",
      "each": "pve_structures.buildings",
+     "where": {"faction": "orc"},
      "items": [{"items_from": "building_stats"}]
     }
    ]
