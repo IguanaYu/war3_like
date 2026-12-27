@@ -392,6 +392,10 @@ func test_old_saves_are_rejected_with_a_reason() -> void:
 	eq(bool(summary["exists"]), false, "summary 说不能继续")
 	eq(bool(summary["present"]), true, "文件是在的")
 	eq(String(summary["reason"]), reason, "summary 带着原因")
+	# 版本检查没了的话，假存档的 state 只有一项，真去读它会报引擎错误；那就记一条失败、不看选关画面了
+	if bool(data["ok"]):
+		fail("版本 1 的存档读出来了")
+		return
 	await _open_shell()
 	shell._go_to_level_select()
 	await frames(3)
