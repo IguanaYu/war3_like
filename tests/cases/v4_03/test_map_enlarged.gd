@@ -454,11 +454,16 @@ func test_ground_mask_covers_the_whole_map() -> void:
 func test_camera_stays_inside_the_new_map() -> void:
 	var game: Node = await _open_game("standard")
 	eq(World.map_rect.size, MAP_SIZE, "开的是新地图")
+	# 关卡搭不起来的时候没有英雄（数据被改坏时会这样）：记一条失败就走，别去读空对象
+	var hero_node = game.get("hero")
+	ok(hero_node != null and is_instance_valid(hero_node), "标准关开起来了，英雄在了")
+	if hero_node == null or not is_instance_valid(hero_node):
+		return
 	var camera: Camera2D = game.camera
 	var half: Vector2 = game.get_viewport().get_visible_rect().size * 0.5 / camera.zoom.x
 	# 无头模式下鼠标停在 (0, 0)，边缘滚动会把镜头往左上推；这里只查镜头出不出地图，先关掉它
 	camera.enable_edge_scroll = false
-	var hero: Vector2 = game.hero.global_position
+	var hero: Vector2 = hero_node.global_position
 	ok(hero.x < half.x, "英雄 (%.0f, %.0f) 离左边不到半个屏幕（%.0f）" % [hero.x, hero.y, half.x])
 	camera.jump_to(hero)
 	near(camera.position.x, half.x, 0.01, "镜头贴着地图左缘")
