@@ -1,5 +1,5 @@
 extends "res://tests/support/test_case.gd"
-## V3-03 第 1、2 小块（数据、数据检查、搭建、本局种子）：八个据点的固定数据、
+## V3-03 第 1、2 小块（数据、数据检查、搭建、本局种子）：据点的固定数据（V4-03 起 6 / 16 / 16 个）、
 ## 营地表的检查、三关搭建的逐个实例、分矿金矿与友军预留地、同一个种子搭出同一个布局、
 ## 四种配置出错的点名报错、调数值目录。
 ## 营地脚本的改写、查看卡和界面是下一小块，这里不测。
@@ -8,39 +8,58 @@ const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const ResourceScript := preload("res://scripts/buildings/resource_node.gd")
 const EnemyWaveController := preload("res://scripts/ai/enemy_wave_controller.gd")
 
-## 三关布局：实例 ID、营地 key、坐标、档位、类型（搭建逐个核对用）。教学关和规格 2.2 一字不差；
-## 标准关挪了 3 处、Boss 关挪了 5 处（2026-12-07 用户要求营地圈不重叠，见 PROGRESS 回执 27）；
-## boss_near 又挪了 1 处（V3-11：它原来压着敌军波次 mid_road 的行军路线，净距只剩 20；挪到
-## (1056, 1424) 后路线净距 79、和分矿的圈距 94），
-## 档位、类型和实例 ID 没变
+## 三关布局：实例 ID、营地 key、坐标、档位、类型（搭建逐个核对用）。
+## V4-03 起地图长宽各翻倍，营地排在左半边的四列网格上：教学关 6 个、标准关和 Boss 关各 16 个，
+## 普通营地按离友军大厅远近分档（近轻远重，Boss 关比标准关重一档）。
+## 原来的 3 个教学关 ID、8 个标准关 ID 都留着（位置变了），新营地按方位起名；
+## 位置和 data/levels.json 一致（规格 03_地图放大.md 第 3 节）
 const TUTORIAL_CAMPS := [
-	{"id": "tutorial_scouts", "key": "camp_normal_light", "pos": Vector2(816, 1552), "tier": "light", "type": "normal"},
-	{"id": "tutorial_shop", "key": "camp_shop_medium", "pos": Vector2(560, 1008), "tier": "medium", "type": "hero_shop"},
-	{"id": "tutorial_ogres", "key": "camp_normal_heavy", "pos": Vector2(400, 592), "tier": "heavy", "type": "normal"},
+	{"id": "tutorial_ogres", "key": "camp_normal_heavy", "pos": Vector2(500, 520), "tier": "heavy", "type": "normal"},
+	{"id": "tutorial_west", "key": "camp_normal_medium", "pos": Vector2(330, 1250), "tier": "medium", "type": "normal"},
+	{"id": "tutorial_shop", "key": "camp_shop_medium", "pos": Vector2(960, 1240), "tier": "medium", "type": "hero_shop"},
+	{"id": "tutorial_road", "key": "camp_normal_light", "pos": Vector2(1290, 2650), "tier": "light", "type": "normal"},
+	{"id": "tutorial_south", "key": "camp_normal_medium", "pos": Vector2(1150, 3400), "tier": "medium", "type": "normal"},
+	{"id": "tutorial_scouts", "key": "camp_normal_light", "pos": Vector2(520, 3350), "tier": "light", "type": "normal"},
 ]
 const STANDARD_CAMPS := [
-	{"id": "std_near", "key": "camp_normal_light", "pos": Vector2(960, 1392), "tier": "light", "type": "normal"},
-	{"id": "std_west", "key": "camp_normal_light", "pos": Vector2(352, 1104), "tier": "light", "type": "normal"},
-	{"id": "std_north", "key": "camp_normal_medium", "pos": Vector2(768, 312), "tier": "medium", "type": "normal"},
-	{"id": "std_corner", "key": "camp_normal_heavy", "pos": Vector2(260, 230), "tier": "heavy", "type": "normal"},
-	{"id": "std_shop", "key": "camp_shop_medium", "pos": Vector2(656, 736), "tier": "medium", "type": "hero_shop"},
-	{"id": "std_merc", "key": "camp_mercenary_medium", "pos": Vector2(200, 764), "tier": "medium", "type": "mercenary"},
-	{"id": "std_lab", "key": "camp_lab_heavy", "pos": Vector2(1280, 250), "tier": "heavy", "type": "lab"},
-	{"id": "std_mine", "key": "camp_mine_medium", "pos": Vector2(848, 1744), "tier": "medium", "type": "mine"},
+	{"id": "std_north_west", "key": "camp_normal_medium", "pos": Vector2(500, 520), "tier": "medium", "type": "normal"},
+	{"id": "std_north_far", "key": "camp_normal_medium", "pos": Vector2(1150, 480), "tier": "medium", "type": "normal"},
+	{"id": "std_corner", "key": "camp_normal_heavy", "pos": Vector2(1750, 480), "tier": "heavy", "type": "normal"},
+	{"id": "std_lab", "key": "camp_lab_heavy", "pos": Vector2(2300, 700), "tier": "heavy", "type": "lab"},
+	{"id": "std_west", "key": "camp_normal_light", "pos": Vector2(330, 1250), "tier": "light", "type": "normal"},
+	{"id": "std_shop", "key": "camp_shop_medium", "pos": Vector2(960, 1240), "tier": "medium", "type": "hero_shop"},
+	{"id": "std_north", "key": "camp_normal_medium", "pos": Vector2(1750, 1250), "tier": "medium", "type": "normal"},
+	{"id": "std_north_east", "key": "camp_normal_heavy", "pos": Vector2(2300, 1300), "tier": "heavy", "type": "normal"},
+	{"id": "std_mine", "key": "camp_mine_medium", "pos": Vector2(848, 2640), "tier": "medium", "type": "mine"},
+	{"id": "std_merc", "key": "camp_mercenary_medium", "pos": Vector2(1290, 2650), "tier": "medium", "type": "mercenary"},
+	{"id": "std_east", "key": "camp_normal_light", "pos": Vector2(1720, 2660), "tier": "light", "type": "normal"},
+	{"id": "std_east_far", "key": "camp_normal_medium", "pos": Vector2(2260, 2640), "tier": "medium", "type": "normal"},
+	{"id": "std_near", "key": "camp_normal_light", "pos": Vector2(520, 3350), "tier": "light", "type": "normal"},
+	{"id": "std_south", "key": "camp_normal_light", "pos": Vector2(1150, 3400), "tier": "light", "type": "normal"},
+	{"id": "std_south_far", "key": "camp_normal_medium", "pos": Vector2(1750, 3400), "tier": "medium", "type": "normal"},
+	{"id": "std_south_east", "key": "camp_normal_heavy", "pos": Vector2(2300, 3350), "tier": "heavy", "type": "normal"},
 ]
 const BOSS_CAMPS := [
-	{"id": "boss_near", "key": "camp_normal_light", "pos": Vector2(1056, 1424), "tier": "light", "type": "normal"},
-	{"id": "boss_west", "key": "camp_normal_medium", "pos": Vector2(544, 1024), "tier": "medium", "type": "normal"},
-	{"id": "boss_north", "key": "camp_normal_medium", "pos": Vector2(752, 248), "tier": "medium", "type": "normal"},
-	{"id": "boss_corner", "key": "camp_normal_heavy", "pos": Vector2(260, 230), "tier": "heavy", "type": "normal"},
-	{"id": "boss_shop", "key": "camp_shop_heavy", "pos": Vector2(928, 712), "tier": "heavy", "type": "hero_shop"},
-	{"id": "boss_merc", "key": "camp_mercenary_medium", "pos": Vector2(200, 764), "tier": "medium", "type": "mercenary"},
-	{"id": "boss_lab", "key": "camp_lab_heavy", "pos": Vector2(1280, 250), "tier": "heavy", "type": "lab"},
-	{"id": "boss_mine", "key": "camp_mine_medium", "pos": Vector2(848, 1744), "tier": "medium", "type": "mine"},
+	{"id": "boss_north_west", "key": "camp_normal_medium", "pos": Vector2(500, 520), "tier": "medium", "type": "normal"},
+	{"id": "boss_north_far", "key": "camp_normal_heavy", "pos": Vector2(1150, 480), "tier": "heavy", "type": "normal"},
+	{"id": "boss_corner", "key": "camp_normal_heavy", "pos": Vector2(1750, 480), "tier": "heavy", "type": "normal"},
+	{"id": "boss_lab", "key": "camp_lab_heavy", "pos": Vector2(2300, 700), "tier": "heavy", "type": "lab"},
+	{"id": "boss_west", "key": "camp_normal_light", "pos": Vector2(330, 1250), "tier": "light", "type": "normal"},
+	{"id": "boss_shop", "key": "camp_shop_heavy", "pos": Vector2(960, 1240), "tier": "heavy", "type": "hero_shop"},
+	{"id": "boss_north", "key": "camp_normal_medium", "pos": Vector2(1750, 1250), "tier": "medium", "type": "normal"},
+	{"id": "boss_north_east", "key": "camp_normal_heavy", "pos": Vector2(2300, 1300), "tier": "heavy", "type": "normal"},
+	{"id": "boss_mine", "key": "camp_mine_medium", "pos": Vector2(848, 2640), "tier": "medium", "type": "mine"},
+	{"id": "boss_merc", "key": "camp_mercenary_medium", "pos": Vector2(1290, 2650), "tier": "medium", "type": "mercenary"},
+	{"id": "boss_east", "key": "camp_normal_medium", "pos": Vector2(1720, 2660), "tier": "medium", "type": "normal"},
+	{"id": "boss_east_far", "key": "camp_normal_heavy", "pos": Vector2(2260, 2640), "tier": "heavy", "type": "normal"},
+	{"id": "boss_near", "key": "camp_normal_light", "pos": Vector2(520, 3350), "tier": "light", "type": "normal"},
+	{"id": "boss_south", "key": "camp_normal_medium", "pos": Vector2(1150, 3400), "tier": "medium", "type": "normal"},
+	{"id": "boss_south_far", "key": "camp_normal_medium", "pos": Vector2(1750, 3400), "tier": "medium", "type": "normal"},
+	{"id": "boss_south_east", "key": "camp_normal_heavy", "pos": Vector2(2300, 3350), "tier": "heavy", "type": "normal"},
 ]
-## 三关的友军建筑预留地和分矿金矿（规格 2.2、总览第 7 节：预留地三关相同）
-const SLOTS := [Rect2i(14, 44, 2, 2), Rect2i(14, 48, 2, 2), Rect2i(14, 40, 2, 2),
-	Rect2i(4, 48, 2, 2), Rect2i(8, 50, 2, 2), Rect2i(17, 44, 2, 2)]
+## 三关的友军建筑预留地和分矿金矿（规格 2.2、总览第 7 节：预留地三关相同；V4-03 起整体下移 28 格）
+const SLOTS := [Rect2i(14, 72, 2, 2), Rect2i(14, 76, 2, 2), Rect2i(14, 68, 2, 2),
+	Rect2i(4, 76, 2, 2), Rect2i(8, 78, 2, 2), Rect2i(17, 72, 2, 2)]
 
 const BAD_LEVEL_NAMES := ["v3_bad_mirror", "v3_bad_key", "v3_bad_mine", "v3_bad_minerect"]
 
@@ -229,11 +248,11 @@ func test_extra_gold_mines_and_paths() -> void:
 		for node in World.resource_nodes:
 			if is_instance_valid(node) and node.kind == ResourceScript.Kind.GOLD:
 				gold_mines += 1
-				if node.cells == Rect2i(25, 53, 3, 3):
+				if node.cells == Rect2i(25, 81, 3, 3):
 					extra_found = true
 		eq(gold_mines, 3, "%s 有三座金矿（双方开局 + 分矿）" % level_key)
-		ok(extra_found, "%s 的分矿金矿在 [25,53,3,3]" % level_key)
-		# "废弃金矿"据点的中心正好是金矿中心 (848, 1744)
+		ok(extra_found, "%s 的分矿金矿在 [25,81,3,3]" % level_key)
+		# "废弃金矿"据点的中心正好是金矿中心 (848, 2640)
 		var mine_camp = null
 		for camp in World.camps:
 			if String(camp.camp_key) == "camp_mine_medium":
@@ -241,14 +260,14 @@ func test_extra_gold_mines_and_paths() -> void:
 		ok(mine_camp != null and is_instance_valid(mine_camp), "%s 有废弃金矿据点" % level_key)
 		if mine_camp != null and is_instance_valid(mine_camp):
 			near(mine_camp.global_position.x, 848.0, 0.01, "%s 废弃金矿据点 x" % level_key)
-			near(mine_camp.global_position.y, 1744.0, 0.01, "%s 废弃金矿据点 y" % level_key)
-		# 分矿大厅要建的地 [30,53,4,4]，四周留 2 格也都是空的
-		ok(PathGrid.is_rect_free(Rect2i(30, 53, 4, 4), 2), "%s 分矿大厅的地四周留 2 格是空的" % level_key)
+			near(mine_camp.global_position.y, 2640.0, 0.01, "%s 废弃金矿据点 y" % level_key)
+		# 分矿大厅要建的地 [30,81,4,4]，四周留 2 格也都是空的
+		ok(PathGrid.is_rect_free(Rect2i(30, 81, 4, 4), 2), "%s 分矿大厅的地四周留 2 格是空的" % level_key)
 		# 友军主堡门口和英雄出生点都走得到分矿
 		var hall = result["ally"]["hall"]
-		ok(EnemyWaveController.strict_path(hall.approach_point(Vector2(976, 1648), 22.0), Vector2(976, 1648)),
+		ok(EnemyWaveController.strict_path(hall.approach_point(Vector2(976, 2544), 22.0), Vector2(976, 2544)),
 			"%s 友军主堡门口有严格路径到分矿旁边" % level_key)
-		ok(EnemyWaveController.strict_path(result["hero_spawn"], Vector2(700, 1744)),
+		ok(EnemyWaveController.strict_path(result["hero_spawn"], Vector2(700, 2640)),
 			"%s 英雄出生点有严格路径到分矿旁边" % level_key)
 		World.reset()
 
@@ -258,7 +277,7 @@ func test_extra_gold_mines_and_paths() -> void:
 # ---------------------------------------------------------------------------
 
 func test_blueprint_slots() -> void:
-	# 三关都是 6 块，和规格 2.2 一字不差（总览第 7 节：预留地三关相同）
+	# 三关都是 6 块，和规格 2.2 一字不差（总览第 7 节：预留地三关相同；V4-03 起整体下移 28 格）
 	for level_key in ["tutorial", "standard", "boss"]:
 		var result: Dictionary = LevelBuilder.build_level(level_key)
 		var slots: Array = result.get("ally_blueprint_slots", [])
@@ -321,10 +340,10 @@ func test_config_errors() -> void:
 	_build_bad_level("v3_bad_key", bad_key, "未知营地 key")
 	# type 是 mine 但中心不在金矿上：把废弃金矿挪到 std_west 的位置（那里没有金矿）
 	var bad_mine: Dictionary = base.duplicate(true)
-	(bad_mine["camps"] as Array)[7]["pos"] = [352, 1104]
+	(bad_mine["camps"] as Array)[8]["pos"] = [330, 1250]
 	_build_bad_level("v3_bad_mine", bad_mine, "金矿")
-	# extra_gold_mines 压到友军主堡（主堡在 [8,44,4,4]）
-	var bad_rect: Dictionary = _with(base, "extra_gold_mines", [[8, 44, 2, 2]])
+	# extra_gold_mines 压到友军主堡（主堡在 [8,72,4,4]）
+	var bad_rect: Dictionary = _with(base, "extra_gold_mines", [[8, 72, 2, 2]])
 	_build_bad_level("v3_bad_minerect", bad_rect, "分矿金矿")
 
 

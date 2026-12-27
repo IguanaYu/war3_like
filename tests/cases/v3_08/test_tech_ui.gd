@@ -177,14 +177,16 @@ func test_drawer_does_not_block_world_click() -> void:
 	await frames(3)
 	ok(hud.rail.is_open(), "抽屉开着")
 	ok(not hud.is_world_input_blocked(), "世界输入不被门控")
-	# 右键点地面：英雄照走（挑一个在屏内、不在抽屉和界面面板上、能走到点）
+	# 右键点地面：英雄照走（挑一个在屏内、不在抽屉和界面面板上、能走到点）。
+	# V4-03 起按镜头中心挑，不按英雄：地图放大以后教学关的斥候营离出生点一千多像素，
+	# 英雄是被挪过去清营的，镜头还停在出生点，按英雄挑会挑到屏幕外面
 	var canvas: Transform2D = game.get_viewport().get_canvas_transform()
 	var drawer_rect: Rect2 = hud.rail.get_global_rect()
 	var hero_panel: Rect2 = (hud.get_node("Root/HeroPanel") as Control).get_global_rect()
 	var map_frame: Rect2 = (hud.get_node("Root/MapFrame") as Control).get_global_rect()
 	var target_world := Vector2.ZERO
-	for offset in [Vector2(300, -60), Vector2(350, 40), Vector2(260, -200), Vector2(380, -60), Vector2(300, 80)]:
-		var world: Vector2 = game.hero.global_position + offset
+	for offset in [Vector2(0, -160), Vector2(120, -60), Vector2(-120, -60), Vector2(220, 60), Vector2(60, 120)]:
+		var world: Vector2 = game.camera.get_screen_center_position() + offset
 		if not PathGrid.rect.has_point(world):
 			continue
 		if PathGrid.find_path(game.hero.global_position, world, true).is_empty():

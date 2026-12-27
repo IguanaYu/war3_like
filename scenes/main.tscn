@@ -13,7 +13,7 @@ script = ExtResource("1")
 script = ExtResource("2")
 
 [node name="Camera2D" type="Camera2D" parent="."]
-position = Vector2(560, 1330)
+position = Vector2(560, 2226)
 script = ExtResource("4")
 bottom_ui_px = 176.0
 

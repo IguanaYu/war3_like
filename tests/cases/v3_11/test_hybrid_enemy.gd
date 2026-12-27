@@ -325,11 +325,12 @@ func test_sites_avoid_wave_routes() -> void:
 					violations += 1
 	eq(violations, 0, "AI 放下的工地不压任何入口和路点")
 	ok(placed >= 1, "300 秒里敌方 AI 放下了 %d 栋自己的建筑（留人口逼着它造房子）" % placed)
-	# 直接调 _site_ok：压到主堡路线入口的工地被拒绝；清掉留空名单以后同一块地就合法了
+	# 直接调 _site_ok：压到主堡路线留空圈（入口和路点）的工地被拒绝；清掉留空名单以后同一块地就合法了
 	var keep: Array = ai._keep_clear
 	var from: Vector2 = ai.hall.approach_point(ai.rally_point, 24.0)
-	var blocked := Rect2i(144, 42, 2, 2)
-	ok(not ai._site_ok(blocked, from), "压到主堡路线入口的工地被拒绝")
+	# V4-03：这块地压着主堡路线第一个路点 (4620, 1760) 的留空圈，300 秒以后敌方 AI 也不会在它旁边建房
+	var blocked := Rect2i(144, 54, 2, 2)
+	ok(not ai._site_ok(blocked, from), "压到主堡路线留空圈的工地被拒绝")
 	ai._keep_clear = []
 	ok(ai._site_ok(blocked, from), "同一块地没有入口约束时是合法的")
 	ai._keep_clear = keep

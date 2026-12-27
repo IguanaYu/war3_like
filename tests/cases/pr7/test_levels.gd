@@ -1,5 +1,5 @@
 extends "res://tests/support/test_case.gd"
-## PR7 验收（关卡）：配置读入、standard 关的基地与营地布局（V3-03 起是 explicit 的八个据点）、
+## PR7 验收（关卡）：配置读入、standard 关的基地与营地布局（V3-03 起是 explicit 的据点，V4-03 起 16 个）、
 ## 每关的 AI 参数覆盖生效、三关的营地圈都不挡行军路线、主基地倒下分出胜负、
 ## 野怪和 AI 部队互不主动开战、主基地被拆后工人不报错。
 
@@ -37,46 +37,54 @@ func test_level_data_loads() -> void:
 		var level: Dictionary = DataRegistry.get_level(key)
 		ok(level.has("map") and level.has("camps") and level.has("sides") and level.has("reward"), "%s 的字段齐全" % key)
 		ok(not DataRegistry.get_map(String(level["map"])).is_empty(), "%s 的地图存在" % key)
-	eq(DataRegistry.get_map("field")["cells"], [80.0, 60.0], "地图尺寸读到了")
+	eq(DataRegistry.get_map("field")["cells"], [160.0, 120.0], "地图尺寸读到了（V4-03 起长宽各翻倍）")
 
 
-## 标准关：基地、资源这些和营地无关的东西照旧；八个据点按 V3-03 规格 2.2 逐个核对
+## 标准关：基地、资源这些和营地无关的东西照旧；十六个据点按 V4-03 规格（03_地图放大.md）第 3 节逐个核对
 func test_standard_level_layout() -> void:
 	var bases: Dictionary = LevelBuilder.build_level("standard")
 	await frames(2)
 	eq(World.players.size(), 3, "两个势力 + 野怪阵营")
-	eq(World.units.size(), 49, "双方各 5 个农民 + 30 个据点守卫 + 9 名敌方驻军（V3-11 混合敌军）")
-	eq(World.resource_nodes.size(), 93, "93 个资源点（12 块岩石、78 棵树、3 座金矿）")
-	eq(World.camps.size(), 8, "8 个据点")
+	eq(World.units.size(), 79, "双方各 5 个农民 + 60 个据点守卫 + 9 名敌方驻军（V3-11 混合敌军；V4-03 起 16 个据点）")
+	eq(World.resource_nodes.size(), 169, "169 个资源点（28 块岩石、138 棵树、3 座金矿）")
+	eq(World.camps.size(), 16, "16 个据点")
 	near(GameClock.now, 0.0, 0.05, "关卡从第 0 秒开始计时")
 	var ally_side: Dictionary = bases["ally"]
 	var enemy_side: Dictionary = bases["enemy"]
 	eq(ally_side["player"].gold, 500, "友方开局 500 金")
-	eq(enemy_side["army"].rally_point, Vector2(1660, 770), "敌方集结点（镜像）")
+	eq(enemy_side["army"].rally_point, Vector2(4220, 1794), "敌方集结点（镜像）")
 	eq(ally_side["ai"].target_workers, 8, "标准关友军养 8 个农民（5 采金 3 砍树，V4-02 起的关卡覆盖；默认是 9，原来是 12）")
 	eq(enemy_side["ai"].target_workers, 9, "标准关敌方没写覆盖，用默认值 9（原来是 12）")
 	eq(ally_side["army"].attack_size, 6, "默认进攻门槛 6")
 	near(enemy_side["player"].income_mult, 1.0, 0.001, "默认收入倍率 1")
-	eq(bases["hero_spawn"], Vector2(560, 1330), "英雄出生点")
+	eq(bases["hero_spawn"], Vector2(560, 2226), "英雄出生点")
 	eq(bases["level"]["key"], "standard", "返回值里带着关卡定义")
 	# 敌方基地是友方的镜像
 	var a: Rect2 = ally_side["hall"].rect()
 	var b: Rect2 = enemy_side["hall"].rect()
-	near(a.position.x + b.end.x, 2560.0, 0.001, "两座主基地绕地图中心对称（横）")
-	near(a.position.y + b.end.y, 1920.0, 0.001, "两座主基地绕地图中心对称（纵）")
-	# 八个据点：实例 ID、营地 key、位置和 data/levels.json 一致（规格 2.2 的原始位置，2026-12-07 挪过三处）
+	near(a.position.x + b.end.x, 5120.0, 0.001, "两座主基地绕地图中心对称（横）")
+	near(a.position.y + b.end.y, 3840.0, 0.001, "两座主基地绕地图中心对称（纵）")
+	# 十六个据点：实例 ID、营地 key、位置和 data/levels.json 一致（V4-03：左半边四列网格，离友军大厅近的轻、远的重）
 	var by_id := {}
 	for camp in World.camps:
 		by_id[String(camp.camp_instance_id)] = camp
 	var expected := [
-		["std_near", "camp_normal_light", Vector2(960, 1392)],
-		["std_west", "camp_normal_light", Vector2(352, 1104)],
-		["std_north", "camp_normal_medium", Vector2(768, 312)],
-		["std_corner", "camp_normal_heavy", Vector2(260, 230)],
-		["std_shop", "camp_shop_medium", Vector2(656, 736)],
-		["std_merc", "camp_mercenary_medium", Vector2(200, 764)],
-		["std_lab", "camp_lab_heavy", Vector2(1280, 250)],
-		["std_mine", "camp_mine_medium", Vector2(848, 1744)],
+		["std_north_west", "camp_normal_medium", Vector2(500, 520)],
+		["std_north_far", "camp_normal_medium", Vector2(1150, 480)],
+		["std_corner", "camp_normal_heavy", Vector2(1750, 480)],
+		["std_lab", "camp_lab_heavy", Vector2(2300, 700)],
+		["std_west", "camp_normal_light", Vector2(330, 1250)],
+		["std_shop", "camp_shop_medium", Vector2(960, 1240)],
+		["std_north", "camp_normal_medium", Vector2(1750, 1250)],
+		["std_north_east", "camp_normal_heavy", Vector2(2300, 1300)],
+		["std_mine", "camp_mine_medium", Vector2(848, 2640)],
+		["std_merc", "camp_mercenary_medium", Vector2(1290, 2650)],
+		["std_east", "camp_normal_light", Vector2(1720, 2660)],
+		["std_east_far", "camp_normal_medium", Vector2(2260, 2640)],
+		["std_near", "camp_normal_light", Vector2(520, 3350)],
+		["std_south", "camp_normal_light", Vector2(1150, 3400)],
+		["std_south_far", "camp_normal_medium", Vector2(1750, 3400)],
+		["std_south_east", "camp_normal_heavy", Vector2(2300, 3350)],
 	]
 	for entry in expected:
 		var camp = by_id.get(entry[0])
@@ -186,13 +194,13 @@ func test_enemy_hall_falling_wins_the_level() -> void:
 	var game = await _open_game("tutorial")
 	ok(not game.ended, "刚开始没结束")
 	eq(game.level["key"], "tutorial", "按指定的关卡加载")
-	eq(World.camps.size(), 3, "教学关有 3 个营地")
+	eq(World.camps.size(), 6, "教学关有 6 个营地（V4-03 起）")
 	game.side("enemy")["hall"].destroy(game.hero)
 	await wait_until(func() -> bool: return endings.size() > 0, 120)
 	eq(endings, ["victory"], "敌方主基地被拆：胜利")
 	ok(game.ended, "关卡标记为已结束")
 	var stats: Dictionary = game.get_result_stats()
-	eq(int(stats["camps_total"]), 3, "结算里的营地总数")
+	eq(int(stats["camps_total"]), 6, "结算里的营地总数")
 	eq(int(stats["hero_level"]), 1, "结算里的英雄等级")
 	eq(String(stats["hero_name"]), "大法师", "结算里的英雄名字")
 	await seconds(1.0)
@@ -224,7 +232,7 @@ func test_result_counts_hero_kills() -> void:
 	other.take_damage(99999.0, null, "spell", true)
 	await frames(1)
 	eq(int(game.get_result_stats()["kills"]), 1, "不是英雄杀的不算")
-	eq(int(game.get_result_stats()["camps_total"]), 3, "营地总数")
+	eq(int(game.get_result_stats()["camps_total"]), 6, "营地总数")
 	game.free()
 	World.reset()
 
