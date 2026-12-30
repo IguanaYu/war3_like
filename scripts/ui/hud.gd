@@ -614,7 +614,9 @@ func _build() -> void:
 	command_hint_label = UITheme.label("", UITheme.FONT_SMALL, UITheme.COLOR_GOLD)
 	command_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	command_hint_label.hide()
-	_place(root, command_hint_label, "CommandHint", Rect2(420, -120, 328, 20))
+	# 占满短消息这一行：V5-04 的两条选目标提示有 561 和 449 像素宽，原来只留 328 会被截成省略号（2026-12-30 合并时查出来的）。
+	# 显示时盖住同一行的警报和战报摘要，取消选点以后它们接着显示
+	_place(root, command_hint_label, "CommandHint", Rect2(168, -120, 580, 20))
 	_build_hero(root)
 
 	var console := _place(root, Control.new(), "ConsoleRight", Rect2(-520, -120, 512, 112), 1.0)

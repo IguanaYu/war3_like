@@ -460,7 +460,8 @@ func test_camera_stays_inside_the_new_map() -> void:
 	if hero_node == null or not is_instance_valid(hero_node):
 		return
 	var camera: Camera2D = game.camera
-	var half: Vector2 = game.get_viewport().get_visible_rect().size * 0.5 / camera.zoom.x
+	# V3-23 起镜头按“扣掉底栏以后的战场”夹取（上下对称），战场矩形从 view_rect() 拿
+	var half: Vector2 = camera.view_rect().size * 0.5 / camera.zoom.x
 	# 无头模式下鼠标停在 (0, 0)，边缘滚动会把镜头往左上推；这里只查镜头出不出地图，先关掉它
 	camera.enable_edge_scroll = false
 	var hero: Vector2 = hero_node.global_position
@@ -470,7 +471,7 @@ func test_camera_stays_inside_the_new_map() -> void:
 	near(camera.position.y, hero.y, 0.01, "镜头和英雄一样高")
 	camera.jump_to(MAP_SIZE + Vector2(500.0, 500.0))
 	near(camera.position.x, MAP_SIZE.x - half.x, 0.01, "跳到地图外时镜头停在右缘")
-	near(camera.position.y, MAP_SIZE.y - half.y + camera.bottom_ui_px, 0.01, "跳到地图外时镜头停在下缘（底栏的高度算进去）")
+	near(camera.position.y, MAP_SIZE.y - half.y, 0.01, "跳到地图外时镜头停在下缘（战场是扣掉底栏以后的，上下对称）")
 	camera.jump_to(Vector2(-500.0, -500.0))
 	near(camera.position.x, half.x, 0.01, "跳到左上角外面时镜头停在左缘")
 	near(camera.position.y, half.y, 0.01, "跳到左上角外面时镜头停在上缘")

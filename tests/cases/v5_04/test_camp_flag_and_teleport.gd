@@ -734,6 +734,36 @@ func test_free_landing_through_command() -> void:
 		ok(String(_alerts[0]).contains("要点一个己方单位或建筑"), "提示的内容：%s" % _alerts[0])
 
 
+## 选目标的提示要显示得完整：V5-04 的两条提示比别的技能长，V3-23 合进来以后底栏里那一格一开始放不下（2026-12-30 合并时查出来的）
+func test_aim_hints_fit_the_bottom_bar() -> void:
+	var game = await _open_game()
+	var hero = game.hero
+	var label: Label = game.hud.command_hint_label
+	var font: Font = label.get_theme_font("font")
+	var font_size: int = label.get_theme_font_size("font")
+	hero.level = 6
+	hero.skill_points += 1
+	hero.learn_skill(TELEPORT)
+	var texts: Array[String] = []
+	game.hero_command._press_skill(TELEPORT)
+	await frames(3)
+	ok(label.visible and not label.text.is_empty(), "选目标时命令提示显示着：%s" % label.text)
+	texts.append(label.text)
+	ok(game.skill_upgrades.grant("teleport_anywhere"), "拿到天涯咫尺")
+	game.hero_command._cancel_aim()
+	await frames(2)
+	game.hero_command._press_skill(TELEPORT)
+	await frames(3)
+	ok(label.visible and not label.text.is_empty(), "换了提示：%s" % label.text)
+	texts.append(label.text)
+	game.hero_command._cancel_aim()
+	await frames(2)
+	ok(not label.visible, "取消选点以后提示收起")
+	for text in texts:
+		var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		ok(width <= label.size.x, "“%s”宽 %.0f，放得进命令提示的 %.0f 像素" % [text, width, label.size.x])
+
+
 ## 两张一起：对着敌方靶子站的空地放，人过去了，冰雨落在那一点
 func test_landing_blizzard_with_free_landing() -> void:
 	var hero = await _hero([BLIZZARD, TELEPORT])
