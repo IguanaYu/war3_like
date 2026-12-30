@@ -4,12 +4,12 @@ War3_like 的工具分两类。**第一类是测试工具（代号 PT）**：让
 
 做测试工具的起因和整体设计在 [`docs/plans/pt/00_总览.md`](../docs/plans/pt/00_总览.md)，一步一步照着做的说明在 [`docs/plans/pt/05_运行手册.md`](../docs/plans/pt/05_运行手册.md)。**只想知道“有什么能用、怎么敲命令”，看本文件就够。**
 
-下面命令里的 `GODOT` 指引擎，本机是 `/e/godot/Godot_v4.6.1-stable_win64_console.exe`（Git Bash 写法），在工程根目录运行。Python 脚本一律 `python -I`。
+下面命令里的 `GODOT` 指引擎，本机是 `/e/godot/tools/godot461/Godot_v4.6.1-stable_win64_console.exe`（Git Bash 写法；也可以先设环境变量 `GODOT`，批量跑器先用它），在工程根目录运行。Python 脚本一律 `python -I`。
 
 ## 1. 最短上手
 
 ```bash
-GODOT="/e/godot/Godot_v4.6.1-stable_win64_console.exe"
+GODOT="/e/godot/tools/godot461/Godot_v4.6.1-stable_win64_console.exe"
 
 # ① 让机器人打一局看看（教学关、熟练打法、种子 20261128、最长 3 分钟游戏时间），记录写到 F 盘
 "$GODOT" --headless --fixed-fps 60 --path . --script res://tools/play_one.gd -- \
@@ -44,6 +44,7 @@ python -I tools/combat_power.py fight "hu_footman*6,hu_priest*2" "or_grunt*6,or_
 | 两批记录按种子一局对一局地比 | 配对 | `tools/pair_runs.py` |
 | 算一队兵、一个英雄、一个营地的战力，预测两队谁赢 | 战斗力计算器 | `tools/combat_power.py`、系数 `tools/combat_power.json` |
 | 让两队兵真打一架，验证公式 | 打一架 | `tools/arena.gd` + `scripts/dev/arena_runner.gd` |
+| 让英雄单挑一个营地，量清营用时、剩血、倒不倒（数值平衡用） | 清营单挑 | `tools/camp_duel.gd` + `scripts/dev/duel_runner.gd`、`duel_pilot.gd`；批量、判门槛、扫参是 `tools/duel_batch.py`、`duel_judge.py`、`duel_sweep.py` |
 | 改了代码以后的总检查 | 一键验证 | `tools/verify.bat` |
 
 ### 2.1 对局记录器 `scripts/dev/run_recorder.gd`
@@ -61,7 +62,7 @@ python -I tools/combat_power.py fight "hu_footman*6,hu_priest*2" "or_grunt*6,or_
 
 机器人**只走玩家的正式入口**（移动、攻击、学技能、放技能、发信号、用补给、清营三选一），和真人按的是同一套规则。`data/player_profiles.json` 里：
 
-- `defaults`：会玩的打法（照着简报的顺序清营地、放技能、残血撤退、点名营地叫队友、回防、跟团）。
+- `defaults`：会玩的打法（照着简报的顺序清营地、放技能、残血撤退、点名营地叫队友、回防、跟团）。清营的顺序在 `routes` 里按关卡写，2026-12-30 按 V4-03 的新地图重写（先南边一排、再北边一排，金矿营地排第二；漏写的营地接在最后）。
 - `expert`（熟练）：不让手。`average`（普通）：让时间（想得慢、清完营发呆）、让操作（技能不看时机、该撤时撤得晚、打不动也死磕）。`novice`（新手）：让时间、操作、信息、配合（就近乱走、不放技能、不点名、不回防、不跟团）。
 - `none`：不挂机器人，英雄站着不动（“没有玩家”的对照组）。
 
@@ -199,6 +200,23 @@ python -I tools/combat_power.py check F:/godot_game/pt_runs/arena/out.json      
 
 `check` 按（a, b）分组，列出公式说谁赢、实打几次各赢几次，最后一行是“公式猜对 X / Y”，只算分出胜负的架。实打过的几组（6 架）方向全对：火枪手赢猎头者、5 个步兵赢 1 个食人魔、6 兽族步兵加 2 萨满赢 6 步兵加 2 牧师。**没有做过成规模的标定**（要几百架），公式的系数还是第一版。
 
+### 2.10 清营单挑 `tools/camp_duel.gd`（数值平衡验证用）
+
+2026-12-17 起在试验分支上做的，2026-12-30 随代打工具一起合进主线。**没有规格、没有测试**，这一节是照代码和提交说明写的。它回答的是“某个等级、某套技能的英雄，带着或不带队友的兵，按某种打法能不能清掉某一档的营地”。
+
+```bash
+"$GODOT" --headless --fixed-fps 60 --path . --script res://tools/camp_duel.gd -- --hero=hu_archmage --hero-level=1 --camp=camp_normal_light --tactic=amove --repeats=20
+python -I tools/duel_batch.py --scenarios tools/duel_scenarios/light_only.json --out F:/godot_game/balance_runs/duels/<实验名> --dry-run   # 去掉 --dry-run 才真跑
+python -I tools/duel_judge.py F:/godot_game/balance_runs/duels/<实验名>
+python -I tools/duel_sweep.py --scenarios 清单.json --sets 调参组.json --out F:/godot_game/balance_runs/duels/<实验名>
+```
+
+加载一关的地图（默认教学关），停掉两边的电脑和军队大脑，在离所有东西最远的一块空地上摆一个真实的营地，英雄按写死的打法（`scripts/dev/duel_pilot.gd`：`amove` 只 A 地板、`amove_skills`、`kite` 风筝、`kite_skills`）去打。每一场从满血满蓝开始、经验冻结、换一个种子和出发方向；每一场打一行 `DUEL RESULT: …`。参数、清单的写法和退出码在 `scripts/dev/duel_runner.gd` 的文件头；`--help=兵种*数量` 给英雄配队友的兵，`--tune 路径=值` 临时改数值、不落盘。
+
+`duel_batch.py` 按英雄配置分组、同时开几个引擎跑一份场景清单（`tools/duel_scenarios/` 里有 `balance_v1.json` 26 个验收场景、`light_only.json`、`medium_only.json`），输出 `duels.json` 和 `summary.md`；`duel_judge.py` 按 2026-12-17 和用户确认的 11 条门槛判达标 / 未达标；`duel_sweep.py` 一组组调参挨个跑、打“哪一组过了哪几条”的对照表。输出放 `F:\godot_game\balance_runs\duels\`。
+
+要注意的：2026-12-17 的基线（306 场，11 条门槛达标 4 条）和“加血加攻”的四档都是 V4-03 换地图以前量的。摆营地的位置是按地图现找的空地，守卫和英雄的数值没变；换地图以后合并时只跑过一场冒烟，基线没有重跑。用户 2026-12-30 说数值先不动、他再想办法。
+
 ## 3. 一局记录（JSON）里有什么
 
 对局记录器写的，机器人和真人用同一种格式。缺字段的旧记录按“没有这一项”处理。
@@ -252,6 +270,7 @@ python -I tools/combat_power.py check F:/godot_game/pt_runs/arena/out.json      
 - 靶子表是代定的，等用户确认。
 - 15 分钟的上限会截掉一些“再打一会儿就能赢”的局：同一批种子放到 20 分钟，标准关普通画像从 40% 胜变成 90%。读 `round1` 的过关率时要记得这一点。
 - 这四批数据是 **V3 之前的游戏**（V3 的玩法 2026-12-15 合进来，营地的名字和布局、英雄等级、时间轴都变了），只能当历史参考；`compare_targets.py` 里写死的基线目录名 `round1` 指的是它们，新基线跑出来以后要改。
+- V4-03（2026-12-27）把地图放大一倍、营地翻倍以后，2026-12-15 那十八局（在 F 盘 `pt_runs\_status\20261215\`）也是旧地图上的了。合并时只把机器人的路线和用例改成新地图，没有重跑基线。
 
 ## 5. 规矩（AI 也要守）
 
@@ -263,7 +282,7 @@ python -I tools/combat_power.py check F:/godot_game/pt_runs/arena/out.json      
 6. **计时一律用 `GameClock.now`**；工具自己用 `RandomNumberGenerator.new()`，不碰 `World.rng`。
 7. **改了三关共用的工具（记录器、机器人、启动器），至少在教学关和标准关各验一遍。** 两关的敌人是两种（教学关是脚本化的波次，另外两关是普通电脑加按时间出兵），各代表一半情况。营地以前也是两种（新式、老式），V3-03 起三关一样。
 8. **改了代码就跑 `tools/verify.bat`**，最后一行必须是 `[verify] ALL PASSED`；再三关各跑一次 12 分钟模拟，日志里要有 `SIM RESULT: PASS`（只看退出码不够）。具体命令见 `AGENTS.md`。
-9. 这批工具在分支 `playtest-tools` 上。**合并进 main 要用户点头**；推送只推这个分支。
+9. 这批工具 2026-12-30 已经合进主线（用户定的，[回执 73](../docs/plans/PROGRESS.md)），以前一直在分支上。`docs/experiments/` 里的四批数据是 V3 以前的游戏跑的，2026-12-15 的十八局是 V4-03 换地图以前跑的，都只能当历史参考；换地图以后的基线还没有跑。
 10. 报告里的每个数都要能指到哪张表、哪几局；百分比和“段内”这类口径要写明是怎么算的。
 
 ## 6. 其它工具（不属于测试工具）

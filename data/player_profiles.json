@@ -1,5 +1,5 @@
 {
- "_note": "代打机器人（PT-02）的参数。defaults 是会玩的打法；每个画像在它之上改几项，就是给机器人戴的让手。批量跑器可以用 --bot 键=值 再覆盖。改这个文件重启就生效，不用重新导入。V3 加的玩法（技能卡、商店、升级书、雇佣兵、实验室、开矿）默认关着：use_ 开头的开关打开，机器人才会用，打开以后每个画像的挑法不一样（2026-12-15）。",
+ "_note": "代打机器人（PT-02）的参数。defaults 是会玩的打法；每个画像在它之上改几项，就是给机器人戴的让手。批量跑器可以用 --bot 键=值 再覆盖。改这个文件重启就生效，不用重新导入。V3 加的玩法（技能卡、商店、升级书、雇佣兵、实验室、开矿）默认关着：use_ 开头的开关打开，机器人才会用，打开以后每个画像的挑法不一样（2026-12-15）。三条路线 2026-12-30 按 V4-03 的新地图重写过（营地翻倍：教学 6 个、标准和 Boss 各 16 个）：先打南边一排、再打北边一排，金矿营地排在第二个（它离大厅最近，清了才能开分矿）；漏写的营地会接在路线最后。",
  "defaults": {
   "decide_seconds": 0.5,
   "reaction_seconds": 0.3,
@@ -7,9 +7,9 @@
   "daze_after_respawn": 1.0,
   "route": "briefing",
   "routes": {
-   "tutorial": ["tutorial_scouts", "tutorial_shop", "tutorial_ogres"],
-   "standard": ["std_near", "std_west", "std_shop", "std_north", "std_merc", "std_mine", "std_corner", "std_lab"],
-   "boss": ["boss_near", "boss_west", "boss_merc", "boss_north", "boss_mine", "boss_corner", "boss_shop", "boss_lab"]
+   "tutorial": ["tutorial_scouts", "tutorial_road", "tutorial_south", "tutorial_west", "tutorial_shop", "tutorial_ogres"],
+   "standard": ["std_near", "std_mine", "std_merc", "std_south", "std_east", "std_south_far", "std_east_far", "std_south_east", "std_west", "std_shop", "std_north_west", "std_north_far", "std_north", "std_north_east", "std_corner", "std_lab"],
+   "boss": ["boss_near", "boss_mine", "boss_merc", "boss_south", "boss_east", "boss_south_far", "boss_east_far", "boss_south_east", "boss_west", "boss_north_west", "boss_north", "boss_shop", "boss_north_far", "boss_north_east", "boss_corner", "boss_lab"]
   },
   "learn_delay_seconds": 0.0,
   "cast_mode": "smart",

@@ -11,3 +11,6 @@ Desktop.ini
 
 # WorkBuddy 的本地工作记忆，不进版本库
 .workbuddy/
+
+# Python 的字节码缓存（tools/ 里的分析脚本跑过就有）
+__pycache__/

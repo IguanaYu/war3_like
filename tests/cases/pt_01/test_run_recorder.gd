@@ -134,7 +134,7 @@ func test_idle_match_record() -> void:
 	var record: Dictionary = rec.finish("timeout")
 	eq(String(record["outcome"]["result"]), "timeout", "结果是 timeout")
 	near(float(record["outcome"]["seconds"]), 12.0, 0.6, "seconds 在 11.4 到 12.6 之间")
-	eq(int(record["outcome"]["camps_total"]), 3, "三座营地")
+	eq(int(record["outcome"]["camps_total"]), 6, "六座营地（V4-03 起教学关 6 个）")
 	eq(int(record["outcome"]["camps_cleared"]), 0, "没清营")
 	var budget: Dictionary = record["time_budget"]
 	ok(float(budget["samples"]) >= 10.0 and float(budget["samples"]) <= 12.0,
@@ -394,7 +394,7 @@ func test_extras_and_damage_by_source() -> void:
 		"守卫打英雄也算交手：斥候营的 first_fight_at 不小于 0（实际 %s）" % str(scouts_entry.get("first_fight_at", "没有这一项")))
 
 
-## 同名的营地分得开（01c）：标准和 Boss 关每种营地有两个、都没有实例 id，名字带位置
+## 同名的营地分得开（01c）：标准关同 key 的营地有好几个（V4-03 起营地翻倍），名字靠实例 id（没有时靠位置）分得开
 func test_camp_ids_tell_twins_apart() -> void:
 	# 换成标准关（setup() 开的是教学关）
 	if game != null and is_instance_valid(game):
@@ -413,7 +413,7 @@ func test_camp_ids_tell_twins_apart() -> void:
 	await seconds(2)
 	var record: Dictionary = rec.finish("timeout")
 	var camps: Array = record["camps"]
-	eq(camps.size(), 8, "标准关有 8 个营地")
+	eq(camps.size(), 16, "标准关有 16 个营地（V4-03 起）")
 	var ids: Array[String] = []
 	var light_ids: Array[String] = []
 	for entry in camps:
@@ -423,9 +423,10 @@ func test_camp_ids_tell_twins_apart() -> void:
 		eq(entry["pos"].size(), 2, "每个营地都有 pos（两个数）")
 		if String(entry["key"]) == "camp_normal_light":
 			light_ids.append(camp_id)
-	eq(ids.size(), camps.size(), "8 个营地的 id 各不相同")
-	ok(light_ids.has("std_near") and light_ids.has("std_west"),
-		"两个同 key 的轻营地靠实例 id 分得开：std_near 和 std_west（实际 %s）" % str(light_ids))
+	eq(ids.size(), camps.size(), "16 个营地的 id 各不相同")
+	eq(light_ids.size(), 4, "标准关有四个轻营地（V4-03 起）")
+	ok(light_ids.has("std_near") and light_ids.has("std_west") and light_ids.has("std_east") and light_ids.has("std_south"),
+		"四个同 key 的轻营地靠实例 id 分得开：std_near、std_west、std_east、std_south（实际 %s）" % str(light_ids))
 
 
 ## 第一次交手（01d）：英雄在“到过”的圈外打守卫也算；召唤物打的算，友军单位打的不算

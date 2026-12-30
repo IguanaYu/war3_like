@@ -154,7 +154,7 @@ func test_expert_clears_first_camp() -> void:
 	ok(not game.hero.dead, "英雄没倒")
 
 
-## 新手画像：就近走（先去英雄商店营地 tutorial_shop，它离出生点最近）、不放技能、学技能要等 10 秒
+## 新手画像：就近走（先去轻营地 tutorial_road，V4-03 换地图以后它离出生点最近；以前是 tutorial_shop）、不放技能、学技能要等 10 秒
 func test_novice_goes_to_nearest_camp() -> void:
 	await frames(2)
 	_open_level("tutorial")
@@ -162,7 +162,7 @@ func test_novice_goes_to_nearest_camp() -> void:
 	ok(not bot._route.is_empty(), "路线至少一座营")
 	if bot._route.is_empty():
 		return
-	eq(String(bot._route[0].camp_key), "camp_shop_medium", "就近走先去英雄商店营地（tutorial_shop，V3-03 起它离出生点最近）")
+	eq(String(bot._camp_id(bot._route[0])), "tutorial_road", "就近走先去离出生点最近的营地（tutorial_road，V4-03 换地图起）")
 	await seconds(5)
 	eq(int(bot.counts["casts"]), 0, "新手不放技能")
 	eq(int(game.hero.skill_points), 1, "学技能还没开始（要等 10 秒）")
@@ -184,7 +184,7 @@ func test_route_covers_every_camp() -> void:
 	await frames(2)
 	_open_level("standard")
 	_attach_bot(_profile("expert", {"routes": {"standard": ["std_shop", "no_such_camp"]}}))
-	eq(bot._route.size(), 8, "只写了一个营地、还写错一个：路线上还是 8 个营地")
+	eq(bot._route.size(), 16, "只写了一个营地、还写错一个：路线上还是 16 个营地")
 	eq(String(bot._camp_id(bot._route[0])), "std_shop", "写了的那个排第一")
 	ok(String(bot._camp_id(bot._route[1])) != "std_shop", "漏写的营地接在后面")
 
@@ -315,11 +315,12 @@ func test_prepare_before_camp() -> void:
 
 ## 熟练画像打巨魔哨营撤了以后人活着回来（原来的写法每次撤退都被追死）。
 ## "在巨魔哨营撤过"看轨迹里的那一行，不数撤退次数：02b 的"不被贴身"让英雄掉血变慢，
-## 第 2 次撤退推迟到第 137 秒，120 秒里只数得到 1 次
+## 第 2 次撤退推迟到第 137 秒，120 秒里只数得到 1 次。
+## 路线由这条用例自己给（斥候营 → 商店营，其余接在最后）：V4-03 换地图以后默认路线里商店营排到第五个，120 秒走不到
 func test_expert_retreat_survives() -> void:
 	await frames(2)
 	_open_level("tutorial")
-	_attach_bot(_profile("expert", {}))
+	_attach_bot(_profile("expert", {"routes": {"tutorial": ["tutorial_scouts", "tutorial_shop"]}}))
 	var hero_deaths := [0]
 	listen(World.unit_died, func(unit, _killer) -> void:
 		if unit == game.hero:
@@ -440,7 +441,7 @@ func test_push_waits_for_army() -> void:
 	eq(String(bot.state), "idle", "不让跟团就闲着")
 
 
-## 营地的名字把同 key 的两个营地分开（02c）：标准关有两个轻营地、key 相同。
+## 营地的名字把同 key 的几个营地分开（02c）：标准关有四个轻营地（V4-03 起）、key 相同。
 ## 有实例 id 时名字就是它（V3-03 起都有）；把实例 id 抹掉，名字退回“key@x,y”，靠位置分得开
 func test_camp_names_tell_twins_apart() -> void:
 	await frames(2)
@@ -461,18 +462,23 @@ func test_camp_names_tell_twins_apart() -> void:
 			names.append(camp_name)
 		if String(camp.camp_key) == "camp_normal_light":
 			light_names.append(camp_name)
-	eq(names.size(), World.camps.size(), "8 个营地的名字各不相同")
-	eq(light_names.size(), 2, "标准关有两个轻营地")
-	ok(light_names.has("std_near") and light_names.has("std_west"),
-		"两个轻营地的名字是 std_near 和 std_west（实际 %s）" % str(light_names))
+	eq(names.size(), World.camps.size(), "16 个营地的名字各不相同")
+	eq(light_names.size(), 4, "标准关有四个轻营地（V4-03 起）")
+	ok(light_names.has("std_near") and light_names.has("std_west") and light_names.has("std_east") and light_names.has("std_south"),
+		"四个轻营地的名字是 std_near、std_west、std_east、std_south（实际 %s）" % str(light_names))
 	var stripped: Array[String] = []
 	for camp in World.camps:
 		if is_instance_valid(camp) and String(camp.camp_key) == "camp_normal_light":
 			camp.camp_instance_id = ""
 			stripped.append(String(bot._camp_id(camp)))
-	eq(stripped.size(), 2, "抹掉实例 id 的还是这两个")
-	ok(stripped.size() == 2 and stripped[0] != stripped[1] and stripped[0].begins_with("camp_normal_light@"),
-		"没有实例 id 时名字是“key@x,y”，两个各不相同（实际 %s）" % str(stripped))
+	eq(stripped.size(), 4, "抹掉实例 id 的还是这四个")
+	var all_distinct := true
+	for i in stripped.size():
+		for j in range(i + 1, stripped.size()):
+			if stripped[i] == stripped[j]:
+				all_distinct = false
+	ok(stripped.size() == 4 and all_distinct and stripped[0].begins_with("camp_normal_light@"),
+		"没有实例 id 时名字是“key@x,y”，四个各不相同（实际 %s）" % str(stripped))
 
 
 ## 大招画像参数（02d）：默认开、新手关、--bot 能覆盖
