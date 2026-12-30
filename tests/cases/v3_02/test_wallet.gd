@@ -352,7 +352,7 @@ func test_catalog_paths_registered() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 界面：英雄面板第二行、底部三块的布局
+# 界面：英雄面板、补给和命令提示都在底栏
 # ---------------------------------------------------------------------------
 
 func test_bottom_layout_and_wallet_label() -> void:
@@ -361,19 +361,17 @@ func test_bottom_layout_and_wallet_label() -> void:
 	var root: Control = hud.get_node("Root")
 	await frames(5)      # 布局要过几帧才稳定
 	var panel: Control = root.get_node("HeroPanel")
-	var strip: Control = root.get_node("SustainStrip")
+	var strip: Control = panel.get_node("Rows/ItemRow/SustainStrip")
 	var hint: Control = root.get_node("CommandHint")
 	var panel_rect: Rect2 = panel.get_global_rect()
 	var strip_rect: Rect2 = strip.get_global_rect()
 	var hint_rect: Rect2 = hint.get_global_rect()
-	near(panel_rect.position.y, 572.0, 0.5, "英雄面板顶在 572")
-	near(panel_rect.end.y, 712.0, 0.5, "英雄面板底在 712")
-	near(strip_rect.position.y, 532.0, 0.5, "补给条顶在 532")
-	near(strip_rect.end.y, 568.0, 0.5, "补给条底在 568")
-	near(hint_rect.position.y, 496.0, 0.5, "命令提示顶在 496")
-	near(hint_rect.end.y, 528.0, 0.5, "命令提示底在 528")
-	ok(strip_rect.end.y <= panel_rect.position.y, "补给条在面板上方，不相交")
-	ok(hint_rect.end.y <= strip_rect.position.y, "命令提示在补给条上方，不相交")
+	var battlefield: Rect2 = game.camera.view_rect()
+	var viewport := tree.root.get_visible_rect()
+	ok(viewport.encloses(panel_rect) and not panel_rect.intersects(battlefield), "英雄面板完全在底栏内")
+	ok(panel_rect.encloses(strip_rect), "补给在英雄面板内")
+	ok(viewport.encloses(hint_rect) and not hint_rect.intersects(battlefield), "命令提示完全在底栏内")
+	ok(not hint_rect.intersects(panel_rect), "命令提示不压住英雄面板")
 	# 小地图不被面板压住：两者不重叠
 	var map_rect: Rect2 = (root.get_node("MapFrame") as Control).get_global_rect()
 	ok(not map_rect.intersects(panel_rect), "小地图和英雄面板不重叠（地图 %s，面板 %s）" % [map_rect, panel_rect])
@@ -386,5 +384,5 @@ func test_bottom_layout_and_wallet_label() -> void:
 	ok(delta_label.visible and delta_label.text == "+50", "两帧内出现 +50：%s" % delta_label.text)
 	eq(String(wallet_label.text), "金币 50", "金币数字跟着变")
 	await seconds(1.7)
-	ok(not delta_label.visible, "1.5 秒后提示消失")
+	eq(delta_label.text, "", "1.5 秒后提示消失，物品位置保持稳定")
 	eq(String(wallet_label.text), "金币 50", "金币数字还在")

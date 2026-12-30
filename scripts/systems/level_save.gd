@@ -185,7 +185,7 @@ func capture(game: Node) -> Dictionary:
 	state["round_seed"] = int(game.round_seed)
 	state["hero_key"] = String(game.hero.stats.key) if is_instance_valid(game.hero) else ""
 	state["time"] = GameClock.now
-	state["camera_center"] = _vec(game.camera.get_screen_center_position())
+	state["camera_center"] = _vec(game.camera.global_position)
 	_capture_sides(game, state)
 	_capture_resources(state)
 	_capture_camps(game, state)
