@@ -61,6 +61,18 @@ PR0 到 PR9 的规格都已就绪，请按顺序做（每份规格的"修改的�
 
 **推送**（规矩 6）：远程地址是 HTTPS，本机没存它的登录凭据，直接 `git push` 会卡住或者要求登录。上表最后那条命令让这一次推送改走 SSH（本机的密钥已经登记在 GitHub 上），不改任何配置；`--tags` 把新打的标签一起推上去，没有新标签时它不起作用。只推自己验证过、写了回执的提交：不强推，不改写历史；工作区里不是自己改的文件不要加进提交。到 GitHub 的网络偶尔会卡住，等一会儿再试一次。
 
+## 测试工具（PT）：让 AI 替玩家打游戏、把对局记成数据
+
+**要过关率、用时、每个营地的表现这类数据，或者要算战斗力时，先读 [`tools/README.md`](tools/README.md)**：每个工具干什么、命令怎么敲、记录里每个字段的含义、数据放在哪、要守什么规矩，都在那一个文件里。最常用的三条（都在工程根目录）：
+
+| 做什么 | 命令 |
+|---|---|
+| 让机器人打一局并存记录 | `"GODOT" --headless --fixed-fps 60 --path . --script res://tools/play_one.gd -- --level=tutorial --profile=expert --seed=20261128 --out=F:/.../one.json` |
+| 一次跑一批 | `python -I tools/run_batch.py --out F:/godot_game/pt_runs/<实验名> [参数]`（先加 `--dry-run` 看计划） |
+| 分析 | `tools/summarize_runs.py` 汇总表、`tools/compare_targets.py` 对照靶子、`tools/pair_runs.py` 按种子配对、`tools/combat_power.py` 战斗力、`tools/arena.gd` 让两队兵真打一架 |
+
+测试工具不改玩法；输出放 F 盘的 `F:\godot_game\pt_runs\`，数据只增不删；跑批量的期间不改代码、不提交。规格在 `docs/plans/pt/`（先读 `00_总览.md`），已有的数据和结论在 `docs/experiments/` 和 `docs/design/数值实验记录.md`。
+
 ## 硬规矩
 
 1. **每个 PR 结束时必须同时满足**：`tools\verify.bat` 全过；PR2 起还要跑一次 12 分钟模拟并得到 `SIM RESULT: PASS`（PR7 起三个关卡各跑一次）；控制台里没有 `SCRIPT ERROR` 或 `ERROR:` 开头的行。

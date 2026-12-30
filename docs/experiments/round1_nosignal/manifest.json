@@ -1,0 +1,1186 @@
+{
+  "command": "tools/run_batch.py --out F:/godot_game/pt_runs/round1_nosignal --profiles expert --bot signal_camp=false --jobs 6 --summary",
+  "args": {
+    "out": "F:/godot_game/pt_runs/round1_nosignal",
+    "levels": [
+      "tutorial",
+      "standard",
+      "boss"
+    ],
+    "profiles": [
+      "expert"
+    ],
+    "seeds": [
+      20261128,
+      20261129,
+      20261130,
+      20261131,
+      20261132,
+      20261133,
+      20261134,
+      20261135,
+      20261136,
+      20261137,
+      20261138,
+      20261139,
+      20261140,
+      20261141,
+      20261142,
+      20261143,
+      20261144,
+      20261145,
+      20261146,
+      20261147
+    ],
+    "minutes": 15.0,
+    "jobs": 6,
+    "timeout": 900.0,
+    "tune": [],
+    "sweep": {
+      "path": null,
+      "values": []
+    },
+    "bot": {
+      "signal_camp": false
+    },
+    "hero": "",
+    "tag": "",
+    "resume": false,
+    "overwrite": false,
+    "summary": true
+  },
+  "build": {
+    "git_commit": "0710a3c",
+    "project_dir": "F:\\godot_game\\rts_war3-pt",
+    "godot": "E:\\godot\\Godot_v4.6.1-stable_win64_console.exe",
+    "profiles": {
+      "_note": "代打机器人（PT-02）的参数。defaults 是会玩的打法；每个画像在它之上改几项，就是给机器人戴的让手。批量跑器可以用 --bot 键=值 再覆盖。改这个文件重启就生效，不用重新导入。",
+      "defaults": {
+        "decide_seconds": 0.5,
+        "reaction_seconds": 0.3,
+        "daze_after_camp": 0.0,
+        "daze_after_respawn": 1.0,
+        "route": "briefing",
+        "routes": {
+          "tutorial": [
+            "tutorial_scouts",
+            "tutorial_trolls",
+            "tutorial_ogres"
+          ],
+          "standard": [
+            "ruin",
+            "troll_tribe",
+            "gnoll_camp",
+            "boss_camp"
+          ],
+          "boss": [
+            "ruin",
+            "gnoll_camp",
+            "troll_tribe",
+            "boss_camp"
+          ]
+        },
+        "learn_delay_seconds": 0.0,
+        "cast_mode": "smart",
+        "retreat_hp_ratio": 0.6,
+        "heal_use": true,
+        "heal_exit_ratio": 0.8,
+        "retreat_max_seconds": 100.0,
+        "prepare_before_camp": true,
+        "give_up_after_retreats": 2,
+        "retry_seconds": 120.0,
+        "field_supply": true,
+        "dodge_stomp": true,
+        "keep_distance": true,
+        "keep_distance_hp_ratio": 0.85,
+        "keep_distance_min_guards": 3,
+        "signal_camp": true,
+        "signal_after_seconds": 25.0,
+        "signal_cooldown_seconds": 20.0,
+        "defend": true,
+        "join_push": true,
+        "blueprint_delay_seconds": 0.0,
+        "blueprint_pick": "first"
+      },
+      "profiles": {
+        "expert": {
+          "name_cn": "熟练",
+          "_note": "不让手",
+          "overrides": {}
+        },
+        "average": {
+          "name_cn": "普通",
+          "_note": "让时间：想得慢一点、清完营发一会儿呆、学技能晚一点、三选一拖一会儿；让操作：技能不做判断，冷却好就放；不懂先整备、该撤的时候撤得晚、打不动也死磕",
+          "overrides": {
+            "decide_seconds": 1.5,
+            "reaction_seconds": 1.0,
+            "daze_after_camp": 4.0,
+            "daze_after_respawn": 4.0,
+            "learn_delay_seconds": 5.0,
+            "cast_mode": "cooldown",
+            "retreat_hp_ratio": 0.45,
+            "prepare_before_camp": false,
+            "give_up_after_retreats": 0,
+            "keep_distance": false,
+            "blueprint_delay_seconds": 20.0
+          }
+        },
+        "novice": {
+          "name_cn": "新手",
+          "_note": "让时间、让操作、让信息、让配合：就近乱走、不躲践踏、不放技能、残血硬撑、不点名、不回防、不跟团、三选一很久才选",
+          "overrides": {
+            "decide_seconds": 3.0,
+            "reaction_seconds": 2.0,
+            "daze_after_camp": 6.0,
+            "daze_after_respawn": 6.0,
+            "route": "nearest",
+            "learn_delay_seconds": 10.0,
+            "cast_mode": "never",
+            "retreat_hp_ratio": 0.3,
+            "prepare_before_camp": false,
+            "give_up_after_retreats": 0,
+            "heal_use": false,
+            "field_supply": false,
+            "dodge_stomp": false,
+            "keep_distance": false,
+            "signal_camp": false,
+            "defend": false,
+            "join_push": false,
+            "blueprint_delay_seconds": 120.0,
+            "blueprint_pick": "random"
+          }
+        }
+      }
+    }
+  },
+  "started_at": "2026-12-07 12:04:48",
+  "ended_at": "2026-12-07 12:36:21",
+  "wall_seconds": 1893,
+  "status": "ok",
+  "ok": 60,
+  "failed": 0,
+  "skipped": 0,
+  "total": 60,
+  "games": [
+    {
+      "name": "tutorial__expert__s20261128__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261128,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 127.49,
+      "result": "victory",
+      "outcome_seconds": 419.016666666614,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261129__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261129,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 140.81,
+      "result": "victory",
+      "outcome_seconds": 450.533333333252,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261130__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261130,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 177.85,
+      "result": "victory",
+      "outcome_seconds": 594.683333333121,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261131__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261131,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 133.67,
+      "result": "victory",
+      "outcome_seconds": 445.36666666659,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261132__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261132,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 125.85,
+      "result": "victory",
+      "outcome_seconds": 419.016666666614,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261133__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261133,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 131.97,
+      "result": "victory",
+      "outcome_seconds": 433.483333333268,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261134__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261134,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 121.29,
+      "result": "victory",
+      "outcome_seconds": 416.433333333283,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261135__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261135,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 121.62,
+      "result": "victory",
+      "outcome_seconds": 423.149999999944,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261136__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261136,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 114.34,
+      "result": "victory",
+      "outcome_seconds": 406.616666666626,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261137__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261137,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 131.94,
+      "result": "victory",
+      "outcome_seconds": 471.1999999999,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261138__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261138,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 112.85,
+      "result": "victory",
+      "outcome_seconds": 410.233333333289,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261139__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261139,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 188.29,
+      "result": "victory",
+      "outcome_seconds": 670.633333333052,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261140__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261140,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 124.49,
+      "result": "victory",
+      "outcome_seconds": 435.549999999933,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261141__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261141,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 118.01,
+      "result": "victory",
+      "outcome_seconds": 416.433333333283,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261142__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261142,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 123.34,
+      "result": "victory",
+      "outcome_seconds": 441.233333333261,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261143__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261143,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 115.16,
+      "result": "victory",
+      "outcome_seconds": 412.299999999954,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261144__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261144,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 118.46,
+      "result": "victory",
+      "outcome_seconds": 429.349999999938,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261145__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261145,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 123.09,
+      "result": "victory",
+      "outcome_seconds": 433.999999999934,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261146__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261146,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 156.19,
+      "result": "victory",
+      "outcome_seconds": 562.133333333151,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "tutorial__expert__s20261147__base",
+      "level": "tutorial",
+      "profile": "expert",
+      "seed": 20261147,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 114.65,
+      "result": "victory",
+      "outcome_seconds": 415.399999999951,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261128__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261128,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 226.41,
+      "result": "victory",
+      "outcome_seconds": 652.549999999735,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261129__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261129,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 231.14,
+      "result": "victory",
+      "outcome_seconds": 660.816666666394,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261130__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261130,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 226.73,
+      "result": "victory",
+      "outcome_seconds": 661.333333333061,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261131__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261131,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 151.02,
+      "result": "victory",
+      "outcome_seconds": 429.349999999938,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261132__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261132,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 255.44,
+      "result": "victory",
+      "outcome_seconds": 698.533333333027,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261133__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261133,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 191.37,
+      "result": "victory",
+      "outcome_seconds": 545.599999999832,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261134__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261134,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 227.66,
+      "result": "victory",
+      "outcome_seconds": 642.733333333077,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261135__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261135,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 210.1,
+      "result": "victory",
+      "outcome_seconds": 590.033333333125,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261136__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261136,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 214.34,
+      "result": "victory",
+      "outcome_seconds": 612.249999999772,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261137__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261137,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 178.43,
+      "result": "victory",
+      "outcome_seconds": 520.283333333189,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261138__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261138,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 196.13,
+      "result": "victory",
+      "outcome_seconds": 581.766666666466,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261139__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261139,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 202.4,
+      "result": "victory",
+      "outcome_seconds": 603.983333333113,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261140__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261140,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 215.2,
+      "result": "victory",
+      "outcome_seconds": 642.733333333077,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261141__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261141,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 210.36,
+      "result": "victory",
+      "outcome_seconds": 621.033333333097,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261142__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261142,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 231.04,
+      "result": "victory",
+      "outcome_seconds": 670.116666666386,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261143__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261143,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 224.51,
+      "result": "victory",
+      "outcome_seconds": 667.016666666389,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261144__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261144,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 240.13,
+      "result": "victory",
+      "outcome_seconds": 738.316666666324,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261145__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261145,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 202.41,
+      "result": "victory",
+      "outcome_seconds": 619.483333333099,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261146__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261146,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 246.12,
+      "result": "victory",
+      "outcome_seconds": 742.96666666632,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "standard__expert__s20261147__base",
+      "level": "standard",
+      "profile": "expert",
+      "seed": 20261147,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 184.45,
+      "result": "victory",
+      "outcome_seconds": 563.166666666483,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261128__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261128,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 170.13,
+      "result": "victory",
+      "outcome_seconds": 515.116666666527,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261129__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261129,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 205.94,
+      "result": "victory",
+      "outcome_seconds": 609.666666666441,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261130__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261130,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 231.42,
+      "result": "victory",
+      "outcome_seconds": 673.216666666383,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261131__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261131,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 212.21,
+      "result": "victory",
+      "outcome_seconds": 622.06666666643,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261132__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261132,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 192.25,
+      "result": "victory",
+      "outcome_seconds": 555.933333333156,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261133__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261133,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 215.5,
+      "result": "victory",
+      "outcome_seconds": 615.349999999769,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261134__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261134,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 219.33,
+      "result": "victory",
+      "outcome_seconds": 602.433333333114,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261135__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261135,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 205.07,
+      "result": "victory",
+      "outcome_seconds": 556.966666666489,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261136__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261136,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 190.39,
+      "result": "victory",
+      "outcome_seconds": 523.383333333186,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261137__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261137,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 262.87,
+      "result": "victory",
+      "outcome_seconds": 689.749999999701,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261138__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261138,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 239.45,
+      "result": "victory",
+      "outcome_seconds": 637.566666666415,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261139__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261139,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 224.86,
+      "result": "victory",
+      "outcome_seconds": 624.649999999761,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261140__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261140,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 233.05,
+      "result": "victory",
+      "outcome_seconds": 620.516666666431,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261141__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261141,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 178.21,
+      "result": "victory",
+      "outcome_seconds": 494.449999999879,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261142__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261142,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 247.68,
+      "result": "victory",
+      "outcome_seconds": 714.549999999679,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261143__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261143,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 190.85,
+      "result": "victory",
+      "outcome_seconds": 543.016666666501,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261144__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261144,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 189.06,
+      "result": "victory",
+      "outcome_seconds": 560.066666666486,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261145__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261145,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 173.06,
+      "result": "victory",
+      "outcome_seconds": 522.86666666652,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261146__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261146,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 184.61,
+      "result": "victory",
+      "outcome_seconds": 557.999999999821,
+      "ok": true,
+      "error": ""
+    },
+    {
+      "name": "boss__expert__s20261147__base",
+      "level": "boss",
+      "profile": "expert",
+      "seed": 20261147,
+      "variant": "base",
+      "tune": {},
+      "bot": {
+        "signal_camp": false
+      },
+      "exit_code": 0,
+      "wall_seconds": 185.39,
+      "result": "victory",
+      "outcome_seconds": 628.266666666424,
+      "ok": true,
+      "error": ""
+    }
+  ]
+}

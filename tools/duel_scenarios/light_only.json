@@ -1,0 +1,86 @@
+[
+ {
+  "id": "L1 大法师 A地板",
+  "hero": "hu_archmage",
+  "hero_level": 1,
+  "build": "",
+  "camp": "camp_normal_light",
+  "tactic": "amove",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "L1 山丘 A地板",
+  "hero": "hu_mountain_king",
+  "hero_level": 1,
+  "build": "",
+  "camp": "camp_normal_light",
+  "tactic": "amove",
+  "help": "",
+  "cap": 120
+ },
+ {
+  "id": "L1 大法师 普通风筝",
+  "hero": "hu_archmage",
+  "hero_level": 1,
+  "build": "",
+  "camp": "camp_normal_light",
+  "tactic": "kite",
+  "help": "",
+  "think": 0.5,
+  "fumble": 0.1,
+  "cap": 150,
+  "repeats": 8
+ },
+ {
+  "id": "L1 大法师 普通风筝+暴风雪",
+  "hero": "hu_archmage",
+  "hero_level": 1,
+  "build": "blizzard:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.5,
+  "fumble": 0.1
+ },
+ {
+  "id": "L1 山丘 雷霆一击",
+  "hero": "hu_mountain_king",
+  "hero_level": 1,
+  "build": "thunder_clap:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": ""
+ },
+ {
+  "id": "L1 山丘 风暴之锤",
+  "hero": "hu_mountain_king",
+  "hero_level": 1,
+  "build": "storm_bolt:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": ""
+ },
+ {
+  "id": "L3 大法师 水元素2+暴风雪 打轻营",
+  "hero": "hu_archmage",
+  "hero_level": 3,
+  "build": "water_elemental:2,blizzard:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": "",
+  "think": 0.25,
+  "fumble": 0.0,
+  "cap": 120
+ },
+ {
+  "id": "L3 山丘 锤子2+雷霆 打轻营",
+  "hero": "hu_mountain_king",
+  "hero_level": 3,
+  "build": "storm_bolt:2,thunder_clap:1",
+  "camp": "camp_normal_light",
+  "tactic": "kite_skills",
+  "help": "",
+  "cap": 120
+ }
+]
