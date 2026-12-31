@@ -86,6 +86,9 @@
     "main_id": "orc_main",
     "structures": [
      {"id": "orc_main", "key": "or_great_hall", "rect": [148, 44, 4, 4]},
+     {"id": "rear_burrow_w", "key": "or_orc_burrow", "rect": [143, 27, 2, 2]},
+     {"id": "rear_burrow_m", "key": "or_orc_burrow", "rect": [147, 27, 2, 2]},
+     {"id": "rear_burrow_e", "key": "or_orc_burrow", "rect": [151, 27, 2, 2]},
      {"id": "keep_tower_w", "key": "or_watch_tower", "rect": [145, 42, 2, 2]},
      {"id": "keep_burrow_n", "key": "or_orc_burrow", "rect": [148, 41, 2, 2]},
      {"id": "keep_burrow_ne", "key": "or_orc_burrow", "rect": [157, 38, 2, 2]},
@@ -229,6 +232,9 @@
     "mode": "hybrid_pve",
     "main_id": "orc_main",
     "structures": [
+     {"id": "rear_burrow_w", "key": "or_orc_burrow", "rect": [143, 27, 2, 2]},
+     {"id": "rear_burrow_m", "key": "or_orc_burrow", "rect": [147, 27, 2, 2]},
+     {"id": "rear_burrow_e", "key": "or_orc_burrow", "rect": [151, 27, 2, 2]},
      {"id": "keep_tower_w", "key": "or_watch_tower", "rect": [145, 42, 2, 2]},
      {"id": "keep_burrow_n", "key": "or_orc_burrow", "rect": [148, 41, 2, 2]},
      {"id": "keep_burrow_ne", "key": "or_orc_burrow", "rect": [157, 38, 2, 2]},
@@ -382,6 +388,9 @@
     "mode": "hybrid_pve",
     "main_id": "orc_main",
     "structures": [
+     {"id": "rear_burrow_w", "key": "or_orc_burrow", "rect": [143, 27, 2, 2]},
+     {"id": "rear_burrow_m", "key": "or_orc_burrow", "rect": [147, 27, 2, 2]},
+     {"id": "rear_burrow_e", "key": "or_orc_burrow", "rect": [151, 27, 2, 2]},
      {"id": "keep_tower_w", "key": "or_watch_tower", "rect": [145, 42, 2, 2]},
      {"id": "keep_burrow_n", "key": "or_orc_burrow", "rect": [148, 41, 2, 2]},
      {"id": "keep_burrow_ne", "key": "or_orc_burrow", "rect": [157, 38, 2, 2]},

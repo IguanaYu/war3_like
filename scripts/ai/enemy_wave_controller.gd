@@ -1,7 +1,7 @@
 extends Node
 ## 教学关兽族驻军与预定出击。防区补位和已离营的小队拥有独立的存活记录。
 ## 驻军会援护被打的本方建筑（V3-21），见 _on_building_damaged()；
-## 驻军的兵自己挨打时也会还手（V4-01），见 _on_unit_damaged()。
+## 驻军的兵自己挨打时也会还手（V4-01），波次里和电脑养的兵也一样（V4-04），见 _on_unit_damaged()。
 
 signal wave_state_changed(wave_id: String, state: String, at_seconds: float)
 signal garrison_refilled(source_id: String, unit_key: String, at_seconds: float)
@@ -448,24 +448,27 @@ func _on_building_damaged(building: Node, amount: float, source: Node) -> void:
 		_call_garrison(source_id, source, center, radius, radius)
 
 
-## 驻军还手（V4-01）：驻军的兵被敌对单位打掉血——普通攻击、暴风雪这类法术都算，一下打死也算——
-## 离它站岗点一个援护半径以内的驻军（同一个据点的，加上旁边据点的）都去打攻击者，
-## 最多追到追击半径（_chase_px，比援护建筑的圈大得多）。
+## 兽族的战斗单位被敌对单位打掉血——普通攻击、暴风雪这类法术都算，一下打死也算——
+## 离圈心一个援护半径以内（_call_px）的兽族战斗单位都去打攻击者，最多追到追击半径（_chase_px，比援护建筑的圈大得多）。
+## 圈心：驻军是它的站岗点（V4-01：同一个据点的，加上旁边据点的）；不在驻军槽位上的普通兵——
+## 波次里的兵、电脑养的兵——是它挨打时站的地方（V4-04，用户 2026-12-30 定的"敌方的战斗兵挨打也还手"）。
 ## 兵平时只认身边的敌人（前哨 128 像素）：英雄站在 230 像素外平 A、或者从 700 像素外
 ## 下暴风雪，不这样的话它们一步不动（暴风雪只打单位，走不到“建筑挨打”那条路）
 func _on_unit_damaged(unit: Node, amount: float, source: Node) -> void:
-	if _closed or amount <= 0.0:
-		return
-	var home := _garrison_home_of(unit)
-	if home == Vector2.INF:
-		return
-	if not _hostile_source(source):
+	if _closed or amount <= 0.0 or not _hostile_source(source):
 		return
 	var chase := _chase_px()
-	if source.global_position.distance_to(home) > chase:
+	var center := _garrison_home_of(unit)
+	if center == Vector2.INF:
+		# 不是驻军：只管兽族自己的战斗兵（苦工不算），圈心换成它挨打时站的地方
+		if not _is_fighter(unit):
+			return
+		center = unit.global_position
+	if source.global_position.distance_to(center) > chase:
 		return
 	for source_id: String in _garrisons:
-		_call_garrison(source_id, source, home, _call_px(), chase)
+		_call_garrison(source_id, source, center, _call_px(), chase)
+	_call_fighters(source, center, _call_px(), chase)
 
 
 ## 这个单位是哪个驻军槽位上的：返回它的站岗点；不是驻军、或者槽位的来源已经被拆了，返回 Vector2.INF。
@@ -506,6 +509,28 @@ func _call_garrison(source_id: String, attacker: Node, center: Vector2, call_rad
 		unit.issue_attack(attacker)
 
 
+## 叫圈心附近的普通兵（不在驻军槽位上的兽族战斗兵：波次里的、电脑养的）去打 attacker（V4-04）。
+## 正在赶路的（普通移动：撤退、回营、回集结点）不叫，和 unit.gd 里"走路时不理会攻击"是同一个规矩；
+## 已经在追一个还活着的攻击者的不打扰。普通兵没有站岗点：记录里 home 是无穷远，
+## 放弃以后不叫它回去（见 _update_defenses），波次导演、军队大脑原来的逻辑接着接管
+func _call_fighters(attacker: Node, center: Vector2, call_radius: float, chase_radius: float) -> void:
+	for unit in World.units:
+		if not _is_fighter(unit) or unit.global_position.distance_to(center) > call_radius:
+			continue
+		if _defending.has(unit) and String(_defending[unit]["phase"]) == "chase" \
+				and _alive(_defending[unit]["target"]):
+			continue
+		_defending[unit] = {"target": attacker, "center": center, "home": Vector2.INF,
+			"radius": chase_radius, "phase": "chase"}
+		unit.issue_attack(attacker)
+
+
+## 普通兵：这个导演管的一方的战斗单位（苦工不算）、不在驻军槽位上、没有在赶路（普通移动）
+func _is_fighter(unit) -> bool:
+	return _alive(unit) and unit.player == _player and unit.stats != null and unit.stats.can_fight \
+		and unit.state != unit.State.MOVE and _garrison_home_of(unit) == Vector2.INF
+
+
 ## 援护半径（像素）：建筑挨打时叫多大圈里的驻军、最多追多远，也是兵挨打时“叫谁”的范围。
 ## 用到的时候才读，调数值页面改了立刻生效
 func _call_px() -> float:
@@ -519,7 +544,10 @@ func _chase_px() -> float:
 
 ## 每一拍看一遍正在援护的守军。追的时候：攻击者没了、出了圈，或者守军自己出了圈、打完了，
 ## 就走回站岗点（打完以后单位会就地待命、把脚下当成新的站岗点，所以要把它叫回去）；
-## 回的时候：到了家把站岗点对齐、划掉记录
+## 回的时候：到了家把站岗点对齐、划掉记录。
+## 普通兵（V4-04，记录里 home 是无穷远）没有家可回：还在追的停下，划掉记录——
+## 波次导演下一拍给它重新下攻击移动，电脑的兵交给军队大脑。手里的目标已经换了的只划掉记录
+## （是别的逻辑接管了它，比如军队大脑的回防）
 func _update_defenses() -> void:
 	for unit in _defending.keys():
 		if not _alive(unit):
@@ -543,9 +571,15 @@ func _update_defenses() -> void:
 			give_up = attacker.global_position.distance_to(center) > radius \
 				or unit.global_position.distance_to(center) > radius \
 				or unit.attack_target != attacker
-		if give_up:
+		if not give_up:
+			continue
+		if home.is_finite():
 			record["phase"] = "return"
 			unit.issue_move(home)
+		else:
+			if unit.attack_target == attacker:
+				unit.stop()
+			_defending.erase(unit)
 
 
 ## 来源被拆（V3-10）：还没出发的波改走备用路线（改道，不取消），已经在路上的不动；
