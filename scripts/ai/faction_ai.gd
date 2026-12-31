@@ -46,6 +46,8 @@ const SAVING_BUFFER := 60
 ## 建筑和树之间至少留 64 像素。留 1 格（32 像素）时，派去施工的工人会被来往的采集工人
 ## 堵在缝里走不动（模拟实测卡了 50 秒）
 const SITE_MARGIN := 2
+## 同一种建筑找不到工地时，两次报告之间至少隔这么多秒（V4-04）
+const NO_SITE_REPORT_SECONDS := 30.0
 
 var player: PlayerState
 var hall: BuildingScript               # 主基地
@@ -77,6 +79,7 @@ var _forest_rects: Array[Rect2i] = []
 var _funding: Array[Dictionary] = []   # 队友科技的攒钱预约（V3-08），按登记先后排队
 var _funding_next_id: int = 1          # 预约号，从 1 起递增
 var _keep_clear: Array = []            # [{pos, radius}]：这些点附近不给工地（V3-11 波次路线的入口和路点）
+var _no_site_report_at: Dictionary = {}   # {建筑 key: 上一次报"找不到地方建"的时刻}（V4-04）
 
 
 ## 加入场景树之前调用
@@ -518,6 +521,12 @@ func _start_building(key: String) -> bool:
 		return false
 	var site := _find_site(cost.size)
 	if site == Rect2i():
+		# 找不到工地不每次思考都报（V4-04 起要塞把大厅周围塞满，人口一到上限造房规则每次都触发）：
+		# 同一种建筑 30 秒以内只报一次。读档以后清零，不用存
+		var key_now := GameClock.now
+		if key_now < float(_no_site_report_at.get(key, -INF)) + NO_SITE_REPORT_SECONDS:
+			return false
+		_no_site_report_at[key] = key_now
 		report.emit("%s 找不到地方建 %s" % [faction, cost.name_cn])
 		return false
 	var builder = _pick_builder(workers, PathGrid.cells_to_rect(site))

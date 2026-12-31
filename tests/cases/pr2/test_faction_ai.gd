@@ -107,3 +107,37 @@ func test_site_finder_avoids_obstacles() -> void:
 		var entry: Vector2 = c + to_hall.normalized() * (maxf(size.x, size.y) * 16.0 + 24.0)
 		var from: Vector2 = hall.approach_point(c, 24.0)
 		ok(PathGrid.has_path(from, entry), "%dx%d：从主基地走得过去" % [size.x, size.y])
+
+
+## 找不到工地时不每次思考都报（V4-04：要塞把大厅周围塞满，人口一到上限造房规则每 2 秒触发一次）：
+## 同一种建筑 30 秒以内只报一次，隔了 30 秒再报；别的建筑各算各的
+func test_no_site_is_reported_at_most_once_in_a_while() -> void:
+	var bases := LevelBuilder.build_dev_level()
+	await frames(2)
+	var ai = bases["ally"]["ai"]
+	ai.set_physics_process(false)
+	var reports: Array[String] = []
+	listen(ai.report, func(message: String) -> void: reports.append(message))
+	# 把大厅周围填满：520 像素以内每一格上都盖一个 2×2 的方块，电脑就找不出一块 2×2 的空地了
+	var center: Vector2 = ai.hall.center()
+	for x in range(0, 160):
+		for y in range(0, 120):
+			if PathGrid.cells_to_rect(Rect2i(Vector2i(x, y), Vector2i(1, 1))).get_center().distance_to(center) > 540.0:
+				continue
+			var cell := Vector2i(x, y)
+			if not PathGrid.is_solid(cell):
+				PathGrid.set_solid(cell, true)
+	eq(ai._find_site(Vector2i(2, 2)), Rect2i(), "大厅周围找不出一块 2×2 的工地")
+	GameClock.now = 100.0
+	ok(not ai._start_building("hu_farm"), "造不出农场")
+	ok(not ai._start_building("hu_farm"), "再试一次还是造不出")
+	eq(reports.size(), 1, "30 秒以内连着两次找不到，只报一次：%s" % str(reports))
+	ok(reports.size() == 1 and reports[0].contains("找不到地方建 农场"), "报的是这一种建筑")
+	GameClock.now = 120.0
+	ok(not ai._start_building("hu_farm"), "20 秒以后还是造不出")
+	eq(reports.size(), 1, "还没到 30 秒，不再报")
+	ok(not ai._start_building("hu_blacksmith"), "铁匠铺也造不出")
+	eq(reports.size(), 2, "别的建筑各算各的：%s" % str(reports))
+	GameClock.now = 131.0
+	ok(not ai._start_building("hu_farm"), "过了 30 秒还是造不出")
+	eq(reports.size(), 3, "隔了 30 秒再报一次")
