@@ -85,27 +85,64 @@
     "mode": "scripted_pve",
     "main_id": "orc_main",
     "structures": [
-     {"id": "orc_main", "key": "or_great_hall", "rect": [147, 41, 4, 4]},
-     {"id": "main_tower_w", "key": "or_watch_tower", "rect": [145, 46, 2, 2]},
-     {"id": "main_tower_e", "key": "or_watch_tower", "rect": [152, 45, 2, 2]},
-     {"id": "main_barracks", "key": "or_barracks", "rect": [151, 38, 3, 3]},
-     {"id": "main_burrow_n", "key": "or_orc_burrow", "rect": [154, 42, 2, 2]},
-     {"id": "main_burrow_s", "key": "or_orc_burrow", "rect": [154, 48, 2, 2]},
-     {"id": "main_burrow_e", "key": "or_orc_burrow", "rect": [156, 42, 2, 2]},
-     {"id": "main_burrow_se", "key": "or_orc_burrow", "rect": [156, 48, 2, 2]},
-     {"id": "mid_post", "key": "or_v2_forward_post", "rect": [79, 59, 3, 3]}
+     {"id": "orc_main", "key": "or_great_hall", "rect": [148, 44, 4, 4]},
+     {"id": "keep_tower_w", "key": "or_watch_tower", "rect": [145, 42, 2, 2]},
+     {"id": "keep_burrow_n", "key": "or_orc_burrow", "rect": [148, 41, 2, 2]},
+     {"id": "keep_burrow_ne", "key": "or_orc_burrow", "rect": [157, 38, 2, 2]},
+     {"id": "keep_tower_e", "key": "or_watch_tower", "rect": [154, 45, 2, 2]},
+     {"id": "keep_barracks_n", "key": "or_barracks", "rect": [148, 36, 3, 3]},
+     {"id": "keep_barracks_e", "key": "or_barracks", "rect": [155, 42, 3, 3]},
+     {"id": "keep_barracks_w", "key": "or_barracks", "rect": [142, 43, 3, 3]},
+     {"id": "keep_tower_nw", "key": "or_watch_tower", "rect": [143, 37, 2, 2]},
+     {"id": "keep_tower_sw", "key": "or_watch_tower", "rect": [141, 47, 2, 2]},
+     {"id": "out_tower_w1", "key": "or_watch_tower", "rect": [138, 44, 2, 2]},
+     {"id": "out_tower_w2", "key": "or_watch_tower", "rect": [138, 49, 2, 2]},
+     {"id": "out_tower_sw1", "key": "or_watch_tower", "rect": [140, 53, 2, 2]},
+     {"id": "out_tower_s1", "key": "or_watch_tower", "rect": [147, 55, 2, 2]},
+     {"id": "out_burrow_w1", "key": "or_orc_burrow", "rect": [135, 46, 2, 2]},
+     {"id": "out_burrow_w2", "key": "or_orc_burrow", "rect": [141, 50, 2, 2]},
+     {"id": "out_burrow_sw1", "key": "or_orc_burrow", "rect": [137, 53, 2, 2]},
+     {"id": "out_burrow_s1", "key": "or_orc_burrow", "rect": [151, 57, 2, 2]},
+     {"id": "mid_post", "key": "or_v2_forward_post", "rect": [79, 59, 3, 3]},
+     {"id": "mid_tower", "key": "or_watch_tower", "rect": [83, 60, 2, 2]},
+     {"id": "mid_burrow", "key": "or_orc_burrow", "rect": [79, 56, 2, 2]},
+     {"id": "north_post", "key": "or_v2_north_post", "rect": [104, 24, 3, 3]},
+     {"id": "north_tower", "key": "or_watch_tower", "rect": [108, 24, 2, 2]},
+     {"id": "north_burrow", "key": "or_orc_burrow", "rect": [104, 28, 2, 2]},
+     {"id": "south_post", "key": "or_v2_south_post", "rect": [104, 96, 3, 3]},
+     {"id": "south_tower", "key": "or_watch_tower", "rect": [108, 96, 2, 2]},
+     {"id": "south_burrow", "key": "or_orc_burrow", "rect": [104, 100, 2, 2]}
     ],
     "garrisons": [
-     {
-      "structure_id": "orc_main", "acquire_px": 144, "leash_px": 176, "refill_seconds": 55, "refill_budget": 3,
+     {"structure_id": "orc_main", "acquire_px": 144, "leash_px": 176, "refill_seconds": 55, "refill_budget": 6,
       "slots": [
-       {"key": "or_grunt", "pos": [4720, 1488]}, {"key": "or_grunt", "pos": [4784, 1488]},
-       {"key": "or_headhunter", "pos": [4720, 1520]}, {"key": "or_headhunter", "pos": [4848, 1520]}
+       {"key": "or_grunt", "pos": [4720, 1392]}, {"key": "or_grunt", "pos": [4720, 1424]},
+       {"key": "or_headhunter", "pos": [4720, 1488]}, {"key": "or_headhunter", "pos": [4720, 1552]},
+       {"key": "or_headhunter", "pos": [4816, 1584]}, {"key": "or_headhunter", "pos": [4880, 1552]},
+       {"key": "or_grunt", "pos": [4496, 1360]}, {"key": "or_grunt", "pos": [4496, 1488]},
+       {"key": "or_headhunter", "pos": [4592, 1488]}, {"key": "or_headhunter", "pos": [4624, 1264]},
+       {"key": "or_grunt", "pos": [4304, 1424]}, {"key": "or_grunt", "pos": [4304, 1584]},
+       {"key": "or_grunt", "pos": [4272, 1680]}, {"key": "or_headhunter", "pos": [4464, 1712]},
+       {"key": "or_headhunter", "pos": [4816, 1776]}, {"key": "or_headhunter", "pos": [4816, 1872]}
       ]
      },
-     {
-      "structure_id": "mid_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 2,
-      "slots": [{"key": "or_grunt", "pos": [2576, 1840]}, {"key": "or_headhunter", "pos": [2608, 1840]}]
+     {"structure_id": "mid_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [2544, 1776]}, {"key": "or_headhunter", "pos": [2608, 1776]},
+       {"key": "or_grunt", "pos": [2640, 1904]}, {"key": "or_headhunter", "pos": [2640, 2000]}
+      ]
+     },
+     {"structure_id": "north_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [3344, 720]}, {"key": "or_headhunter", "pos": [3440, 816]},
+       {"key": "or_grunt", "pos": [3344, 880]}, {"key": "or_headhunter", "pos": [3280, 912]}
+      ]
+     },
+     {"structure_id": "south_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [3344, 3024]}, {"key": "or_headhunter", "pos": [3440, 3088]},
+       {"key": "or_grunt", "pos": [3344, 3184]}, {"key": "or_headhunter", "pos": [3280, 2928]}
+      ]
      }
     ],
     "routes": [
@@ -116,8 +153,18 @@
      },
      {
       "id": "main_road", "source_id": "orc_main", "target": "ally_main",
-      "entry": [[4704,1456],[4736,1456],[4768,1456],[4800,1456],[4704,1488],[4736,1488],[4768,1488],[4800,1488],[4704,1520],[4736,1520],[4768,1520],[4800,1520],[4672,1360],[4672,1392],[4672,1424],[4608,1424]],
-      "waypoints": [[4620,1760],[3890,1680],[3390,1890],[2800,1808],[2400,1800],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+      "entry": [[4592,1552],[4624,1552],[4656,1552],[4688,1552],[4592,1584],[4624,1584],[4656,1584],[4688,1584],[4592,1616],[4624,1616],[4656,1616],[4688,1616],[4592,1648],[4624,1648],[4656,1648],[4688,1648],[4592,1680],[4624,1680],[4656,1680],[4688,1680]],
+      "waypoints": [[4280,1864],[3890,1680],[3390,1890],[2800,1808],[2400,1800],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+     },
+     {
+      "id": "north_road", "source_id": "north_post", "target": "ally_main",
+      "entry": [[3184,720],[3216,720],[3248,720],[3184,752],[3216,752],[3248,752],[3184,784],[3216,784],[3248,784],[3184,816],[3216,816],[3248,816],[3184,848],[3216,848],[3248,848],[3184,880],[3216,880],[3248,880]],
+      "waypoints": [[3000,1000],[2816,1312],[2720,1600],[2640,1792],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+     },
+     {
+      "id": "south_road", "source_id": "south_post", "target": "ally_main",
+      "entry": [[3184,2960],[3216,2960],[3248,2960],[3184,2992],[3216,2992],[3248,2992],[3184,3024],[3216,3024],[3248,3024],[3184,3056],[3216,3056],[3248,3056],[3184,3088],[3216,3088],[3248,3088],[3184,3120],[3216,3120],[3248,3120]],
+      "waypoints": [[3000,3000],[2720,2720],[2560,2400],[2300,2200],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
      }
     ],
     "wave_rules": {
@@ -130,14 +177,14 @@
      {"id": "w_0300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 180, "variants": [
       {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 1}]},
       {"units": [{"key": "or_grunt", "count": 1}, {"key": "or_headhunter", "count": 3}]}]},
-     {"id": "w_0530", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 330, "variants": [
+     {"id": "w_0530", "route_id": "north_road", "fallback_route_id": "main_road", "launch_at": 330, "variants": [
       {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 1}, {"key": "or_shaman", "count": 1}]}]},
      {"id": "w_1000", "big": true, "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 600, "variants": [
       {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 2}, {"key": "or_blademaster", "count": 1}]},
       {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}, {"key": "or_blademaster", "count": 1}]},
       {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 3}, {"key": "or_blademaster", "count": 1}]}]},
-     {"id": "w_1300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
+     {"id": "w_1300", "route_id": "south_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 1}]}]},
      {"id": "w_1600", "big": true, "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 960, "variants": [
@@ -182,31 +229,69 @@
     "mode": "hybrid_pve",
     "main_id": "orc_main",
     "structures": [
-     {"id": "main_burrow_w1", "key": "or_orc_burrow", "rect": [140, 44, 2, 2]},
-     {"id": "main_burrow_w2", "key": "or_orc_burrow", "rect": [140, 48, 2, 2]},
-     {"id": "main_burrow_w3", "key": "or_orc_burrow", "rect": [140, 52, 2, 2]},
-     {"id": "main_burrow_n", "key": "or_orc_burrow", "rect": [156, 40, 2, 2]},
-     {"id": "main_burrow_e", "key": "or_orc_burrow", "rect": [156, 44, 2, 2]},
-     {"id": "lumber_burrow", "key": "or_orc_burrow", "rect": [153, 47, 2, 2]},
-     {"id": "mid_post", "key": "or_v2_forward_post", "rect": [79, 59, 3, 3]}
+     {"id": "keep_tower_w", "key": "or_watch_tower", "rect": [145, 42, 2, 2]},
+     {"id": "keep_burrow_n", "key": "or_orc_burrow", "rect": [148, 41, 2, 2]},
+     {"id": "keep_burrow_ne", "key": "or_orc_burrow", "rect": [157, 38, 2, 2]},
+     {"id": "keep_tower_e", "key": "or_watch_tower", "rect": [154, 45, 2, 2]},
+     {"id": "keep_barracks_n", "key": "or_barracks", "rect": [148, 36, 3, 3]},
+     {"id": "keep_barracks_e", "key": "or_barracks", "rect": [155, 42, 3, 3]},
+     {"id": "keep_barracks_w", "key": "or_barracks", "rect": [142, 43, 3, 3]},
+     {"id": "keep_tower_nw", "key": "or_watch_tower", "rect": [143, 37, 2, 2]},
+     {"id": "keep_tower_sw", "key": "or_watch_tower", "rect": [141, 47, 2, 2]},
+     {"id": "out_tower_w1", "key": "or_watch_tower", "rect": [138, 44, 2, 2]},
+     {"id": "out_tower_w2", "key": "or_watch_tower", "rect": [138, 49, 2, 2]},
+     {"id": "out_tower_sw1", "key": "or_watch_tower", "rect": [140, 53, 2, 2]},
+     {"id": "out_tower_s1", "key": "or_watch_tower", "rect": [147, 55, 2, 2]},
+     {"id": "out_burrow_w1", "key": "or_orc_burrow", "rect": [135, 46, 2, 2]},
+     {"id": "out_burrow_w2", "key": "or_orc_burrow", "rect": [141, 50, 2, 2]},
+     {"id": "out_burrow_sw1", "key": "or_orc_burrow", "rect": [137, 53, 2, 2]},
+     {"id": "out_burrow_s1", "key": "or_orc_burrow", "rect": [151, 57, 2, 2]},
+     {"id": "mid_post", "key": "or_v2_forward_post", "rect": [79, 59, 3, 3]},
+     {"id": "mid_tower", "key": "or_watch_tower", "rect": [83, 60, 2, 2]},
+     {"id": "mid_burrow", "key": "or_orc_burrow", "rect": [79, 56, 2, 2]},
+     {"id": "north_post", "key": "or_v2_north_post", "rect": [104, 24, 3, 3]},
+     {"id": "north_tower", "key": "or_watch_tower", "rect": [108, 24, 2, 2]},
+     {"id": "north_burrow", "key": "or_orc_burrow", "rect": [104, 28, 2, 2]},
+     {"id": "south_post", "key": "or_v2_south_post", "rect": [104, 96, 3, 3]},
+     {"id": "south_tower", "key": "or_watch_tower", "rect": [108, 96, 2, 2]},
+     {"id": "south_burrow", "key": "or_orc_burrow", "rect": [104, 100, 2, 2]},
+     {"id": "lumber_burrow", "key": "or_orc_burrow", "rect": [153, 47, 2, 2]}
     ],
     "garrisons": [
-     {
-      "structure_id": "orc_main", "acquire_px": 144, "leash_px": 176, "refill_seconds": 55, "refill_budget": 3,
+     {"structure_id": "orc_main", "acquire_px": 144, "leash_px": 176, "refill_seconds": 55, "refill_budget": 6,
       "slots": [
-       {"key": "or_grunt", "pos": [4720, 1424]}, {"key": "or_grunt", "pos": [4720, 1488]},
-       {"key": "or_headhunter", "pos": [4784, 1584]}, {"key": "or_headhunter", "pos": [4848, 1584]}
+       {"key": "or_grunt", "pos": [4720, 1392]}, {"key": "or_grunt", "pos": [4720, 1424]},
+       {"key": "or_headhunter", "pos": [4720, 1488]}, {"key": "or_headhunter", "pos": [4720, 1552]},
+       {"key": "or_headhunter", "pos": [4816, 1584]}, {"key": "or_headhunter", "pos": [4880, 1552]},
+       {"key": "or_grunt", "pos": [4496, 1360]}, {"key": "or_grunt", "pos": [4496, 1488]},
+       {"key": "or_headhunter", "pos": [4592, 1488]}, {"key": "or_headhunter", "pos": [4624, 1264]},
+       {"key": "or_grunt", "pos": [4304, 1424]}, {"key": "or_grunt", "pos": [4304, 1584]},
+       {"key": "or_grunt", "pos": [4272, 1680]}, {"key": "or_headhunter", "pos": [4464, 1712]},
+       {"key": "or_headhunter", "pos": [4816, 1776]}, {"key": "or_headhunter", "pos": [4816, 1872]}
       ]
      },
-     {
-      "structure_id": "mid_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 2,
-      "slots": [{"key": "or_grunt", "pos": [2576, 1840]}, {"key": "or_headhunter", "pos": [2608, 1840]}]
-     },
-     {
-      "structure_id": "lumber_burrow", "acquire_px": 260, "leash_px": 320, "refill_seconds": 70, "refill_budget": 2,
+     {"structure_id": "mid_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
       "slots": [
-       {"key": "or_grunt", "pos": [4848, 1616]}, {"key": "or_grunt", "pos": [5008, 1584]},
-       {"key": "or_headhunter", "pos": [4944, 1680]}
+       {"key": "or_grunt", "pos": [2544, 1776]}, {"key": "or_headhunter", "pos": [2608, 1776]},
+       {"key": "or_grunt", "pos": [2640, 1904]}, {"key": "or_headhunter", "pos": [2640, 2000]}
+      ]
+     },
+     {"structure_id": "north_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [3344, 720]}, {"key": "or_headhunter", "pos": [3440, 816]},
+       {"key": "or_grunt", "pos": [3344, 880]}, {"key": "or_headhunter", "pos": [3280, 912]}
+      ]
+     },
+     {"structure_id": "south_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [3344, 3024]}, {"key": "or_headhunter", "pos": [3440, 3088]},
+       {"key": "or_grunt", "pos": [3344, 3184]}, {"key": "or_headhunter", "pos": [3280, 2928]}
+      ]
+     },
+     {"structure_id": "lumber_burrow", "acquire_px": 260, "leash_px": 320, "refill_seconds": 70, "refill_budget": 2,
+      "slots": [
+       {"key": "or_grunt", "pos": [4848, 1616]}, {"key": "or_grunt", "pos": [4848, 1648]},
+       {"key": "or_headhunter", "pos": [4848, 1680]}
       ]
      }
     ],
@@ -218,8 +303,18 @@
      },
      {
       "id": "main_road", "source_id": "orc_main", "target": "ally_main",
-      "entry": [[4608,1360],[4608,1392],[4608,1424],[4608,1456],[4608,1488],[4608,1520],[4640,1360],[4640,1392],[4640,1424],[4640,1456],[4640,1488],[4640,1520],[4672,1360],[4672,1392],[4672,1424],[4672,1456],[4672,1488],[4672,1520]],
-      "waypoints": [[4620,1760],[3890,1680],[3390,1890],[2800,1808],[2400,1800],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+      "entry": [[4592,1552],[4624,1552],[4656,1552],[4688,1552],[4592,1584],[4624,1584],[4656,1584],[4688,1584],[4592,1616],[4624,1616],[4656,1616],[4688,1616],[4592,1648],[4624,1648],[4656,1648],[4688,1648],[4592,1680],[4624,1680],[4656,1680],[4688,1680]],
+      "waypoints": [[4280,1864],[3890,1680],[3390,1890],[2800,1808],[2400,1800],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+     },
+     {
+      "id": "north_road", "source_id": "north_post", "target": "ally_main",
+      "entry": [[3184,720],[3216,720],[3248,720],[3184,752],[3216,752],[3248,752],[3184,784],[3216,784],[3248,784],[3184,816],[3216,816],[3248,816],[3184,848],[3216,848],[3248,848],[3184,880],[3216,880],[3248,880]],
+      "waypoints": [[3000,1000],[2816,1312],[2720,1600],[2640,1792],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+     },
+     {
+      "id": "south_road", "source_id": "south_post", "target": "ally_main",
+      "entry": [[3184,2960],[3216,2960],[3248,2960],[3184,2992],[3216,2992],[3248,2992],[3184,3024],[3216,3024],[3248,3024],[3184,3056],[3216,3056],[3248,3056],[3184,3088],[3216,3088],[3248,3088],[3184,3120],[3216,3120],[3248,3120]],
+      "waypoints": [[3000,3000],[2720,2720],[2560,2400],[2300,2200],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
      }
     ],
     "wave_rules": {
@@ -232,14 +327,14 @@
      {"id": "w_0300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 180, "variants": [
       {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 1}]}]},
-     {"id": "w_0530", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 330, "variants": [
+     {"id": "w_0530", "route_id": "north_road", "fallback_route_id": "main_road", "launch_at": 330, "variants": [
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 1}]}]},
      {"id": "w_1000", "big": true, "route_id": "main_road", "launch_at": 600, "variants": [
       {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 4}, {"key": "or_shaman", "count": 2}, {"key": "or_blademaster", "count": 1}]},
       {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 5}, {"key": "or_blademaster", "count": 1}]},
       {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 3}, {"key": "or_blademaster", "count": 1}]}]},
-     {"id": "w_1300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
+     {"id": "w_1300", "route_id": "south_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
       {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 3}]},
       {"units": [{"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 2}]}]},
      {"id": "w_1600", "big": true, "route_id": "main_road", "launch_at": 960, "variants": [
@@ -287,31 +382,69 @@
     "mode": "hybrid_pve",
     "main_id": "orc_main",
     "structures": [
-     {"id": "main_burrow_w1", "key": "or_orc_burrow", "rect": [140, 44, 2, 2]},
-     {"id": "main_burrow_w2", "key": "or_orc_burrow", "rect": [140, 48, 2, 2]},
-     {"id": "main_burrow_w3", "key": "or_orc_burrow", "rect": [140, 52, 2, 2]},
-     {"id": "main_burrow_n", "key": "or_orc_burrow", "rect": [156, 40, 2, 2]},
-     {"id": "main_burrow_e", "key": "or_orc_burrow", "rect": [156, 44, 2, 2]},
-     {"id": "lumber_burrow", "key": "or_orc_burrow", "rect": [153, 47, 2, 2]},
-     {"id": "mid_post", "key": "or_v2_forward_post", "rect": [79, 59, 3, 3]}
+     {"id": "keep_tower_w", "key": "or_watch_tower", "rect": [145, 42, 2, 2]},
+     {"id": "keep_burrow_n", "key": "or_orc_burrow", "rect": [148, 41, 2, 2]},
+     {"id": "keep_burrow_ne", "key": "or_orc_burrow", "rect": [157, 38, 2, 2]},
+     {"id": "keep_tower_e", "key": "or_watch_tower", "rect": [154, 45, 2, 2]},
+     {"id": "keep_barracks_n", "key": "or_barracks", "rect": [148, 36, 3, 3]},
+     {"id": "keep_barracks_e", "key": "or_barracks", "rect": [155, 42, 3, 3]},
+     {"id": "keep_barracks_w", "key": "or_barracks", "rect": [142, 43, 3, 3]},
+     {"id": "keep_tower_nw", "key": "or_watch_tower", "rect": [143, 37, 2, 2]},
+     {"id": "keep_tower_sw", "key": "or_watch_tower", "rect": [141, 47, 2, 2]},
+     {"id": "out_tower_w1", "key": "or_watch_tower", "rect": [138, 44, 2, 2]},
+     {"id": "out_tower_w2", "key": "or_watch_tower", "rect": [138, 49, 2, 2]},
+     {"id": "out_tower_sw1", "key": "or_watch_tower", "rect": [140, 53, 2, 2]},
+     {"id": "out_tower_s1", "key": "or_watch_tower", "rect": [147, 55, 2, 2]},
+     {"id": "out_burrow_w1", "key": "or_orc_burrow", "rect": [135, 46, 2, 2]},
+     {"id": "out_burrow_w2", "key": "or_orc_burrow", "rect": [141, 50, 2, 2]},
+     {"id": "out_burrow_sw1", "key": "or_orc_burrow", "rect": [137, 53, 2, 2]},
+     {"id": "out_burrow_s1", "key": "or_orc_burrow", "rect": [151, 57, 2, 2]},
+     {"id": "mid_post", "key": "or_v2_forward_post", "rect": [79, 59, 3, 3]},
+     {"id": "mid_tower", "key": "or_watch_tower", "rect": [83, 60, 2, 2]},
+     {"id": "mid_burrow", "key": "or_orc_burrow", "rect": [79, 56, 2, 2]},
+     {"id": "north_post", "key": "or_v2_north_post", "rect": [104, 24, 3, 3]},
+     {"id": "north_tower", "key": "or_watch_tower", "rect": [108, 24, 2, 2]},
+     {"id": "north_burrow", "key": "or_orc_burrow", "rect": [104, 28, 2, 2]},
+     {"id": "south_post", "key": "or_v2_south_post", "rect": [104, 96, 3, 3]},
+     {"id": "south_tower", "key": "or_watch_tower", "rect": [108, 96, 2, 2]},
+     {"id": "south_burrow", "key": "or_orc_burrow", "rect": [104, 100, 2, 2]},
+     {"id": "lumber_burrow", "key": "or_orc_burrow", "rect": [153, 47, 2, 2]}
     ],
     "garrisons": [
-     {
-      "structure_id": "orc_main", "acquire_px": 144, "leash_px": 176, "refill_seconds": 55, "refill_budget": 3,
+     {"structure_id": "orc_main", "acquire_px": 144, "leash_px": 176, "refill_seconds": 55, "refill_budget": 6,
       "slots": [
-       {"key": "or_grunt", "pos": [4720, 1424]}, {"key": "or_grunt", "pos": [4720, 1488]},
-       {"key": "or_headhunter", "pos": [4784, 1584]}, {"key": "or_headhunter", "pos": [4848, 1584]}
+       {"key": "or_grunt", "pos": [4720, 1392]}, {"key": "or_grunt", "pos": [4720, 1424]},
+       {"key": "or_headhunter", "pos": [4720, 1488]}, {"key": "or_headhunter", "pos": [4720, 1552]},
+       {"key": "or_headhunter", "pos": [4816, 1584]}, {"key": "or_headhunter", "pos": [4880, 1552]},
+       {"key": "or_grunt", "pos": [4496, 1360]}, {"key": "or_grunt", "pos": [4496, 1488]},
+       {"key": "or_headhunter", "pos": [4592, 1488]}, {"key": "or_headhunter", "pos": [4624, 1264]},
+       {"key": "or_grunt", "pos": [4304, 1424]}, {"key": "or_grunt", "pos": [4304, 1584]},
+       {"key": "or_grunt", "pos": [4272, 1680]}, {"key": "or_headhunter", "pos": [4464, 1712]},
+       {"key": "or_headhunter", "pos": [4816, 1776]}, {"key": "or_headhunter", "pos": [4816, 1872]}
       ]
      },
-     {
-      "structure_id": "mid_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 2,
-      "slots": [{"key": "or_grunt", "pos": [2576, 1840]}, {"key": "or_headhunter", "pos": [2608, 1840]}]
-     },
-     {
-      "structure_id": "lumber_burrow", "acquire_px": 260, "leash_px": 320, "refill_seconds": 70, "refill_budget": 2,
+     {"structure_id": "mid_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
       "slots": [
-       {"key": "or_grunt", "pos": [4848, 1616]}, {"key": "or_grunt", "pos": [5008, 1584]},
-       {"key": "or_headhunter", "pos": [4944, 1680]}
+       {"key": "or_grunt", "pos": [2544, 1776]}, {"key": "or_headhunter", "pos": [2608, 1776]},
+       {"key": "or_grunt", "pos": [2640, 1904]}, {"key": "or_headhunter", "pos": [2640, 2000]}
+      ]
+     },
+     {"structure_id": "north_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [3344, 720]}, {"key": "or_headhunter", "pos": [3440, 816]},
+       {"key": "or_grunt", "pos": [3344, 880]}, {"key": "or_headhunter", "pos": [3280, 912]}
+      ]
+     },
+     {"structure_id": "south_post", "acquire_px": 128, "leash_px": 144, "refill_seconds": 60, "refill_budget": 3,
+      "slots": [
+       {"key": "or_grunt", "pos": [3344, 3024]}, {"key": "or_headhunter", "pos": [3440, 3088]},
+       {"key": "or_grunt", "pos": [3344, 3184]}, {"key": "or_headhunter", "pos": [3280, 2928]}
+      ]
+     },
+     {"structure_id": "lumber_burrow", "acquire_px": 260, "leash_px": 320, "refill_seconds": 70, "refill_budget": 2,
+      "slots": [
+       {"key": "or_grunt", "pos": [4848, 1616]}, {"key": "or_grunt", "pos": [4848, 1648]},
+       {"key": "or_headhunter", "pos": [4848, 1680]}
       ]
      }
     ],
@@ -323,8 +456,18 @@
      },
      {
       "id": "main_road", "source_id": "orc_main", "target": "ally_main",
-      "entry": [[4608,1360],[4608,1392],[4608,1424],[4608,1456],[4608,1488],[4608,1520],[4640,1360],[4640,1392],[4640,1424],[4640,1456],[4640,1488],[4640,1520],[4672,1360],[4672,1392],[4672,1424],[4672,1456],[4672,1488],[4672,1520]],
-      "waypoints": [[4620,1760],[3890,1680],[3390,1890],[2800,1808],[2400,1800],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+      "entry": [[4592,1552],[4624,1552],[4656,1552],[4688,1552],[4592,1584],[4624,1584],[4656,1584],[4688,1584],[4592,1616],[4624,1616],[4656,1616],[4688,1616],[4592,1648],[4624,1648],[4656,1648],[4688,1648],[4592,1680],[4624,1680],[4656,1680],[4688,1680]],
+      "waypoints": [[4280,1864],[3890,1680],[3390,1890],[2800,1808],[2400,1800],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+     },
+     {
+      "id": "north_road", "source_id": "north_post", "target": "ally_main",
+      "entry": [[3184,720],[3216,720],[3248,720],[3184,752],[3216,752],[3248,752],[3184,784],[3216,784],[3248,784],[3184,816],[3216,816],[3248,816],[3184,848],[3216,848],[3248,848],[3184,880],[3216,880],[3248,880]],
+      "waypoints": [[3000,1000],[2816,1312],[2720,1600],[2640,1792],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
+     },
+     {
+      "id": "south_road", "source_id": "south_post", "target": "ally_main",
+      "entry": [[3184,2960],[3216,2960],[3248,2960],[3184,2992],[3216,2992],[3248,2992],[3184,3024],[3216,3024],[3248,3024],[3184,3056],[3216,3056],[3248,3056],[3184,3088],[3216,3088],[3248,3088],[3184,3120],[3216,3120],[3248,3120]],
+      "waypoints": [[3000,3000],[2720,2720],[2560,2400],[2300,2200],[2160,2016],[1728,1952],[1424,2032],[1232,2160],[1008,2128],[912,2064]]
      }
     ],
     "wave_rules": {
@@ -337,14 +480,14 @@
      {"id": "w_0300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 180, "variants": [
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_grunt", "count": 2}, {"key": "or_headhunter", "count": 4}]}]},
-     {"id": "w_0530", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 330, "variants": [
+     {"id": "w_0530", "route_id": "north_road", "fallback_route_id": "main_road", "launch_at": 330, "variants": [
       {"units": [{"key": "or_grunt", "count": 4}, {"key": "or_headhunter", "count": 2}]},
       {"units": [{"key": "or_grunt", "count": 3}, {"key": "or_headhunter", "count": 3}, {"key": "or_shaman", "count": 1}]}]},
      {"id": "w_1000", "big": true, "route_id": "main_road", "launch_at": 600, "variants": [
       {"units": [{"key": "or_grunt", "count": 7}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 2}, {"key": "or_blademaster", "count": 1}]},
       {"units": [{"key": "or_grunt", "count": 8}, {"key": "or_headhunter", "count": 6}, {"key": "or_blademaster", "count": 1}]},
       {"units": [{"key": "or_grunt", "count": 6}, {"key": "or_headhunter", "count": 5}, {"key": "or_shaman", "count": 4}, {"key": "or_blademaster", "count": 1}]}]},
-     {"id": "w_1300", "route_id": "mid_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
+     {"id": "w_1300", "route_id": "south_road", "fallback_route_id": "main_road", "launch_at": 780, "variants": [
       {"units": [{"key": "or_grunt", "count": 5}, {"key": "or_headhunter", "count": 3}]},
       {"units": [{"key": "or_headhunter", "count": 6}, {"key": "or_shaman", "count": 2}]}]},
      {"id": "w_1600", "big": true, "route_id": "main_road", "launch_at": 960, "variants": [

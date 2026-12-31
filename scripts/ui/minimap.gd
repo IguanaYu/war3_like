@@ -105,7 +105,7 @@ func _draw() -> void:
 		var box := Rect2(_to_map(rect.position), rect.size * scale)
 		var color: Color = TEAM_COLORS.get(b.player.team if b.player != null else 2, Color.GRAY)
 		draw_rect(box, color)
-		if b.stats.key == "or_v2_forward_post":
+		if b.stats.is_outpost:
 			_draw_enemy_diamond(box.get_center(), 4.2, color.lightened(0.25))
 		if b.stats.is_main_hall:
 			draw_rect(box.grow(1.5), Color.WHITE, false, 1.0)

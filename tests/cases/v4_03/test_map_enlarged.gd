@@ -170,7 +170,7 @@ func test_maps_are_doubled() -> void:
 				eq(mines.size(), 3, "%s：三座金矿" % level_key)
 				ok(mines.has(Rect2i(25, 81, 3, 3)), "%s：分矿金矿在 [25,81,3,3]" % level_key)
 			else:
-				eq(enemy_hall.cells, Rect2i(147, 41, 4, 4), "%s：兽族主堡的占地" % level_key)
+				eq(enemy_hall.cells, Rect2i(148, 44, 4, 4), "%s：兽族主堡的占地（V4-04 起和混合关的镜像大厅在同一个位置）" % level_key)
 				eq(mines.size(), 1, "%s：只有友方一座金矿（教学关的敌军是写死的驻军）" % level_key)
 		World.reset()
 
@@ -378,15 +378,16 @@ func test_retreat_point_follows_the_main_hall() -> void:
 # 旧存档
 # ---------------------------------------------------------------------------
 
-## V4-03 以前的存档（版本 1）读不了：原因写明两边的版本，选关画面不给「继续」、照常从头开始新地图
+## 上一版的存档读不了：原因写明两边的版本，选关画面不给「继续」、照常从头开始新地图。
+## V4-03 把版本从 1 改成 2（换地图）；V4-04 又改成 3（换敌方布局），所以这里写的是版本 2 的档
 func test_old_saves_are_rejected_with_a_reason() -> void:
-	eq(int(DataRegistry.const_value("save.version", 1)), 2, "存档版本是 2（地图换掉了）")
+	eq(int(DataRegistry.const_value("save.version", 1)), 3, "存档版本是 3（V4-04 换了敌方布局）")
 	var file := FileAccess.open(TEST_DIR.path_join("war3_like_level_%s.json" % PLAY_LEVEL), FileAccess.WRITE)
-	file.store_string(JSON.stringify({"version": 1, "level_key": PLAY_LEVEL, "state": {"time": 300.0}}))
+	file.store_string(JSON.stringify({"version": 2, "level_key": PLAY_LEVEL, "state": {"time": 300.0}}))
 	file.close()
-	var reason := "存档版本不符（档 1，游戏 2）"
+	var reason := "存档版本不符（档 2，游戏 3）"
 	var data: Dictionary = LevelSaveScript.read(PLAY_LEVEL)
-	eq(bool(data["ok"]), false, "版本 1 的存档读不了")
+	eq(bool(data["ok"]), false, "版本 2 的存档读不了")
 	eq(String(data["reason"]), reason, "原因写了两边的版本")
 	var summary: Dictionary = LevelSaveScript.summary(PLAY_LEVEL)
 	eq(bool(summary["exists"]), false, "summary 说不能继续")
@@ -394,7 +395,7 @@ func test_old_saves_are_rejected_with_a_reason() -> void:
 	eq(String(summary["reason"]), reason, "summary 带着原因")
 	# 版本检查没了的话，假存档的 state 只有一项，真去读它会报引擎错误；那就记一条失败、不看选关画面了
 	if bool(data["ok"]):
-		fail("版本 1 的存档读出来了")
+		fail("版本 2 的存档读出来了")
 		return
 	await _open_shell()
 	shell._go_to_level_select()
