@@ -4,7 +4,8 @@ extends "res://tests/support/test_case.gd"
 ## 不在驻军槽位上的兽族战斗兵被敌对单位打掉血：它和它周围一个援护半径（420）以内的兽族战斗单位
 ## （普通兵、旁边据点的驻军都算）都去打攻击者，最多追到追击半径（800）；攻击者出圈、死了：
 ## 普通兵停下、划掉记录，波次导演 / 军队大脑原来的逻辑接着接管，驻军回站岗点。
-## 正在赶路（普通移动）的兵不叫、苦工不叫、攻击者在追击圈外不叫；半径用到的时候才读。
+## 正在赶路（普通移动）的兵不叫、苦工不叫、攻击者在追击圈外不叫；已经在追一个还活着的攻击者的兵
+## 不被重新叫；同一个阵营打的、没有来源的伤害不叫。半径用到的时候才读。
 ## 用 LevelBuilder 搭真实关卡，英雄是用例自己生成的（血厚、站住不还手）。不碰玩家的真存档。
 
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
@@ -128,7 +129,8 @@ func test_a_hit_wave_member_turns_its_squad_on_the_attacker() -> void:
 		near((record["center"] as Vector2).distance_to(victim_pos), 0.0, 0.5, "%s：圈心是挨打的兵站的地方" % u.stats.key)
 	ok(_targeting(guards, hero), "波次的入口就在前哨旁边：前哨的驻军也来打英雄")
 	for u in guards:
-		ok((_controller()._defending[u]["home"] as Vector2).is_finite(), "%s：驻军的记录带着站岗点" % u.stats.key)
+		if _controller()._defending.has(u):   # 没记录时上面数记录的那一条已经红了
+			ok((_controller()._defending[u]["home"] as Vector2).is_finite(), "%s：驻军的记录带着站岗点" % u.stats.key)
 	eq(_controller()._defending.size(), units.size() + guards.size(), "每个兵、每个驻军各有一条记录")
 	ok(await wait_until(func() -> bool: return hero.hp < hero.max_hp() - 0.5, 600), "他们走到跟前，打到了英雄")
 	# 英雄跳到 900 像素外的北边（地图里的空地）：出了追击圈
@@ -186,11 +188,13 @@ func test_a_fighter_near_a_post_calls_the_garrison_too() -> void:
 	eq(_controller()._defending.size(), guards.size() + 1, "挨打的步兵和前哨的四个驻军都被叫到")
 	eq(grunt.attack_target, hero, "步兵以英雄为目标")
 	ok(_targeting(guards, hero), "前哨的驻军也都以英雄为目标")
-	eq(_controller()._defending[grunt]["home"], Vector2.INF, "普通兵的记录没有站岗点")
+	if _controller()._defending.has(grunt):
+		eq(_controller()._defending[grunt]["home"], Vector2.INF, "普通兵的记录没有站岗点")
 	for slot: Dictionary in _controller()._garrisons["mid_post"]["slots"]:
 		var u = slot["unit"]
 		var home := Vector2(float(slot["pos"][0]), float(slot["pos"][1]))
-		near(((_controller()._defending[u]["home"] as Vector2).distance_to(home)), 0.0, 0.001, "%s：驻军的记录带着自己的站岗点" % u.stats.key)
+		if _controller()._defending.has(u):
+			near(((_controller()._defending[u]["home"] as Vector2).distance_to(home)), 0.0, 0.001, "%s：驻军的记录带着自己的站岗点" % u.stats.key)
 	ok(await wait_until(func() -> bool: return hero.hp < hero.max_hp() - 0.5, 600), "他们走到跟前，打到了英雄")
 	hero.teleport_to(HERO_POS + Vector2(0.0, -900.0))
 	ok(await wait_until(func() -> bool: return _none_targeting(guards + [grunt], hero), 30), "攻击者出了追击圈：都不追了")
@@ -287,3 +291,41 @@ func test_radii_are_read_when_used() -> void:
 	(DataRegistry.constants["garrison"] as Dictionary).merge(_old_garrison, true)
 	grunt.take_damage(20.0, hero, "spell", true)
 	eq(_controller()._defending.size(), 5, "改回 800 再打，步兵和前哨的四个驻军都被叫到（不用重开）")
+
+
+# ---------------------------------------------------------------------------
+# 不打扰、自己人打的
+# ---------------------------------------------------------------------------
+
+## 已经在追一个还活着的攻击者的兵不被重新叫：A 挨打，A 和 128 像素外的 B 都去打英雄（圈心是 A 站的地方）；
+## 再打 B：还是这两条记录，圈心都没动（追击圈不跟着第二次挨打的兵走）
+func test_a_fighter_already_chasing_is_left_alone() -> void:
+	hero.global_position = CLEAR_SOUTH
+	var a = await _spawn_orc("or_grunt", CLEAR_SOUTH + Vector2(-64.0, 48.0))
+	var b = await _spawn_orc("or_grunt", CLEAR_SOUTH + Vector2(64.0, 48.0))
+	var a_pos: Vector2 = a.global_position
+	a.take_damage(20.0, hero, "spell", true)
+	eq(_controller()._defending.size(), 2, "A 挨打：A 和援护圈里的 B 都被叫到")
+	ok(_targeting([a, b], hero), "两个人都以英雄为目标")
+	if _controller()._defending.has(b):   # 没记录时上面数记录的那一条已经红了
+		near((_controller()._defending[b]["center"] as Vector2).distance_to(a_pos), 0.0, 0.5, "B 的圈心是 A 挨打时站的地方")
+	b.take_damage(20.0, hero, "spell", true)
+	eq(_controller()._defending.size(), 2, "再打 B：还是这两条记录")
+	if _controller()._defending.has(b):
+		near((_controller()._defending[b]["center"] as Vector2).distance_to(a_pos), 0.0, 0.5, "B 正在追英雄：它的记录没被动，圈心不变")
+	if _controller()._defending.has(a):
+		near((_controller()._defending[a]["center"] as Vector2).distance_to(a_pos), 0.0, 0.5, "A 的记录也没动")
+	ok(_targeting([a, b], hero), "两个人还是以英雄为目标")
+
+
+## 自己人打的不算：兽族的兵被同一个阵营的兵打了、或者挨了没有来源的伤害，不叫人、也不记还手的记录
+func test_friendly_fire_calls_nobody() -> void:
+	hero.global_position = CLEAR_SOUTH
+	var a = await _spawn_orc("or_grunt", CLEAR_SOUTH + Vector2(-64.0, 48.0))
+	var b = await _spawn_orc("or_grunt", CLEAR_SOUTH + Vector2(64.0, 48.0))
+	a.take_damage(20.0, b, "normal")
+	eq(_controller()._defending.size(), 0, "同一个阵营的兵打的：没有记录")
+	eq(b.attack_target, null, "旁边的兵不动")
+	a.take_damage(20.0, null, "spell", true)
+	eq(_controller()._defending.size(), 0, "没有来源的法术伤害：也没有记录")
+	eq(b.attack_target, null, "旁边的兵还是不动")
