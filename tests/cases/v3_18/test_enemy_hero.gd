@@ -125,7 +125,7 @@ func test_data_and_layout() -> void:
 			eq(int(counts.get("or_blademaster", 0)), 1, "%s %s 抽中的那一套里有剑圣" % [key, String(wave["id"])])
 		eq(big_seen, 2, "%s 预设两波大波" % key)
 		if key == "tutorial":
-			eq(bases["enemy"]["structures"].size(), 9, "教学关 9 栋敌建筑（第四个地堡给剑圣留人口）")
+			eq(bases["enemy"]["structures"].size(), 32, "教学关 32 栋敌建筑（V4-04 起是主堡要塞 + 三座前哨，人口够大波里的剑圣）")
 		elif key == "standard":
 			eq(int(bases["enemy"]["ai"].reserve_food), 41, "标准关给波次留 41 人口")
 		else:
@@ -134,11 +134,11 @@ func test_data_and_layout() -> void:
 
 
 func test_tutorial_food_fits_the_biggest_wave() -> void:
-	# 人口：教学关驻军 15 + 最大的一波 31 ≤ 开局人口 51（搭关卡时的校验也在查这一条）
+	# 人口：教学关驻军 69 + 最大的一波 31 ≤ 开局人口 131（搭关卡时的校验也在查这一条）
 	var bases: Dictionary = LevelBuilder.build_level("tutorial", 20261128)
 	var enemy: Dictionary = bases["enemy"]
-	eq(enemy["player"].food_used, 15, "驻军人口 15")
-	eq(enemy["player"].food_cap, 51, "开局人口 51（主堡 11 + 四个地堡 40）")
+	eq(enemy["player"].food_used, 69, "驻军人口 69")
+	eq(enemy["player"].food_cap, 131, "开局人口 131（主堡 11 + 十二个地堡 120）")
 	var max_wave_food := 0
 	for wave_cfg: Dictionary in DataRegistry.levels["tutorial"]["enemy_layout"]["waves"]:
 		for variant: Dictionary in wave_cfg["variants"]:

@@ -52,6 +52,12 @@ func _open_shell():
 	return shell
 
 
+## 界面的数字是主场景在渲染帧里抄过去的（V3-23 起 main._process 每帧调 hud.refresh()），只等物理帧界面不刷新。
+## 改了英雄的数值再查界面之前，先等渲染帧走一拍
+func _settle_hud() -> void:
+	await tree.process_frame
+	await tree.process_frame
+
 func _pause_event() -> InputEventAction:
 	var ev := InputEventAction.new()
 	ev.action = "pause"
@@ -87,6 +93,7 @@ func test_hud_tracks_hp_mana_xp_and_cooldowns() -> void:
 	game.hero_command._press_skill(0)                 # 选目标
 	game.hero_command._confirm_aim(game.hero.global_position + Vector2(300, 0))
 	await frames(2)
+	await _settle_hud()
 	near(hud.hp_bar.value, 250.0, 0.01, "血条跟着血量")
 	near(hud.hp_bar.max_value, 450.0, 0.01, "血条上限")
 	near(hud.mana_bar.value, 330.0, 1.0, "法力条：放完暴风雪剩 330")
@@ -99,6 +106,7 @@ func test_hud_tracks_hp_mana_xp_and_cooldowns() -> void:
 	# 倒下了：面板上写复活时间，技能按钮变灰
 	game.hero.take_damage(99999.0, null, "normal", true)
 	await frames(2)
+	await _settle_hud()
 	ok(hud.hero_status_label.text.contains("秒后复活"), "倒下时的提示：%s" % hud.hero_status_label.text)
 	ok(hud.skill_buttons[0].modulate.r < 0.7, "倒下了技能按钮变灰")
 
@@ -117,6 +125,7 @@ func test_skill_buttons_learn_and_upgrade() -> void:
 	var hud = game.hud
 	hud.skill_buttons[0]._on_pressed()               # 左键 = 按一下技能键
 	await frames(2)
+	await _settle_hud()
 	eq(game.hero.skill_level(0), 1, "没学的技能点一下就学")
 	eq(hud.skill_buttons[0].level_text(), "1 级", "按钮上变成 1 级")
 	game.hero.gain_xp(500.0)                          # 3 级，一共 3 个技能点，用了 1 个
@@ -125,6 +134,7 @@ func test_skill_buttons_learn_and_upgrade() -> void:
 	click.pressed = true
 	hud.skill_buttons[0]._on_gui_input(click)         # 右键 = 升一级
 	await frames(2)
+	await _settle_hud()
 	eq(game.hero.skill_level(0), 2, "右键把暴风雪升到 2 级")
 	eq(hud.skill_buttons[0].level_text(), "2 级", "按钮上跟着变")
 

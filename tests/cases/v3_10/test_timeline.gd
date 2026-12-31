@@ -83,10 +83,10 @@ func _wave_signatures(seed_value: int) -> Array:
 
 func test_tutorial_layout_builds() -> void:
 	ok(not bases.has("error"), "教学关搭得起来，校验无错（%s）" % str(bases.get("error", "")))
-	eq(World.buildings_of(enemy["player"]).size(), 9, "兽族九栋建筑（V3-18 给剑圣多留了一个地堡）")
-	eq(World.alive_units_of(enemy["player"]).size(), 6, "六名开局守卫")
-	eq(enemy["player"].food_used, 15, "驻军人口 15")
-	eq(enemy["player"].food_cap, 51, "建筑人口 51（主堡 11 + 四个地堡 40）")
+	eq(World.buildings_of(enemy["player"]).size(), 32, "兽族三十二栋建筑（V4-04 起是主堡要塞 + 三座前哨）")
+	eq(World.alive_units_of(enemy["player"]).size(), 28, "二十八名开局守卫")
+	eq(enemy["player"].food_used, 69, "驻军人口 69")
+	eq(enemy["player"].food_cap, 131, "建筑人口 131（主堡 11 + 十二个地堡 120）")
 	eq(bases["round_seed"], 20261128, "本局种子原样带回")
 
 
@@ -207,18 +207,21 @@ func test_demolished_post_reroutes_pending_waves() -> void:
 	enemy["structures"]["mid_post"].destroy(null)
 	var state := _at(200.0)
 	eq(int(state["canceled_count"]), 0, "没有取消")
-	for id in ["w_0530", "w_1000", "w_1300", "w_1600"]:
+	for id in ["w_1000", "w_1600"]:
 		eq(String(state["waves"][id]["source_id"]), "orc_main", "%s 改走主堡路线" % id)
 		eq(bool(state["waves"][id]["rerouted"]), true, "%s 标记改道" % id)
 		eq(String(state["waves"][id]["state"]), "scheduled", "%s 还是 scheduled" % id)
+	# V4-04 起 5:30 从北路、13:00 从南路出发的波不归中路前哨管
+	for id in ["w_0530", "w_1300"]:
+		eq(bool(state["waves"][id]["rerouted"]), false, "%s 不标改道" % id)
 	eq(String(state["waves"]["w_0300"]["source_id"]), "mid_post", "已经在路上的一波不改")
-	# 发了一张改道卡：标题“<建筑名>已摧毁”，正文有“4 波”和新来源名（数据里主堡的名称是“大厅”）
+	# 发了一张改道卡：标题“<建筑名>已摧毁”，正文有“2 波”和新来源名（数据里主堡的名称是“大厅”）
 	var cards: Array = _cards("wave_rerouted")
 	eq(cards.size(), 1, "发了一张 wave_rerouted 卡")
 	if not cards.is_empty():
 		ok(String(cards[0]["title"]).contains("前哨已摧毁"), "标题是“中路前哨已摧毁”（%s）" % cards[0]["title"])
 		var body := String(cards[0]["lines"][0]["text"])
-		ok(body.contains("4 波"), "正文说改道了 4 波（%s）" % body)
+		ok(body.contains("2 波"), "正文说改道了 2 波（%s）" % body)
 		ok(body.contains("大厅"), "正文写明新来源（%s）" % body)
 		ok(body.contains("已出发的部队仍在战场"), "路上还有兵时正文加一句（%s）" % body)
 	# 已在路上的成员照旧行军，不回头
@@ -227,29 +230,33 @@ func test_demolished_post_reroutes_pending_waves() -> void:
 		"第一波成员还在路上（半秒挪了 %.0f 像素）" % members[0]["unit"].global_position.distance_to(before))
 	# 把第一波收掉，把外场腾出来（它“还在路上”上面已经查过）
 	_kill_wave(director._waves, 0)
-	# 310 秒用新来源报警，330 秒从主堡入口出生、沿主堡路线走
-	var warned := _at(310.0)
-	eq(String(warned["forecast"]["state"]), "warned", "310 秒用新来源预警")
+	# 5:30 那波照旧从北路前哨出发（它没改道）；把它收掉，外场腾出来
+	eq(String(_at(330.0)["waves"]["w_0530"]["source_id"]), "north_post", "第二波照常出发，来源是北路前哨")
+	_kill_wave(director._waves, 1)
+	# 580 秒改道的 10:00 大波用新来源报警，600 秒从主堡入口出生、沿主堡路线走
+	var warned := _at(580.0)
+	eq(String(warned["forecast"]["state"]), "warned", "580 秒用新来源预警")
 	eq(String(warned["forecast"]["source_id"]), "orc_main", "预警里是新来源")
-	var launch := _at(330.0)
-	var w: Dictionary = launch["waves"]["w_0530"]
-	eq(int(launch["launched_count"]), 2, "改道后的第二波照常出发")
+	eq(String(warned["forecast"]["wave_id"]), "w_1000", "预警的是 10:00 的大波")
+	var launch := _at(600.0)
+	var w: Dictionary = launch["waves"]["w_1000"]
+	eq(int(launch["launched_count"]), 3, "改道后的大波照常出发（第三波）")
 	eq(int(w["departed_count"]), int(w["planned_count"]), "人数照常（抽中的那套）")
 	var spawned := 0
-	for member: Dictionary in director._waves[1]["members"]:
+	for member: Dictionary in director._waves[2]["members"]:
 		var p: Vector2 = member["unit"].global_position
-		if p.x > 2000.0:
+		if p.x > 4500.0:
 			spawned += 1
-	eq(spawned, director._waves[1]["members"].size(), "出生在主堡入口那一带（入口 x 2112 起）")
-	# 沿主堡路线走：让导演恢复跑 4 秒（路点的前进记在导演手里），再数过了第一个路点的人
+	eq(spawned, director._waves[2]["members"].size(), "出生在主堡入口那一带（大厅西南，入口 x 4592 起）")
+	# 沿主堡路线走：让导演恢复跑 8 秒（路点的前进记在导演手里），再数过了第一个路点的人
 	director.set_physics_process(true)
-	await frames(240)
+	await frames(480)
 	director.set_physics_process(false)
 	var advanced := 0
-	for member: Dictionary in director._waves[1]["members"]:
+	for member: Dictionary in director._waves[2]["members"]:
 		if int(member["waypoint"]) >= 1:
 			advanced += 1
-	ok(advanced >= 1, "沿主堡路线走：4 秒后有人过了第一个路点 (1952, 704)（过了 %d 名）" % advanced)
+	ok(advanced >= 1, "沿主堡路线走：8 秒后有人过了第一个路点 (4280, 1864)（过了 %d 名）" % advanced)
 
 
 func test_demolish_while_warned_reroutes_and_rewarns() -> void:
@@ -282,15 +289,17 @@ func test_wave_already_in_field_keeps_marching() -> void:
 
 func test_wave_without_fallback_still_cancels() -> void:
 	_at(160.0)
-	# 测试里改内存数据：把 5:30 那波的备用路线去掉
-	director._waves[1]["fallback_route_id"] = ""
+	# 测试里改内存数据：把 10:00 大波（从中路前哨出发）的备用路线去掉
+	director._waves[2]["fallback_route_id"] = ""
 	GameClock.now = 170.0
 	enemy["structures"]["mid_post"].destroy(null)
 	var state := _at(170.0)
-	eq(String(state["waves"]["w_0530"]["state"]), "canceled", "没有备用路线的波照旧取消")
+	eq(String(state["waves"]["w_1000"]["state"]), "canceled", "没有备用路线的波照旧取消")
 	eq(int(state["canceled_count"]), 1, "只有这一波取消")
-	for id in ["w_1000", "w_1300", "w_1600"]:
+	for id in ["w_1600"]:
 		eq(bool(state["waves"][id]["rerouted"]), true, "%s 照常改道" % id)
+	for id in ["w_0530", "w_1300"]:
+		eq(bool(state["waves"][id]["rerouted"]), false, "%s 不归中路前哨管，不动" % id)
 	eq(String(state["waves"]["w_0300"]["source_id"]), "orc_main", "已预警的首波也改道（下一帧重新预警）")
 
 

@@ -45,7 +45,7 @@ func test_standard_level_layout() -> void:
 	var bases: Dictionary = LevelBuilder.build_level("standard")
 	await frames(2)
 	eq(World.players.size(), 3, "两个势力 + 野怪阵营")
-	eq(World.units.size(), 79, "双方各 5 个农民 + 60 个据点守卫 + 9 名敌方驻军（V3-11 混合敌军；V4-03 起 16 个据点）")
+	eq(World.units.size(), 101, "双方各 5 个农民 + 60 个据点守卫 + 31 名敌方驻军（V3-11 混合敌军；V4-03 起 16 个据点；V4-04 起要塞和三座前哨的驻军）")
 	eq(World.resource_nodes.size(), 169, "169 个资源点（28 块岩石、138 棵树、3 座金矿）")
 	eq(World.camps.size(), 16, "16 个据点")
 	near(GameClock.now, 0.0, 0.05, "关卡从第 0 秒开始计时")

@@ -41,7 +41,7 @@ func test_build_dev_level() -> void:
 		eq(player.gold, 500, "%s 开局 500 金" % side)
 		eq(player.lumber, 150, "%s 开局 150 木" % side)
 		# V3-11 起敌方多 9 名波次驻军（23 人口）和 5 个苦工一起占 28
-		eq(player.food_used, 5 if side == "ally" else 28, "%s 开局人口（友方 5，敌方驻军 + 苦工 28）" % side)
+		eq(player.food_used, 5 if side == "ally" else 82, "%s 开局人口（友方 5，敌方驻军 77 + 苦工 5）" % side)
 		ok(bases[side]["ai"] is FactionAIScript, "%s 有势力 AI" % side)
 		ok(World.find_resource("gold", hall.center(), 600.0) != null, "%s 主基地附近有金矿" % side)
 		ok(World.find_resource("lumber", hall.center(), 600.0) != null, "%s 主基地附近有树" % side)

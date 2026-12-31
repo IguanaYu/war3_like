@@ -146,7 +146,7 @@ func test_a_normal_attack_on_a_guard_calls_the_whole_garrison() -> void:
 	var game = await _open_game()
 	var hero = _prepare_hero(false)
 	var guards := _guards_of("mid_post")
-	eq(guards.size(), 2, "前哨有两个守军")
+	eq(guards.size(), 4, "前哨有四个守军（V4-04 起）")
 	# 英雄站在前哨西南 390 像素处：守军的索敌范围（128）够不着，前哨的建筑也在英雄的射程外
 	# （英雄自己会开火，站得离建筑太近它会先打建筑，走的就是“援护建筑”那条路了）
 	hero.global_position = _post().center() + Vector2(-312.0, 136.0)
@@ -159,7 +159,7 @@ func test_a_normal_attack_on_a_guard_calls_the_whole_garrison() -> void:
 	hero.issue_attack(guards[0])
 	ok(await wait_until(func() -> bool: return guards[0].hp < guards[0].max_hp(), 180), "英雄打到了守军")
 	ok(await wait_until(func() -> bool: return _targeting(guards, hero), 30), "守军挨了平 A：两个守军都以英雄为目标")
-	eq(_controller()._defending.size(), 2, "两个守军都有还手的记录")
+	eq(_controller()._defending.size(), 4, "四个守军都有还手的记录")
 	for u in guards:
 		near(float(_controller()._defending[u]["radius"]), 800.0, 0.001, "追击半径记在记录里")
 	ok(await wait_until(func() -> bool: return hero.hp < hero.max_hp() - 0.5, 300), "守军走到跟前，打到了英雄")
@@ -208,7 +208,7 @@ func test_an_attack_from_beyond_the_chase_circle_calls_nobody() -> void:
 	eq(_controller()._defending.size(), 0, "攻击者在 801 像素处（刚出圈）：没有守军被叫到")
 	hero.global_position = home + Vector2(0.0, -799.0)
 	guards[0].take_damage(20.0, hero, "spell", true)
-	eq(_controller()._defending.size(), 2, "攻击者在 799 像素处：两个守军都被叫到")
+	eq(_controller()._defending.size(), 4, "攻击者在 799 像素处：四个守军都被叫到")
 
 
 ## 守军不在站岗点上时挨打：追击圈还是以它的站岗点为心（不是以它当时站的地方），
@@ -222,7 +222,7 @@ func test_the_chase_circle_is_centered_on_the_slot() -> void:
 	guards[0].global_position = home + Vector2(0.0, -300.0)
 	hero.global_position = home + Vector2(0.0, -600.0)
 	guards[0].take_damage(20.0, hero, "spell", true)
-	eq(_controller()._defending.size(), 2, "挨打的守军和留在站岗点上的那个都被叫到了")
+	eq(_controller()._defending.size(), 4, "挨打的守军和留在站岗点上的那三个都被叫到了")
 	for u in guards:
 		var record: Dictionary = _controller()._defending[u]
 		near((record["center"] as Vector2).distance_to(home), 0.0, 0.5, "%s 的圈心是站岗点" % u.stats.key)
@@ -242,7 +242,7 @@ func test_guards_go_home_after_killing_the_attacker() -> void:
 	var guards := _guards_of("mid_post")
 	eq(_controller()._defending.size(), 0, "步兵站在 154 像素处（索敌范围外）：守军没理它")
 	guards[0].take_damage(5.0, victim, "normal")
-	eq(_controller()._defending.size(), 2, "步兵打了守军：两个守军都去打它")
+	eq(_controller()._defending.size(), 4, "步兵打了守军：四个守军都去打它")
 	ok(await wait_until(func() -> bool: return not is_instance_valid(victim) or victim.dead, 300), "守军把步兵打死了")
 	ok(await wait_until(func() -> bool: return _all_home("mid_post") and _controller()._defending.is_empty(), 480), \
 		"打完以后守军回到原来的站岗点，不是留在步兵倒下的地方")
@@ -253,8 +253,8 @@ func test_a_guard_far_from_the_hit_one_is_not_called() -> void:
 	var hero = _prepare_hero()
 	var guards := _guards_of("mid_post")
 	hero.global_position = _post().center() + Vector2(-230.0, 0.0)
-	# 一个守军被别的事叫远了（离另一个守军的站岗点 560 像素以上）：打另一个，不叫它
-	guards[0].global_position = _post().center() + Vector2(0.0, -560.0)
+	# 一个守军被别的事叫远了（离另一个守军的站岗点 760 像素以上，出了援护圈）：打另一个，不叫它
+	guards[0].global_position = _post().center() + Vector2(0.0, -760.0)
 	guards[1].take_damage(20.0, hero, "spell", true)
 	eq(_controller()._defending.has(guards[1]), true, "挨打的那个守军有还手的记录")
 	eq(_controller()._defending.has(guards[0]), false, "离它站岗点超过援护半径的守军没有被叫到")
@@ -264,10 +264,17 @@ func test_the_main_base_garrison_answers_too() -> void:
 	var game = await _open_game()
 	var hero = _prepare_hero()
 	var guards := _guards_of("orc_main")
-	eq(guards.size(), 4, "主堡有四个守军")
+	eq(guards.size(), 16, "主堡有 16 个守军（V4-04 起）")
 	hero.global_position = _home_of(_slots("orc_main")[0]) + Vector2(-230.0, 0.0)
+	# 主堡的守军站得散（三道防线）：离挨打的那个站岗点一个援护半径以内的才来
+	var near := []
+	for u in guards:
+		if u.global_position.distance_to(_home_of(_slots("orc_main")[0])) <= 420.0:
+			near.append(u)
 	guards[0].take_damage(20.0, hero, "spell", true)
-	eq(_controller()._defending.size(), 4, "主堡的守军挨打：四个都去打英雄")
+	eq(_controller()._defending.size(), near.size(), "主堡的守军挨打：援护圈里的 %d 个都去打英雄" % near.size())
+	ok(_targeting(near, hero), "圈里的都以英雄为目标")
+	eq(near.size(), 13, "站岗点离它 420 像素以内的有 13 个")
 
 
 ## 挨打的不是兽族驻军（友军的兵）：不叫人。打它的自己人（兽族的普通兵）、没有来源的伤害也不算敌对攻击
@@ -332,7 +339,7 @@ func test_chase_radius_is_read_when_used() -> void:
 	eq(_controller()._defending.size(), 0, "追击半径调成 200：英雄离站岗点 279 像素，守军不出来")
 	DataRegistry.constants["garrison"]["chase_px"] = 800.0
 	guards[0].take_damage(20.0, hero, "spell", true)
-	eq(_controller()._defending.size(), 2, "改回 800 再打，两个守军都被叫到（不用重开）")
+	eq(_controller()._defending.size(), 4, "改回 800 再打，四个守军都被叫到（不用重开）")
 
 
 func test_loading_a_save_brings_chasing_guards_home() -> void:

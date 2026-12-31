@@ -134,7 +134,7 @@ func test_outpost_guards_answer_an_attack_from_range() -> void:
 	var game = await _open_game()
 	var hero = _prepare_hero()
 	var guards := _guards_of("mid_post")
-	eq(guards.size(), 2, "前哨有两个守军")
+	eq(guards.size(), 4, "前哨有四个守军（V4-04 起）")
 	near(guards[0].acquire_range, 128.0, 0.001, "守军平时的索敌范围没变（128）")
 	hero.global_position = _post().center() + Vector2(-230.0, 0.0)
 	await seconds(1.0)
@@ -200,7 +200,7 @@ func test_an_attack_from_outside_the_circle_calls_nobody() -> void:
 		eq(u.attack_target, null, "攻击者在圈外：守军不动")
 	hero.global_position = _post().center() + Vector2(-419.0, 0.0)
 	_post().take_damage(20.0, hero, "spell", true)
-	eq(_controller()._defending.size(), 2, "攻击者退回到圈里（419 像素）再打：两个守军都被叫到")
+	eq(_controller()._defending.size(), 4, "攻击者退回到圈里（419 像素）再打：四个守军都被叫到")
 	ok(await wait_until(func() -> bool: return _targeting(guards, hero), 30), "守军出来")
 
 
@@ -234,13 +234,23 @@ func test_guards_go_home_after_killing_the_attacker() -> void:
 func test_a_hit_on_any_enemy_building_calls_nearby_guards() -> void:
 	var game = await _open_game()
 	var hero = _prepare_hero()
-	var tower = _structure("main_tower_w")
+	# V4-04 起西边的了望塔叫 keep_tower_w；主堡有 16 个守军，站得散：援护半径（420）以内的才来
+	var tower = _structure("keep_tower_w")
 	ok(tower != null, "教学关有西边的了望塔")
 	var guards := _guards_of("orc_main")
-	eq(guards.size(), 4, "主堡有四个守军")
+	eq(guards.size(), 16, "主堡有 16 个守军")
+	var near := []
+	var far := []
+	for u in guards:
+		if u.global_position.distance_to(tower.center()) <= 420.0:
+			near.append(u)
+		else:
+			far.append(u)
+	ok(near.size() >= 4 and far.size() >= 1, "有的在援护圈里、有的在圈外（%d / %d）" % [near.size(), far.size()])
 	hero.global_position = tower.center() + Vector2(-230.0, 0.0)
 	tower.take_damage(20.0, hero, "spell", true)
-	ok(await wait_until(func() -> bool: return _targeting(guards, hero), 30), "打了望塔（不是驻军的来源建筑），主堡的四个守军都来")
+	ok(await wait_until(func() -> bool: return _targeting(near, hero), 30), "打了望塔（不是驻军的来源建筑），援护圈里的主堡守军都来")
+	ok(_none_targeting(far, hero), "援护圈外的守军不来")
 
 
 func test_a_guard_taken_off_the_attacker_goes_home_and_can_be_called_again() -> void:
@@ -271,11 +281,11 @@ func test_a_guard_killed_while_defending_is_forgotten() -> void:
 	hero.global_position = _post().center() + Vector2(-230.0, 0.0)
 	_post().take_damage(20.0, hero, "spell", true)
 	ok(await wait_until(func() -> bool: return _targeting(guards, hero), 30), "打了前哨，守军出来")
-	eq(_controller()._defending.size(), 2, "两个守军都有援护记录")
+	eq(_controller()._defending.size(), 4, "四个守军都有援护记录")
 	guards[0].take_damage(99999.0, hero, "spell", true)
 	ok(await wait_until(func() -> bool: return is_instance_valid(guards[0]) \
 			and not _controller()._defending.has(guards[0]), 10), "死掉的那个守军：记录划掉了")
-	eq(_controller()._defending.size(), 1, "只剩另一个守军的记录")
+	eq(_controller()._defending.size(), 3, "只剩另外三个守军的记录")
 
 
 func test_call_radius_is_read_when_used() -> void:

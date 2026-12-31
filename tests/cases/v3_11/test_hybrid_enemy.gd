@@ -8,9 +8,6 @@ const MAIN := preload("res://scenes/main.tscn")
 ## 起正式关卡的测试把存档指到别的文件，别写玩家的真存档
 const SAVE_PATH := "user://test_hybrid_enemy_save.json"
 
-## 主堡 4 名守军的守位（规格 2.2）：跑一段时间后还得在各自 leash（176 像素）以内
-const MAIN_SLOTS := [Vector2(4720, 1424), Vector2(4720, 1488), Vector2(4784, 1584), Vector2(4848, 1584)]
-
 var _feedback: Array = []            # 关卡期间发出来的所有战报
 var _save_path: String = ""
 
@@ -93,9 +90,10 @@ func test_hybrid_layout_builds() -> void:
 		ok(is_instance_valid(enemy["ai"]), "%s：敌方有势力 AI" % key)
 		ok(is_instance_valid(enemy["army"]), "%s：敌方有军队大脑" % key)
 		ok(is_instance_valid(enemy["wave_controller"]), "%s：敌方有波次导演" % key)
-		eq(enemy["structures"].size(), 8, "%s：敌方 8 栋建筑（镜像主堡 + 7 栋）" % key)
+		# V4-04 起：镜像主堡 + 要塞（3 兵营、8 塔、9 地堡、战争磨坊、灵魂归宿）+ 三座前哨（各带一座塔、一个地堡）+ 伐木区地堡
+		eq(enemy["structures"].size(), 33, "%s：敌方 33 栋建筑（镜像主堡 + 32 栋）" % key)
 		ok(enemy["structures"]["orc_main"] == enemy["hall"], "%s：主堡就是镜像基地摆的那座" % key)
-		# 9 名驻军全部归导演管
+		# 31 名驻军全部归导演管（V4-04 起：主堡 16、三座前哨各 4、伐木区 3）
 		var garrisons := 0
 		var scripted := 0
 		for u in World.alive_units_of(enemy["player"]):
@@ -103,10 +101,10 @@ func test_hybrid_layout_builds() -> void:
 				garrisons += 1
 				if u.scripted:
 					scripted += 1
-		eq(garrisons, 9, "%s：9 名驻军" % key)
-		eq(scripted, 9, "%s：驻军全部标了 scripted" % key)
-		eq(enemy["player"].food_used, 28, "%s：开局已用人口 28（驻军 23 + 苦工 5）" % key)
-		eq(enemy["player"].food_cap, 71, "%s：人口上限 71（主堡 11 + 六个地堡 60）" % key)
+		eq(garrisons, 31, "%s：31 名驻军" % key)
+		eq(scripted, 31, "%s：驻军全部标了 scripted" % key)
+		eq(enemy["player"].food_used, 82, "%s：开局已用人口 82（驻军 77 + 苦工 5）" % key)
+		eq(enemy["player"].food_cap, 141, "%s：人口上限 141（主堡 11 + 十三个地堡 130）" % key)
 		# 主堡还是镜像位置：两座主基地绕地图中心对称
 		var a: Rect2 = bases["ally"]["hall"].rect()
 		var b: Rect2 = enemy["hall"].rect()
@@ -183,9 +181,9 @@ func test_validate_no_extra_main_hall_in_structures() -> void:
 
 
 func test_validate_route_blocked_by_structure() -> void:
-	# 把主堡旁边的地堡挪到主堡路线的入口群里（挪到 [64,12] 会连主堡撤退点一起挡住，
-	# 那样报的是"主堡撤退点被挡"，这里挑一个只挡入口的位置，专门查路线那条）
-	DataRegistry.levels["standard"]["enemy_layout"]["structures"][0]["rect"] = [144, 42, 2, 2]
+	# 把要塞北边的后排地堡挪到主堡路线的入口群里（V4-04 起入口在大厅西南）。只挡入口、不挡主堡撤退点
+	# （撤退点在格子 (145, 50) 附近，这一块只盖到第 49 行），专门查路线那一条
+	DataRegistry.levels["standard"]["enemy_layout"]["structures"][0]["rect"] = [144, 48, 2, 2]
 	var bases: Dictionary = _build("standard")
 	ok(String(bases.get("error", "")).contains("路线 main_road 有非法或被挡的路点"),
 		"建筑挡住路线入口会被拦下（%s）" % bases.get("error", ""))
@@ -235,16 +233,16 @@ func test_garrisons_belong_to_director() -> void:
 	GameClock.now = 120.0
 	await frames(240)
 	eq(int(director.snapshot()["launched_count"]), 0, "120 秒时还没有波次出发")
+	# V4-04 起主堡有 16 名守军，各守各的槽位
 	var main_garrison: Array = []
 	for slot: Dictionary in director._garrisons["orc_main"]["slots"]:
-		if is_instance_valid(slot["unit"]):
-			main_garrison.append(slot["unit"])
-	eq(main_garrison.size(), 4, "主堡 4 名守军都活着")
-	for unit in main_garrison:
-		var nearest := INF
-		for pos: Vector2 in MAIN_SLOTS:
-			nearest = minf(nearest, unit.global_position.distance_to(pos))
-		ok(nearest <= 176.0, "守军离最近的守位 %.0f 像素（leash 176 以内）" % nearest)
+		var unit = slot["unit"]
+		if is_instance_valid(unit):
+			main_garrison.append(unit)
+			var home := Vector2(float(slot["pos"][0]), float(slot["pos"][1]))
+			ok(unit.global_position.distance_to(home) <= 32.0,
+				"%s 还在自己的守位上（离守位 %.0f 像素）" % [unit.stats.key, unit.global_position.distance_to(home)])
+	eq(main_garrison.size(), 16, "主堡 16 名守军都活着")
 	World.reset()
 
 
@@ -288,12 +286,13 @@ func test_reserve_food_keeps_food_for_waves() -> void:
 	if site == Rect2i():
 		return
 	var barracks = World.spawn_building("or_barracks", player, site, 1.0)
-	var before: int = barracks.queue.size()
+	# 要塞里本来就有三座兵营（V4-04），排的兵不一定排在这一座里：看全体的排队人口
+	eq(World.queued_food(player), 0, "还没有排队中的兵")
 	ai._tick_production()
-	eq(barracks.queue.size(), before, "空闲人口不够留的数：一个兵也不排")
+	eq(World.queued_food(player), 0, "空闲人口不够留的数：一个兵也不排")
 	ai.reserve_food = 0
 	ai._tick_production()
-	eq(barracks.queue.size(), before + 1, "不留人口以后：同一个局面会排兵")
+	ok(World.queued_food(player) > 0, "不留人口以后：同一个局面会排兵（排队人口 %d）" % World.queued_food(player))
 	World.reset()
 
 
@@ -307,6 +306,9 @@ func test_sites_avoid_wave_routes() -> void:
 	for b in World.buildings_of(enemy["player"]):
 		preplaced[b.get_instance_id()] = true
 	ok(not ai._keep_clear.is_empty(), "敌方 AI 拿到了路线留空名单")
+	# V4-04 起开局的人口就够最大的一波出发，电脑不再被人口逼着马上造房；这里把人口上限压低，
+	# 逼它像以前一样先造一栋地堡，才有"自己放下的工地"可查
+	enemy["player"].food_cap = enemy["player"].food_used + 10
 	GameClock.now = 300.0
 	await frames(720)
 	var placed := 0
@@ -325,11 +327,12 @@ func test_sites_avoid_wave_routes() -> void:
 					violations += 1
 	eq(violations, 0, "AI 放下的工地不压任何入口和路点")
 	ok(placed >= 1, "300 秒里敌方 AI 放下了 %d 栋自己的建筑（留人口逼着它造房子）" % placed)
-	# 直接调 _site_ok：压到主堡路线留空圈（入口和路点）的工地被拒绝；清掉留空名单以后同一块地就合法了
+	# 直接调 _site_ok：压到主堡路线入口留空圈的工地被拒绝；清掉留空名单以后同一块地就合法了。
+	# V4-04：这块地就在大厅西南边的入口群里（V4-03 的 (4620,1760) 那个路点已经不在了），周围是空的，
+	# 只因为压着入口的 48 像素留空圈才不合法
 	var keep: Array = ai._keep_clear
 	var from: Vector2 = ai.hall.approach_point(ai.rally_point, 24.0)
-	# V4-03：这块地压着主堡路线第一个路点 (4620, 1760) 的留空圈，300 秒以后敌方 AI 也不会在它旁边建房
-	var blocked := Rect2i(144, 54, 2, 2)
+	var blocked := Rect2i(146, 51, 2, 2)
 	ok(not ai._site_ok(blocked, from), "压到主堡路线留空圈的工地被拒绝")
 	ai._keep_clear = []
 	ok(ai._site_ok(blocked, from), "同一块地没有入口约束时是合法的")
@@ -337,6 +340,8 @@ func test_sites_avoid_wave_routes() -> void:
 	World.reset()
 
 
+## 拆掉前哨：还没出发、本来从它出发的波改走主堡。V4-04 起每座前哨发起一波：
+## 5:30 从北路、13:00 从南路；3:00 那一波已经出发了，拆中路前哨不改它，只发“驻军撤往主堡”
 func test_demolished_post_reroutes_pending_waves() -> void:
 	var bases: Dictionary = _build("standard")
 	var enemy: Dictionary = bases["enemy"]
@@ -347,7 +352,8 @@ func test_demolished_post_reroutes_pending_waves() -> void:
 	director._step(180.0)
 	eq(String(director.snapshot()["waves"]["w_0300"]["state"]), "active", "第一波已经在路上")
 	GameClock.now = 200.0
-	enemy["structures"]["mid_post"].destroy(null)
+	enemy["structures"]["north_post"].destroy(null)
+	enemy["structures"]["south_post"].destroy(null)
 	director._step(200.0)
 	var state: Dictionary = director.snapshot()
 	eq(int(state["canceled_count"]), 0, "没有取消")
@@ -359,11 +365,18 @@ func test_demolished_post_reroutes_pending_waves() -> void:
 		eq(bool(state["waves"][id]["rerouted"]), false, "%s 不标改道" % id)
 	eq(String(state["waves"]["w_0300"]["source_id"]), "mid_post", "已经在路上的一波不改")
 	var cards: Array = _cards("wave_rerouted")
-	eq(cards.size(), 1, "发了一张 wave_rerouted 卡")
-	if not cards.is_empty():
-		var body := String(cards[0]["lines"][0]["text"])
-		ok(body.contains("2 波"), "正文说改道了 2 波（%s）" % body)
-		ok(body.contains("已出发的部队仍在战场"), "路上还有兵时正文加一句（%s）" % body)
+	eq(cards.size(), 2, "两座前哨各发了一张 wave_rerouted 卡")
+	for card: Dictionary in cards:
+		var body := String(card["lines"][0]["text"])
+		ok(body.contains("1 波") and body.contains("改从大厅出发"), "正文说改道了 1 波（%s）" % body)
+	_feedback.clear()
+	enemy["structures"]["mid_post"].destroy(null)
+	director._step(201.0)
+	state = director.snapshot()
+	eq(_cards("wave_rerouted").size(), 0, "拆中路前哨：它的那一波已经出发了，没有改道的卡")
+	eq(_cards("wave_canceled").size(), 1, "发的是“这里的驻军已撤往主堡”那张")
+	if not _feedback.is_empty():
+		ok(String(_feedback[0]["lines"][0]["text"]).contains("撤往主堡"), "正文说的是驻军撤往主堡")
 	World.reset()
 
 
@@ -374,7 +387,7 @@ func test_plain_burrow_demolition_sends_no_card() -> void:
 	director.set_physics_process(false)
 	_feedback.clear()
 	var before: int = enemy["player"].food_cap
-	enemy["structures"]["main_burrow_w1"].destroy(null)
+	enemy["structures"]["out_burrow_w1"].destroy(null)
 	director._step(0.0)
 	await frames(2)
 	eq(_feedback.size(), 0, "拆没有驻军、没有波的地堡一张战报都不发（%s）" % str(_feedback))
