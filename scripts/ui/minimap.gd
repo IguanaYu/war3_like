@@ -86,6 +86,12 @@ func _pick_camp(pos: Vector2) -> Node:
 	return nearest
 
 
+## 小地图上画菱形的建筑：数据里标了 is_outpost 的（波次的起点）。V4-04 起三座前哨都画，
+## 以前按 key 只认中路那一座
+func outpost_marked(b: Node) -> bool:
+	return is_instance_valid(b) and not b.dead and b.stats != null and b.stats.is_outpost
+
+
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.07, 0.11, 0.06))
 	var r: Rect2 = World.map_rect
@@ -105,7 +111,7 @@ func _draw() -> void:
 		var box := Rect2(_to_map(rect.position), rect.size * scale)
 		var color: Color = TEAM_COLORS.get(b.player.team if b.player != null else 2, Color.GRAY)
 		draw_rect(box, color)
-		if b.stats.is_outpost:
+		if outpost_marked(b):
 			_draw_enemy_diamond(box.get_center(), 4.2, color.lightened(0.25))
 		if b.stats.is_main_hall:
 			draw_rect(box.grow(1.5), Color.WHITE, false, 1.0)

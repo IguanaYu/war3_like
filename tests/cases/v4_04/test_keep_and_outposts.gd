@@ -1,13 +1,14 @@
 extends "res://tests/support/test_case.gd"
 ## V4-04 验收（敌人主要塞和多座前哨）——布局这一半。规格：docs/plans/v4/04_要塞和前哨.md。
 ## 用 LevelBuilder 搭真实关卡来查，不开主场景：三关都有主堡要塞（3 兵营、8 塔、9 地堡、16 个驻军）、
-## 三座前哨（中、北、南，各配一座塔、一个地堡、4 个驻军，数据里标了 is_outpost）、四条路线（长度、
+## 三座前哨（中、北、南，各配一座塔、一个地堡、4 个驻军，数据里标了 is_outpost，小地图上都画菱形）、四条路线（长度、
 ## 入口和路点都通、营地圈不压路）、每座前哨是一条波次路线的起点、拆了改走主堡、人口够最大的一波出发、
 ## 旧存档被拒。
 ## 挨打还手的用例在 test_fighters_retaliate.gd。存档目录指到测试目录，不碰玩家的真存档。
 
 const LevelBuilder := preload("res://scripts/systems/level_builder.gd")
 const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
+const MinimapScript := preload("res://scripts/ui/minimap.gd")
 
 const MAP_SIZE := Vector2(5120, 3840)
 const ROAD_GAP := 48.0            # 营地圈离敌军路线（圈边到路线）至少这么宽（V4-03 的规矩）
@@ -257,6 +258,34 @@ func test_three_outposts() -> void:
 				for j in range(i + 1, 3):
 					ok((centers[keys[i]] as Vector2).distance_to(centers[keys[j]]) >= 1300.0,
 						"%s：%s 和 %s 至少隔 1300 像素" % [level_key, keys[i], keys[j]])
+
+
+## 小地图上三座前哨都画菱形（波次的起点）：按数据里的 is_outpost 认，不按 key；塔、地堡、大厅不画，
+## 倒掉的前哨也不画。菱形本身在 _draw() 里画（无头模式画不出来，看截图），这里查的是它用的那个判断
+func test_minimap_marks_all_three_outposts() -> void:
+	var minimap: Control = MinimapScript.new()
+	for level_key in LevelBuilder.level_keys():
+		var bases: Dictionary = _build(level_key)
+		if bases.has("error"):
+			continue
+		var marked := 0
+		for b in World.buildings:
+			if not is_instance_valid(b) or b.dead or b.stats.is_marker:
+				continue
+			if minimap.outpost_marked(b):
+				marked += 1
+		eq(marked, 3, "%s：小地图上画菱形的建筑正好三座" % level_key)
+		var structures: Dictionary = bases["enemy"]["structures"]
+		for id: String in OUTPOSTS:
+			if structures.has(id):
+				ok(minimap.outpost_marked(structures[id]), "%s：%s 在小地图上画菱形" % [level_key, id])
+		for other in ["mid_tower", "mid_burrow", "orc_main"]:
+			if structures.has(other):
+				ok(not minimap.outpost_marked(structures[other]), "%s：%s 不画菱形" % [level_key, other])
+		var post: Node2D = structures["mid_post"]
+		post.destroy(null)
+		ok(not minimap.outpost_marked(post), "%s：倒掉的前哨不画菱形" % level_key)
+	minimap.free()
 
 
 # ---------------------------------------------------------------------------
