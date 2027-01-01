@@ -77,7 +77,7 @@ func _bad_skill_mod(item: Dictionary) -> void:
 
 
 func test_equipment_data_and_validation() -> void:
-	eq(DataRegistry.equipment.size(), 13, "13 件局内装备")
+	eq(DataRegistry.equipment.size(), 15, "13 件局内装备 + 2 种药水（V4-06 的消耗品也在这张表里）")
 	eq(DataRegistry.load_errors.size(), 0, "数据表都能读、检查全过")
 	eq(Array(DataRegistry.validate_equipment_table(_equipment_doc())), [], "正常数据查不出问题")
 	# tier 写成不认识的

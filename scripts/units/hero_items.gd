@@ -58,27 +58,45 @@ func is_consumable(key: String) -> bool:
 	return String(DataRegistry.get_equipment(key).get("kind", "")) == "consumable"
 
 
-## 放进去几个（0 = 没放进去，商店按这个收钱，V4-06）。消耗品先找同 key 没叠满的格子 +1，
-## 找不到再放空格（记 1 个）；装备照旧放一件占一格
-func add_count(key: String) -> int:
+## 这一格放不放得进这一件：放得进返回格号（消耗品是同 key 没叠满的格，不然是第一个空格），
+## 放不进 -1（V4-06）。can_add() 和 add_count() 共用，判断只写这一遍
+func _find_slot_for(key: String) -> int:
 	var item: Dictionary = DataRegistry.get_equipment(key)
 	if item.is_empty():
-		return 0
+		return -1
 	var owner_key: String = String(item.get("hero", ""))
 	if owner_key != "" and owner_key != hero.stats.key:
-		return 0
+		return -1
 	if is_consumable(key):
 		var stack := int(item.get("stack", 1))
 		for i in slots.size():
 			if slots[i] == key and counts[i] < stack:
-				counts[i] += 1
-				apply_all()
-				return 1
-	var slot := first_empty()
+				return i
+	return first_empty()
+
+
+## 放不放得进（商店和机器人问，不改物品栏、不花钱，V4-06）：放得进返回 ""，放不进返回原因
+func can_add(key: String) -> String:
+	var item: Dictionary = DataRegistry.get_equipment(key)
+	var owner_key: String = String(item.get("hero", ""))
+	if owner_key != "" and owner_key != hero.stats.key:
+		return "英雄不符"
+	if _find_slot_for(key) < 0:
+		return "物品栏满了"
+	return ""
+
+
+## 放进去几个（0 = 没放进去，商店按这个收钱，V4-06）。消耗品先找同 key 没叠满的格子 +1，
+## 找不到再放空格（记 1 个）；装备照旧放一件占一格
+func add_count(key: String) -> int:
+	var slot := _find_slot_for(key)
 	if slot < 0:
 		return 0
-	slots[slot] = key
-	counts[slot] = 1
+	if is_consumable(key) and slots[slot] == key:
+		counts[slot] += 1
+	else:
+		slots[slot] = key
+		counts[slot] = 1
 	apply_all()
 	return 1
 

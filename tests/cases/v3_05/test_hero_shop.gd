@@ -233,7 +233,8 @@ func test_prices() -> void:
 # ---------------------------------------------------------------------------
 
 ## 中档货架没有三件流派装备；开一家重档商店以后有大法师的两件、没有山丘之王的雷霆护符；
-## 局外装备着的淬毒之刃也进货（V4-05 起同一件可以再买）；货架按现价从便宜到贵排
+## 局外装备着的淬毒之刃也进货（V4-05 起同一件可以再买）；货架按现价从便宜到贵排。
+## 药水（V4-06）两档货架都有，它单独一块排在装备后面、升级书前面，不参与装备的排序
 func test_stock_rows() -> void:
 	var game = await _open_game()
 	var shops = game.shops
@@ -242,6 +243,7 @@ func test_stock_rows() -> void:
 	for key in ["summon_amulet", "frost_staff", "thunder_amulet"]:
 		ok(not keys.has(key), "中档货架没有流派装备：%s" % key)
 	ok(keys.has("amulet"), "中档货架有过渡装备：力量护符")
+	ok(keys.has("potion_heal") and keys.has("potion_mana"), "中档货架有药水（V4-06：不受货架档位限制）")
 	# 开一家重档商店：三档都卖，货架升到 heavy
 	var heavy = World.spawn_camp("camp_shop_heavy", SPOT_HEAVY)
 	await frames(1)
@@ -250,6 +252,7 @@ func test_stock_rows() -> void:
 	keys = _stock_keys(shops)
 	ok(keys.has("summon_amulet") and keys.has("frost_staff"), "重档货架有大法师的两件流派装备")
 	ok(not keys.has("thunder_amulet"), "大法师的货架没有雷霆护符（山丘之王专属）")
+	ok(keys.has("potion_heal") and keys.has("potion_mana"), "重档货架也有药水（V4-06）")
 	# 局外装备着的淬毒之刃也进货（V4-05 起同一件可以再买一件；以前是不进货的）
 	SaveData.equipped = ["blade"]
 	ok(_stock_keys(shops).has("blade"), "局外装备着的淬毒之刃也在货架上（V4-05）")
@@ -264,12 +267,15 @@ func test_stock_rows() -> void:
 		eq(String(amulet["action_label"]), "买", "按钮文字是买")
 	var prices: Array = []
 	for row in request["rows"]["buy"]:
-		if String(row["id"]).begins_with("book_"):
+		var row_id := String(row["id"])
+		if row_id.begins_with("book_"):
 			continue    # 升级书（V3-14）钉在货架最后，不按价钱参与排序
-		prices.append(shops.price_of(String(row["id"])))
+		if game.hero.items.is_consumable(row_id):
+			continue    # 药水（V4-06）单独一块排在装备后面，也不参与装备的排序
+		prices.append(shops.price_of(row_id))
 	var sorted := prices.duplicate()
 	sorted.sort()
-	eq(prices, sorted, "货架按现价从便宜到贵排")
+	eq(prices, sorted, "货架的装备按现价从便宜到贵排")
 	if prices.size() > 0:
 		eq(String(request["rows"]["buy"][0]["id"]), "amulet", "最便宜的是力量护符")
 
