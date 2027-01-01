@@ -431,7 +431,9 @@
       {"path": "mana_regen", "name_cn": "每秒回蓝", "min": 0},
       {"path": "skill_mods.*.*", "name_cn": "技能倍率（1.2 = +20%）", "min": 0.1,
        "names": {"blizzard": "暴风雪", "water_elemental": "召唤水元素", "storm_bolt": "风暴之锤", "thunder_clap": "雷霆一击", "bash": "重击",
-        "radius_mult": "范围", "damage_mult": "伤害", "summon_hp_mult": "召唤物血量", "summon_damage_mult": "召唤物攻击"}}
+        "radius_mult": "范围", "damage_mult": "伤害", "summon_hp_mult": "召唤物血量", "summon_damage_mult": "召唤物攻击"}},
+      {"path": "use.hp", "name_cn": "用掉回多少血", "min": 0},
+      {"path": "use.mana", "name_cn": "用掉回多少蓝", "min": 0}
      ]
     },
     {
@@ -443,7 +445,8 @@
       {"path": "equipment.drop_chance_by_type.*", "name_cn": "这种据点掉装备的机会（0.35 = 35%）", "min": 0, "max": 1,
        "names": {"hero_shop": "英雄商店", "mercenary": "雇佣兵营地", "lab": "地精实验室", "mine": "分矿"}},
       {"path": "equipment.drop_weights.*.*", "name_cn": "掉各档装备的权重", "min": 0,
-       "names": {"light": "轻档据点", "medium": "中档据点", "heavy": "重档据点", "transitional": "掉过渡装备", "functional": "掉功能装备", "school": "掉流派装备"}}
+       "names": {"light": "轻档据点", "medium": "中档据点", "heavy": "重档据点", "transitional": "掉过渡装备", "functional": "掉功能装备", "school": "掉流派装备"}},
+      {"path": "equipment.potion_low", "name_cn": "代打机器人低于几成去买药水（0.3 = 三成）", "min": 0, "max": 1}
      ]
     },
     {

@@ -1,8 +1,9 @@
 {
- "_note": "局内装备（V3-04）。tier：transitional 过渡 / functional 功能 / school 流派。price 是英雄商店的卖价（05 用）。stats 是 [力量, 敏捷, 智力]。hero 写了就只有这个英雄能用。skill_mods 是对某个技能的倍率：{技能 key: {项目: 倍率}}，项目见规格 3.3。short 是物品格里显示的一个字。rules 里的两项是升级书（V3-14）：非普通据点的随机掉落中了以后有多大机会是书、掉的书里随机升级书占多少",
+ "_note": "局内装备（V3-04）。tier：transitional 过渡 / functional 功能 / school 流派。price 是英雄商店的卖价（05 用）。stats 是 [力量, 敏捷, 智力]。hero 写了就只有这个英雄能用。skill_mods 是对某个技能的倍率：{技能 key: {项目: 倍率}}，项目见规格 3.3。short 是物品格里显示的一个字。rules 里的两项是升级书（V3-14）：非普通据点的随机掉落中了以后有多大机会是书、掉的书里随机升级书占多少。V4-06 起有消耗品：kind 写 consumable 的是药水（不写就是装备），use 是用掉一个回多少（hp 回血、mana 回蓝，用到时才读），stack 是一格最多叠几个；消耗品不进掉落、不看 tier，potion_low 是代打机器人去买药水的血蓝线",
  "sell_ratio": 0.6,
  "overflow_gold": 40,
  "pickup_radius": 56.0,
+ "potion_low": 0.3,
  "rules": {
   "book_drop_share": 0.4,
   "book_random_share": 0.6
@@ -30,6 +31,10 @@
    "skill_mods": {"blizzard": {"radius_mult": 1.15}}, "desc": "暴风雪的范围 +15%", "short": "冰"},
   {"key": "thunder_amulet", "name_cn": "雷霆护符", "tier": "school", "price": 340, "hero": "hu_mountain_king",
    "skill_mods": {"storm_bolt": {"damage_mult": 1.2}, "thunder_clap": {"damage_mult": 1.2}, "bash": {"damage_mult": 1.2}},
-   "desc": "山丘之王的技能伤害 +20%", "short": "雷"}
+   "desc": "山丘之王的技能伤害 +20%", "short": "雷"},
+  {"key": "potion_heal", "kind": "consumable", "name_cn": "治疗药水", "desc": "喝一个回 250 血", "short": "血",
+   "price": 100, "use": {"hp": 250}, "stack": 5},
+  {"key": "potion_mana", "kind": "consumable", "name_cn": "魔法药水", "desc": "喝一个回 125 蓝", "short": "蓝",
+   "price": 150, "use": {"mana": 125}, "stack": 5}
  ]
 }

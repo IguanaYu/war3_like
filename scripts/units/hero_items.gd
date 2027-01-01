@@ -2,18 +2,23 @@ extends RefCounted
 ## 英雄的物品栏（V3-04）：6 格。装备的效果加在英雄的 modifiers 上，来源是 "item:<格号>"，取走就撤掉。
 ## 调数值页面改了装备的数，hero.refresh_from_data() 末尾会调 apply_all()，跟着变。
 ## V4-05 起同一件装备可以带多件，一件占一格：效果按格各算各的，所以数值平加、倍率相乘。
+## V4-06 起支持叠放的消耗品（equipment.json 里 kind 写 consumable 的药水）：
+## 同 key 叠一格、一格最多 stack 个，use_at() 用掉一个少一个；它没有装备效果，apply_all() 跳过。
 
 const SLOT_COUNT := 6
 
 var hero = null
 var slots: Array[String] = []      # 每一格放的是哪件装备的 key，"" = 空
+var counts: Array[int] = []        # 每一格叠了几个（V4-06）：装备格是 1，空格是 0
 
 
 func setup(hero_node) -> void:
 	hero = hero_node
 	slots.clear()
+	counts.clear()
 	for i in SLOT_COUNT:
 		slots.append("")
+		counts.append(0)
 
 
 func used() -> int:
@@ -39,32 +44,89 @@ func has_item(key: String) -> bool:
 	return slots.has(key)
 
 
-## 物品栏里这件有几件（货架的“已有 N”和用例用，V4-05）
+## 物品栏里这件有几件（货架的“已有 N”和用例用，V4-05；V4-06 起消耗品把各格的数量加起来）
 func count(key: String) -> int:
-	return slots.count(key)
+	var total := 0
+	for i in slots.size():
+		if slots[i] == key:
+			total += maxi(counts[i], 1)
+	return total
+
+
+## 这件是消耗品吗（equipment.json 里 kind 写 consumable 的，V4-06）
+func is_consumable(key: String) -> bool:
+	return String(DataRegistry.get_equipment(key).get("kind", "")) == "consumable"
+
+
+## 放进去几个（0 = 没放进去，商店按这个收钱，V4-06）。消耗品先找同 key 没叠满的格子 +1，
+## 找不到再放空格（记 1 个）；装备照旧放一件占一格
+func add_count(key: String) -> int:
+	var item: Dictionary = DataRegistry.get_equipment(key)
+	if item.is_empty():
+		return 0
+	var owner_key: String = String(item.get("hero", ""))
+	if owner_key != "" and owner_key != hero.stats.key:
+		return 0
+	if is_consumable(key):
+		var stack := int(item.get("stack", 1))
+		for i in slots.size():
+			if slots[i] == key and counts[i] < stack:
+				counts[i] += 1
+				apply_all()
+				return 1
+	var slot := first_empty()
+	if slot < 0:
+		return 0
+	slots[slot] = key
+	counts[slot] = 1
+	apply_all()
+	return 1
 
 
 ## 放进第一个空格。返回 false = 满了或英雄不符（V4-05 起已经在身上的也能再放一件）
 func add(key: String) -> bool:
-	var item: Dictionary = DataRegistry.get_equipment(key)
-	if item.is_empty() or not has_empty():
-		return false
-	var owner_key: String = String(item.get("hero", ""))
-	if owner_key != "" and owner_key != hero.stats.key:
-		return false
-	slots[first_empty()] = key
-	apply_all()
-	return true
+	return add_count(key) > 0
 
 
-## 取走这一格，返回 key；空格返回 ""
+## 取走这一格，返回 key；空格返回 ""。消耗品格里还有就只减一个数（V4-06）
 func remove_at(slot: int) -> String:
 	if slot < 0 or slot >= slots.size() or slots[slot] == "":
 		return ""
 	var key: String = slots[slot]
+	if is_consumable(key) and counts[slot] > 1:
+		counts[slot] -= 1
+		return key
 	slots[slot] = ""
+	counts[slot] = 0
 	apply_all()
 	return key
+
+
+## 这一格的消耗品现在用不用得掉：能用返回 ""，不能返回原因（V4-06）
+func can_use_at(slot: int) -> String:
+	if slot < 0 or slot >= slots.size() or slots[slot] == "":
+		return "空格"
+	var key: String = slots[slot]
+	if not is_consumable(key):
+		return "这是装备"
+	var use: Dictionary = DataRegistry.get_equipment(key).get("use", {})
+	if use.has("hp") and hero.hp >= hero.max_hp():
+		return "血是满的"
+	if use.has("mana") and hero.mana >= hero.max_mana():
+		return "蓝是满的"
+	return ""
+
+
+## 用掉这一格的一个消耗品：回血 / 回蓝、数量减一，减到 0 这格变空。返回用没用成（V4-06）
+func use_at(slot: int) -> bool:
+	if can_use_at(slot) != "":
+		return false
+	var use: Dictionary = DataRegistry.get_equipment(slots[slot]).get("use", {})
+	if use.has("hp"):
+		hero.heal(float(use["hp"]))
+	if use.has("mana"):
+		hero.mana = minf(hero.max_mana(), hero.mana + float(use["mana"]))
+	return remove_at(slot) != ""
 
 
 ## 按现在的格子重新加一遍效果
@@ -76,7 +138,7 @@ func apply_all() -> void:
 	var skill_mods: Dictionary = {}
 	for i in slots.size():
 		var key: String = slots[i]
-		if key == "":
+		if key == "" or is_consumable(key):
 			continue
 		var item: Dictionary = DataRegistry.get_equipment(key)
 		_apply_stats(item, "item:%d" % i)
@@ -155,6 +217,7 @@ func rows() -> Array:
 			"key": slots[i],
 			"name_cn": String(item.get("name_cn", slots[i])),
 			"desc": String(item.get("desc", "")),
+			"count": maxi(counts[i], 1),
 			"source_id": "item:%d" % i,
 		})
 	return result

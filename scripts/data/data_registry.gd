@@ -345,14 +345,16 @@ static func _is_number(value) -> bool:
 ##      summon_damage_mult，值是大于 0 的数；
 ##   5. 规则：sell_ratio 在 0 和 1 之间；overflow_gold 非负整数；pickup_radius 正数；
 ##      drop_chance_by_type 的每一项在 0 和 1 之间；drop_weights 的每个档位里三档装备都出现、
-##      权重非负。
+##      权重非负；
+##   6. 消耗品（V4-06，kind 写 consumable）：必须有 use（至少一项、数不小于 0）和
+##      stack（不小于 1 的整数）；不许有 tier、hero 和装备的效果字段；装备不许有 use、stack。
 ## 查 hero 和 skill_mods 要用注册表的 heroes、skills（reload_all 里已先读进来），所以是实例
 ## 函数，不做规格里写的 static（V3-01、V3-03 的检查函数也是这么处理的）
 func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
 	var problems := PackedStringArray()
 	var tiers := ["transitional", "functional", "school"]
 	var desc_fields := ["key", "name_cn", "desc", "short", "tier", "price"]
-	var effect_fields := ["stats", "hp", "mana", "damage", "armor", "hp_regen", "mana_regen", "move_speed_mult", "skill_mods", "hero"]
+	var effect_fields := ["stats", "hp", "mana", "damage", "armor", "hp_regen", "mana_regen", "move_speed_mult", "skill_mods", "hero", "kind", "use", "stack"]
 	var mod_names := ["radius_mult", "damage_mult", "summon_hp_mult", "summon_damage_mult"]
 	var items = doc.get("items", [])
 	if not items is Array:
@@ -368,8 +370,10 @@ func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
 				problems.append("equipment.json 的装备 %s 的 %s 必须是非空字符串，现在是 %s" % [key, field, str(item.get(field, ""))])
 		if String(item.get("short", "")).length() != 1:
 			problems.append("equipment.json 的装备 %s 的 short 必须恰好一个字，现在是 %s" % [key, str(item.get("short", ""))])
+		var kind := String(item.get("kind", ""))
+		var consumable := kind == "consumable"
 		var tier := String(item.get("tier", ""))
-		if not tiers.has(tier):
+		if not consumable and not tiers.has(tier):
 			problems.append("equipment.json 的装备 %s 的 tier 必须是 transitional/functional/school 之一，现在是 %s" % [key, tier])
 		var price = item.get("price")
 		if not _is_number(price) or float(price) < 0.0 or float(price) != floorf(float(price)):
@@ -378,7 +382,29 @@ func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
 			if String(field).begins_with("_") or desc_fields.has(field):
 				continue
 			if not effect_fields.has(field):
-				problems.append("equipment.json 的装备 %s 有不认识的效果字段 %s，只允许 stats/hp/mana/damage/armor/hp_regen/mana_regen/move_speed_mult/skill_mods/hero" % [key, String(field)])
+				problems.append("equipment.json 的装备 %s 有不认识的效果字段 %s，只允许 stats/hp/mana/damage/armor/hp_regen/mana_regen/move_speed_mult/skill_mods/hero/kind/use/stack" % [key, String(field)])
+		# 消耗品（V4-06）：效果只在 use 里，不进掉落、不看货架档位，下面的装备形状检查不做
+		if consumable:
+			var use = item.get("use")
+			if not use is Dictionary or (use as Dictionary).is_empty():
+				problems.append("equipment.json 的消耗品 %s 的 use 必须是至少一项的字典，现在是 %s" % [key, str(use)])
+			else:
+				for use_key in use:
+					var use_value = use[use_key]
+					if not _is_number(use_value) or float(use_value) < 0.0:
+						problems.append("equipment.json 的消耗品 %s 的 use.%s 必须是不小于 0 的数，现在是 %s" % [key, String(use_key), str(use_value)])
+			var stack = item.get("stack")
+			if not _is_number(stack) or float(stack) < 1.0 or float(stack) != floorf(float(stack)):
+				problems.append("equipment.json 的消耗品 %s 的 stack 必须是不小于 1 的整数，现在是 %s" % [key, str(stack)])
+			if item.has("tier"):
+				problems.append("equipment.json 的消耗品 %s 不许有 tier（它不进掉落、不看货架档位）" % key)
+			for field in ["stats", "hp", "mana", "damage", "armor", "hp_regen", "mana_regen", "move_speed_mult", "skill_mods", "hero"]:
+				if item.has(field):
+					problems.append("equipment.json 的消耗品 %s 不许有效果字段 %s（效果只写在 use 里）" % [key, String(field)])
+			continue
+		for field in ["use", "stack"]:
+			if item.has(field):
+				problems.append("equipment.json 的装备 %s 不许有 %s（那是消耗品的字段）" % [key, String(field)])
 		var stats = item.get("stats")
 		if stats != null:
 			if not stats is Array or stats.size() != 3:
