@@ -336,6 +336,51 @@ func test_buys_books() -> void:
 		eq(String(rows[0]["id"]), "book_point", "买的是技能点书")
 
 
+## 开了 use_potions：血（蓝）低于 potion_low、商店开着就买一瓶对应的药水，买了当场喝（数量归零）。
+## use_shop 开着、use_potions 关着：不买药水（药水归 use_potions 管，不归 use_shop，V4-06）
+func test_buys_and_drinks_potions() -> void:
+	await frames(2)
+	# 1. use_potions：血蓝都压到两成，先血后蓝各买一瓶，当场喝掉
+	_open_level("tutorial")
+	game.wallet.add(1000, "test")
+	await _clear_camp(_find_camp("tutorial_shop"))
+	var hero = game.hero
+	hero.hp = hero.max_hp() * 0.2
+	hero.mana = hero.max_mana() * 0.2
+	var hp_before: float = hero.hp
+	var mana_before: float = hero.mana
+	_attach_bot(_profile("expert", {"use_potions": true, "route": "stay"}))
+	await seconds(2)
+	eq(game.hero.items.count("potion_heal"), 0, "治疗药水买了当场喝（数量 0）")
+	eq(game.hero.items.count("potion_mana"), 0, "魔法药水买了当场喝（数量 0）")
+	ok(game.hero.hp >= hp_before + 230.0, "血回了药水的 250（喝前 %.0f，现在 %.0f）" % [hp_before, game.hero.hp])
+	ok(game.hero.mana >= mana_before + 115.0, "蓝回了药水的 125（喝前 %.0f，现在 %.0f）" % [mana_before, game.hero.mana])
+	var rows: Array = _trace_rows("buy")
+	eq(rows.size(), 2, "轨迹里两行 buy")
+	if rows.size() == 2:
+		eq(String(rows[0]["id"]), "potion_heal", "先买治疗药水")
+		eq(String(rows[1]["id"]), "potion_mana", "再买魔法药水")
+		eq(int(rows[0]["price"]), game.shops.price_of("potion_heal"), "轨迹里记的价钱")
+		eq(int(rows[1]["price"]), game.shops.price_of("potion_mana"), "轨迹里记的价钱")
+	eq(int(bot.counts["buys"]), 2, "counts.buys 是 2")
+	# 2. use_shop 开着、use_potions 关着：不买药水
+	_open_level("tutorial")
+	game.wallet.add(1000, "test")
+	await _clear_camp(_find_camp("tutorial_shop"))
+	hero = game.hero
+	hero.hp = hero.max_hp() * 0.2
+	hero.mana = hero.max_mana() * 0.2
+	_attach_bot(_profile("expert", {"use_shop": true, "use_potions": false, "route": "stay"}))
+	await seconds(2)
+	eq(game.hero.items.count("potion_heal"), 0, "use_shop 不买治疗药水")
+	eq(game.hero.items.count("potion_mana"), 0, "use_shop 不买魔法药水")
+	var potion_rows := 0
+	for row in _trace_rows("buy"):
+		if String(row.get("id", "")).begins_with("potion_"):
+			potion_rows += 1
+	eq(potion_rows, 0, "轨迹里没有药水的 buy 行")
+
+
 ## 开了 use_mercenaries、use_lab：雇佣兵营地和实验室清掉以后，各买一样买得起的最贵的；
 ## 钱算在"给队友花的"里。买下的科技在队友的已拿列表里，雇佣兵发了一次战报
 func test_hires_mercenaries_and_buys_tech() -> void:

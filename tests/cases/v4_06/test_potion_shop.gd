@@ -198,3 +198,82 @@ func test_sell_page_has_no_potions() -> void:
 	if sell_rows.size() == 1:
 		eq(String(sell_rows[0]["name"]), "生命戒指", "卖页列的是装备")
 		eq(String(sell_rows[0]["id"]), "1", "生命戒指在 1 号格（药水那格没有列出来）")
+
+
+## 界面：面板里药水那一行第二行写着“已有 2 · …”；物品格的文字是 short、右下角小字是数量、
+## 提示带“点一下用掉一个”；点格子英雄回蓝、数量减 1、小字跟着变、发一条“喝了……”的提示
+func test_potion_ui() -> void:
+	var game = await _open_game()
+	var shops = game.shops
+	var hero = game.hero
+	await _clear_shop()
+	game.wallet.gold = 1000
+	eq(shops.buy("potion_mana"), true, "买了第一个魔法药水")
+	eq(shops.buy("potion_mana"), true, "买了第二个魔法药水")
+	eq(hero.items.counts[0], 2, "叠成 2 个")
+	# 抽屉面板里药水那一行
+	var rail = game.hud.rail
+	rail.show_shop(shops.hero_shop_request())
+	await frames(2)
+	var body: Node = rail.get_node("Panel/Box/BodyScroll/BodyBox")
+	var row: Control = body.get_node_or_null("Row_buy_potion_mana")
+	ok(row != null, "面板里有魔法药水那一行")
+	if row != null:
+		var desc: Label = row.get_node("RowInfo/RowDescLabel")
+		ok(String(desc.text).begins_with("已有 2 · 喝一个回 125 蓝"), "第二行以已有 2 开头：%s" % String(desc.text))
+	# 物品格的样子
+	var slot = game.hud.item_slots[0]
+	eq(String(slot.text), "蓝", "格子的字是 short 那个字")
+	eq(String(slot._count_label.text), "2", "右下角小字是 2")
+	ok(String(slot.tooltip_text).begins_with("魔法药水（2 个）"), "提示第一行是名字（N 个）：%s" % String(slot.tooltip_text))
+	ok(String(slot.tooltip_text).contains("点一下用掉一个"), "提示带着用法那句")
+	# 点一下用掉一个
+	hero.mana = 100.0
+	var alerts: Array = []
+	listen(EventBus.alert, func(text: String, _pos: Vector2) -> void: alerts.append(String(text)))
+	slot.pressed.emit()
+	await frames(2)
+	near(hero.mana, 225.0, 2.0, "点一下回 125 蓝（100 到 225）")
+	eq(hero.items.counts[0], 1, "数量减到 1")
+	eq(String(slot._count_label.text), "", "1 个不显示小字")
+	eq(alerts.size(), 1, "发了一条提示")
+	if alerts.size() == 1:
+		ok(String(alerts[0]).contains("喝了 魔法药水") and String(alerts[0]).contains("125 蓝"),
+			"提示写着喝了魔法药水、125 蓝：%s" % String(alerts[0]))
+	rail.close()
+
+
+## 点格子用：蓝 100 点一下到 225，再点喝到回满；满蓝以后再点数量不减、提示“蓝是满的”。
+## 大法师满蓝是 405：100 +125 → 225，+125 → 350，+125 → 405（clamp 到满），所以要 4 瓶才点得完
+func test_click_slot_to_use() -> void:
+	var game = await _open_game()
+	var shops = game.shops
+	var hero = game.hero
+	await _clear_shop()
+	game.wallet.gold = 1000
+	for i in 4:
+		eq(shops.buy("potion_mana"), true, "第 %d 瓶买到了" % (i + 1))
+	eq(hero.items.counts[0], 4, "0 号格叠了 4 瓶")
+	await frames(2)   # 等 HUD 把格子刷新出来（refresh 每帧跑一次；点的是画出来的按钮）
+	var slot = game.hud.item_slots[0]
+	var alerts: Array = []
+	listen(EventBus.alert, func(text: String, _pos: Vector2) -> void: alerts.append(String(text)))
+	hero.mana = 100.0
+	slot.pressed.emit()
+	await frames(2)
+	near(hero.mana, 225.0, 2.0, "点一下回 125（到 225）")
+	eq(hero.items.counts[0], 3, "剩 3 瓶")
+	slot.pressed.emit()
+	await frames(2)
+	near(hero.mana, 350.0, 2.0, "再点一下到 350")
+	eq(hero.items.counts[0], 2, "剩 2 瓶")
+	slot.pressed.emit()
+	await frames(2)
+	ok(hero.mana >= hero.max_mana() - 0.01, "第三下喝到回满（405 封顶）")
+	eq(hero.items.counts[0], 1, "剩 1 瓶")
+	slot.pressed.emit()
+	await frames(2)
+	ok(hero.mana >= hero.max_mana() - 0.01, "满蓝时再点蓝没变")
+	eq(hero.items.counts[0], 1, "数量不减")
+	ok(alerts.size() >= 1 and String(alerts[alerts.size() - 1]) == "蓝是满的",
+		"最后一条提示是蓝是满的：%s" % str(alerts))

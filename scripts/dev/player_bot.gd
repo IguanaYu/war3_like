@@ -5,7 +5,8 @@ extends Node
 ## 防守信号与回防（5.10）、轨迹（5.11）；
 ## 大招（02d）：任何状态都想一想放不放——群体传送保命 / 回防、残血开天神下凡。
 ## V3 的玩法（可选，2026-12-15 加，默认全关）：技能卡三选一（use_cards）、英雄商店买装备（use_shop）、
-## 买升级书（use_books）、雇佣兵营地和地精实验室（use_mercenaries、use_lab）、开矿（use_expansion）。
+## 买升级书（use_books）、雇佣兵营地和地精实验室（use_mercenaries、use_lab）、开矿（use_expansion）；
+## V4-06 加了买药水（use_potions）：血或蓝低于 potion_low、商店开着就买一瓶对应的药水当场喝。
 ## 每一项一个开关，用 --bot 键=true 打开；关着的时候机器人的一举一动和没加这些功能以前一样。
 ## 轨迹通过记录器的 extras 并进记录（03 的启动器来做）。
 ## 不进正式场景，由单局启动器（PT-03）挂到关卡场景上；测试里自己挂。
@@ -661,12 +662,12 @@ func _card_order(entry: Dictionary) -> Array:
 	return ordered
 
 
-## 花钱（V3-02 的钱包，05 / 13 / 14 的商店）。四样东西各有一个开关，默认全关：use_shop 买装备、
-## use_books 买升级书、use_mercenaries 雇佣兵、use_lab 实验室里的队友科技。
-## 一次"逛街"每家最多买一样（先自己的装备、再书、再给队友买兵和科技），逛完过 spend_cooldown_seconds
-## 再逛；钱包里要留 gold_reserve 不花。买不到（没开门、钱不够）就等下一回
+## 花钱（V3-02 的钱包，05 / 13 / 14 的商店）。每样东西各有一个开关，默认全关：use_shop 买装备、
+## use_books 买升级书、use_mercenaries 雇佣兵、use_lab 实验室里的队友科技、use_potions 买药水（V4-06）。
+## 一次"逛街"每家最多买一样（先自己的装备、再书、再给队友买兵和科技，最后药水），逛完过
+## spend_cooldown_seconds 再逛；钱包里要留 gold_reserve 不花。买不到（没开门、钱不够）就等下一回
 func _spend_gold() -> void:
-	if not (_pb("use_shop") or _pb("use_books") or _pb("use_mercenaries") or _pb("use_lab")):
+	if not (_pb("use_shop") or _pb("use_books") or _pb("use_mercenaries") or _pb("use_lab") or _pb("use_potions")):
 		return
 	var shops = game.shops
 	if shops == null or not is_instance_valid(shops) or game.wallet == null or not is_instance_valid(game.wallet):
@@ -675,10 +676,11 @@ func _spend_gold() -> void:
 		return
 	_next_spend_at = GameClock.now + _pf("spend_cooldown_seconds")
 	if _pb("use_shop"):
-		# 货架上的升级书归 use_books 管；英雄已有的装备不买（V4-05 起能重复买了，机器人还是每样一件，
-		# 保持它以前的打法，实验数据可比）
+		# 货架上的升级书归 use_books 管；药水归 use_potions 管（V4-06）。英雄已有的装备不买
+		# （V4-05 起能重复买了，机器人还是每样一件，保持它以前的打法，实验数据可比）
 		_buy_row(shops, "hero_shop", func(row: Dictionary) -> bool:
 			return not DataRegistry.get_equipment(String(row["id"])).is_empty() \
+				and not game.hero.items.is_consumable(String(row["id"])) \
 				and not game.hero.items.has_item(String(row["id"])))
 	if _pb("use_books"):
 		_buy_book(shops)
@@ -686,6 +688,8 @@ func _spend_gold() -> void:
 		_buy_row(shops, "mercenary", Callable())
 	if _pb("use_lab"):
 		_buy_row(shops, "lab", Callable())
+	if _pb("use_potions"):
+		_buy_potions(shops)
 
 
 ## 一家商店里买一样：货架上不灰的行（留过备用金还买得起、keep 也认）按 shop_pick 挑一样。
@@ -759,6 +763,52 @@ func _buy_book(shops) -> void:
 	if price > 0:
 		counts["buys"] += 1
 		_trace.append({"t": GameClock.now, "kind": "book", "id": book_key, "price": price})
+
+
+## 买药水（V4-06）：use_potions 开着、英雄商店开着才往下。血（蓝）的比例低于 potion_low 就买一瓶
+## use 里带对应键的药水（先血后蓝，各买一瓶），买了当场喝。药水不写死 key：从货架的行里挑
+## kind 是消耗品、行不灰（钱够、放得进）、预算留够 gold_reserve 的
+func _buy_potions(shops) -> void:
+	if not _pb("use_potions") or not shops.is_open("hero_shop"):
+		return
+	if hero == null or not is_instance_valid(hero):
+		return
+	var low := float(DataRegistry.equipment_rules.get("potion_low", 0.3))
+	var wants: Array = []
+	if _hp_ratio() < low:
+		wants.append("hp")
+	if float(hero.mana) / float(hero.max_mana()) < low:
+		wants.append("mana")
+	for want in wants:
+		var key := _potion_key(shops, String(want))
+		if key == "":
+			continue
+		var before: int = game.wallet.gold
+		if not shops.buy(key):
+			continue
+		counts["buys"] += 1
+		_trace.append({"t": GameClock.now, "kind": "buy", "shop": "hero_shop",
+			"id": key, "price": before - int(game.wallet.gold)})
+		# 买了当场喝：刚进的瓶在哪个格都找得到（叠进已有的格或新开的一格）
+		var slot: int = game.hero.items.slots.find(key)
+		if slot >= 0:
+			game.hero.items.use_at(slot)
+
+
+## 货架"买"页里挑一瓶药水：kind 是消耗品、use 带这个键、行不灰、买得起（留够备用金）。没有返回 ""
+func _potion_key(shops, want: String) -> String:
+	for row in shops.hero_shop_request().get("rows", {}).get("buy", []):
+		if bool(row.get("disabled", true)) or not row.has("id"):
+			continue
+		var price := _row_price(row)
+		if price < 0 or price > int(game.wallet.gold) - int(_pf("gold_reserve")):
+			continue
+		var item: Dictionary = DataRegistry.get_equipment(String(row["id"]))
+		if String(item.get("kind", "")) != "consumable":
+			continue
+		if (item.get("use", {}) as Dictionary).has(want):
+			return String(row["id"])
+	return ""
 
 
 ## 学过的技能有几个

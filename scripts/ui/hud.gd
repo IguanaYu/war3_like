@@ -88,8 +88,8 @@ func setup(game: Node) -> void:
 	var hero = game.hero
 	for i in skill_buttons.size():
 		skill_buttons[i].bind(hero, game.hero_command)
-	for slot in item_slots:
-		slot.bind(game)
+	for i in item_slots.size():
+		item_slots[i].bind(game, i)
 	portrait.texture = _hero_portrait(hero.stats.sprite)
 	minimap.setup(game.camera)
 	minimap.set_ally_signal_source(game.hero_command)
@@ -237,9 +237,11 @@ func _refresh_wallet() -> void:
 func _refresh_items(hero) -> void:
 	for i in item_slots.size():
 		var key := ""
+		var count := 0
 		if hero != null and is_instance_valid(hero) and hero.items != null:
 			key = String(hero.items.slots[i])
-		item_slots[i].set_item(key)
+			count = int(hero.items.counts[i]) if key != "" else 0
+		item_slots[i].set_item(key, count)
 
 
 ## 关闭已打开的战报详情面板，供 04 的 Esc 优先级使用。有打开项时返回 true
