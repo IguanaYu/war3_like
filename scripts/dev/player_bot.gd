@@ -675,8 +675,11 @@ func _spend_gold() -> void:
 		return
 	_next_spend_at = GameClock.now + _pf("spend_cooldown_seconds")
 	if _pb("use_shop"):
+		# 货架上的升级书归 use_books 管；英雄已有的装备不买（V4-05 起能重复买了，机器人还是每样一件，
+		# 保持它以前的打法，实验数据可比）
 		_buy_row(shops, "hero_shop", func(row: Dictionary) -> bool:
-			return not DataRegistry.get_equipment(String(row["id"])).is_empty())
+			return not DataRegistry.get_equipment(String(row["id"])).is_empty() \
+				and not game.hero.items.has_item(String(row["id"])))
 	if _pb("use_books"):
 		_buy_book(shops)
 	if _pb("use_mercenaries"):

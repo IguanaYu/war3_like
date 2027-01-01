@@ -94,8 +94,8 @@ func sell_price(item_key: String) -> int:
 
 
 ## 买一件装备。任何一条不满足就返回 false（原因由界面从 hero_shop_request() 的行里读，
-## 这里不报）：商店开着、它的档位在货架上、英雄还没有这件、英雄用得了、
-## 局外没装备着、物品栏有空格、钱够
+## 这里不报）：商店开着、它的档位在货架上、英雄用得了、物品栏有空格、钱够。
+## V4-05 起同一件可以反复买（效果叠加），不再看“已经有没有这件”“局外带没带”
 func buy(item_key: String) -> bool:
 	if _finished or game == null or game.hero == null or not is_instance_valid(game.hero):
 		return false
@@ -109,12 +109,8 @@ func buy(item_key: String) -> bool:
 	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(best_tier("hero_shop"), [])
 	if not stock.has(String(item.get("tier", ""))):
 		return false
-	if game.hero.items.has_item(item_key):
-		return false
 	var owner := String(item.get("hero", ""))
 	if owner != "" and owner != String(game.hero.stats.key):
-		return false
-	if SaveData.equipped.has(item_key):
 		return false
 	if not game.hero.items.has_empty():
 		return false
@@ -123,7 +119,7 @@ func buy(item_key: String) -> bool:
 	if not game.wallet.spend(price, false, "shop:hero_shop"):
 		return false
 	if not game.hero.items.add(item_key):
-		# 到不了这里（前面查过空格、英雄和已有的），防御一下：把钱退回去
+		# 到不了这里（前面查过空格、英雄），防御一下：把钱退回去
 		game.wallet.add(price, "shop_refund", true)
 		return false
 	_buys += 1
@@ -200,8 +196,8 @@ func hero_shop_request() -> Dictionary:
 	var tier := best_tier("hero_shop")
 	if tier == "":
 		return request
-	# "买"：货架上那几档的装备（stock_tiers 写的是装备档位），去掉英雄用不了的（hero 不符）
-	# 和局外装备着的；按现价从便宜到贵
+	# "买"：货架上那几档的装备（stock_tiers 写的是装备档位），去掉英雄用不了的（hero 不符）；
+	# 按现价从便宜到贵。V4-05 起同一件可以反复买：已经有了的不灰，标题后面带“（已有 N）”
 	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(tier, [])
 	var candidates: Array = []
 	for key in DataRegistry.equipment:
@@ -211,8 +207,6 @@ func hero_shop_request() -> Dictionary:
 		var owner := String(item.get("hero", ""))
 		if owner != "" and owner != String(game.hero.stats.key):
 			continue
-		if SaveData.equipped.has(String(key)):
-			continue
 		candidates.append(item)
 	candidates.sort_custom(func(a, b): return price_of(String(a["key"])) < price_of(String(b["key"])))
 	var full: bool = not game.hero.items.has_empty()
@@ -220,18 +214,16 @@ func hero_shop_request() -> Dictionary:
 		var key := String(item["key"])
 		var disabled := false
 		var reason := ""
-		if game.hero.items.has_item(key):
-			disabled = true
-			reason = "已拥有"
-		elif game.wallet.gold < price_of(key):
+		if game.wallet.gold < price_of(key):
 			disabled = true
 			reason = "金币不够"
 		elif full:
 			disabled = true
 			reason = "物品栏满了"
+		var owned: int = game.hero.items.count(key)
 		request["rows"]["buy"].append({
 			"id": key,
-			"name": String(item.get("name_cn", key)),
+			"name": String(item.get("name_cn", key)) + ("（已有 %d）" % owned if owned > 0 else ""),
 			"desc": String(item.get("desc", "")),
 			"tag": String(TIER_LABELS.get(String(item.get("tier", "")), "")),
 			"tag_color": _tier_color(String(item.get("tier", ""))),

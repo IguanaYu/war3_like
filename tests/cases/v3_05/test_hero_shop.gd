@@ -329,8 +329,8 @@ func test_buy() -> void:
 # 买不成
 # ---------------------------------------------------------------------------
 
-## 钱不够、物品栏满、已经有了：都买不成，钱和物品栏不变；
-## 行里的原因分别是"金币不够""物品栏满了""已拥有"
+## 钱不够、物品栏满：都买不成，钱和物品栏不变；行里的原因分别是"金币不够""物品栏满了"。
+## 已经有了不再挡（V4-05：同一件可以反复买）：腾出一格以后再买一件买成了
 func test_buy_failures() -> void:
 	var game = await _open_game()
 	var shops = game.shops
@@ -357,16 +357,22 @@ func test_buy_failures() -> void:
 	if not row.is_empty():
 		eq(bool(row["disabled"]), true, "这一行是灰的")
 		eq(String(row["disabled_reason"]), "物品栏满了", "原因是物品栏满了")
-	# 已经有了（力量护符放进腾出的那一格，钱够、格子不缺，挡它的是"已拥有"）
+	# 已经有了：物品栏还满着，买不成的原因是“物品栏满了”（V4-05 起不再是“已拥有”）
 	hero.items.remove_at(5)
 	ok(hero.items.add("amulet"), "力量护符放进物品栏")
 	eq(hero.items.used(), 6, "物品栏还是满的")
-	eq(shops.buy("amulet"), false, "已经有了：买不成")
+	eq(shops.buy("amulet"), false, "已经有了、物品栏满：买不成")
 	eq(int(game.wallet.gold), 1000, "钱没变")
 	row = _row_of(shops.hero_shop_request(), "buy", "amulet")
 	if not row.is_empty():
 		eq(bool(row["disabled"]), true, "这一行是灰的")
-		eq(String(row["disabled_reason"]), "已拥有", "原因是已拥有")
+		eq(String(row["disabled_reason"]), "物品栏满了", "原因是物品栏满了（V4-05 起有了也能再买）")
+		eq(String(row["name"]), "力量护符（已有 1）", "标题后面带着已有几件")
+	# 腾出一格：有了也能再买一件
+	hero.items.remove_at(4)
+	eq(shops.buy("amulet"), true, "有了一件、格子够、钱够：第二件也买成了（V4-05）")
+	eq(int(game.wallet.gold), 940, "钱少了 60")
+	eq(hero.items.count("amulet"), 2, "物品栏里两件力量护符")
 
 
 # ---------------------------------------------------------------------------

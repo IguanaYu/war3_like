@@ -345,10 +345,12 @@ func test_six_slots() -> void:
 	eq(hero.items.first_empty(), -1, "first_empty 返回 -1")
 	ok(not hero.items.add("speed_boots"), "第七件放不进去")
 	eq(hero.items.used(), 6, "还是六件")
-	# 已经有的再放返回 false
+	# 已经有的也能再放一件（V4-05：同一件装备可以带多件，一件占一格）
 	eq(hero.items.remove_at(3), "ring", "取走生命戒指")
-	ok(not hero.items.add("blade"), "淬毒之刃还在身上，放不进去")
-	eq(hero.items.used(), 5, "还是五件")
+	ok(hero.items.add("blade"), "淬毒之刃已经在身上，再放一件也放得进去（V4-05）")
+	eq(hero.items.used(), 6, "还是六件")
+	eq(hero.items.count("blade"), 2, "淬毒之刃有两件")
+	eq(hero.items.remove_at(3), "blade", "取走第二把淬毒之刃")
 	ok(hero.items.add("ring"), "取走之后可以再放回来")
 	eq(hero.items.slots[3], "ring", "放回空出来的第三格")
 	# rows()：每格一件的清单，给"英雄属性"详情用

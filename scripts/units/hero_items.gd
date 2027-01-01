@@ -1,6 +1,7 @@
 extends RefCounted
 ## 英雄的物品栏（V3-04）：6 格。装备的效果加在英雄的 modifiers 上，来源是 "item:<格号>"，取走就撤掉。
 ## 调数值页面改了装备的数，hero.refresh_from_data() 末尾会调 apply_all()，跟着变。
+## V4-05 起同一件装备可以带多件，一件占一格：效果按格各算各的，所以数值平加、倍率相乘。
 
 const SLOT_COUNT := 6
 
@@ -38,10 +39,15 @@ func has_item(key: String) -> bool:
 	return slots.has(key)
 
 
-## 放进第一个空格。返回 false = 满了、已经有这件、或英雄不符
+## 物品栏里这件有几件（货架的“已有 N”和用例用，V4-05）
+func count(key: String) -> int:
+	return slots.count(key)
+
+
+## 放进第一个空格。返回 false = 满了或英雄不符（V4-05 起已经在身上的也能再放一件）
 func add(key: String) -> bool:
 	var item: Dictionary = DataRegistry.get_equipment(key)
-	if item.is_empty() or not has_empty() or has_item(key):
+	if item.is_empty() or not has_empty():
 		return false
 	var owner_key: String = String(item.get("hero", ""))
 	if owner_key != "" and owner_key != hero.stats.key:

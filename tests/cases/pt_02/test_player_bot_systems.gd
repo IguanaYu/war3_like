@@ -264,6 +264,12 @@ func test_buys_equipment() -> void:
 		eq(int(rows[0]["price"]), priciest, "轨迹里记的价钱")
 		ok(game.hero.items.has_item(String(rows[0]["id"])), "买的那件在物品栏里（%s）" % String(rows[0]["id"]))
 		eq(game.hero.items.slots.count(String(rows[0]["id"])), 1, "物品栏里只有这一件")
+	# 再过一回逛街：买的是别的装备（V4-05 起同一件能重复买，机器人不买英雄已有的）
+	await seconds(2)
+	rows = _trace_rows("buy")
+	ok(rows.size() >= 2, "第二回也买了一样（轨迹里 %d 行）" % rows.size())
+	if rows.size() >= 2:
+		ok(String(rows[0]["id"]) != String(rows[1]["id"]), "第二回买的是别的装备（%s、%s）" % [String(rows[0]["id"]), String(rows[1]["id"])])
 	# 2. cheap
 	_open_level("tutorial")
 	game.wallet.add(1000, "test")
