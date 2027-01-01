@@ -367,7 +367,7 @@ func test_buy_failures() -> void:
 	if not row.is_empty():
 		eq(bool(row["disabled"]), true, "这一行是灰的")
 		eq(String(row["disabled_reason"]), "物品栏满了", "原因是物品栏满了（V4-05 起有了也能再买）")
-		eq(String(row["name"]), "力量护符（已有 1）", "标题后面带着已有几件")
+		eq(int(row.get("owned", -1)), 1, "行里记着英雄带着几件（界面写在第二行说明的前面）")
 	# 腾出一格：有了也能再买一件
 	hero.items.remove_at(4)
 	eq(shops.buy("amulet"), true, "有了一件、格子够、钱够：第二件也买成了（V4-05）")
