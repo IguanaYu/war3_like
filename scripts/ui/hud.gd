@@ -100,6 +100,8 @@ func setup(game: Node) -> void:
 	if game.sustain != null and is_instance_valid(game.sustain):
 		sustain_strip.setup(game.sustain, game.hero_command)
 	inspect_panel.setup(game.hero_command, game)
+	if is_instance_valid(game.shops):
+		game.shops.state_changed.connect(_sync_shop_progress, CONNECT_DEFERRED)
 	if game.expansions != null and is_instance_valid(game.expansions):
 		game.expansions.state_changed.connect(_on_expansions_changed)
 	game.hero_command.command_hint_changed.connect(_on_command_hint_changed)
@@ -151,6 +153,7 @@ func refresh() -> void:
 	if GameClock.now >= _next_wave_refresh_at:
 		_next_wave_refresh_at = GameClock.now + 0.2
 		_refresh_enemy_wave()
+		_sync_shop_progress()
 	_refresh_hero(hero)
 	_refresh_wallet()
 	_refresh_items(hero)
@@ -364,6 +367,16 @@ func _on_rail_action(tab: String, id: String) -> void:
 ## 英雄的位置；英雄没了（极少见）退回原点
 func _hero_pos_or_zero() -> Vector2:
 	return main.hero.global_position if main.hero != null and is_instance_valid(main.hero) else Vector2.ZERO
+
+
+## 升级通知到达时立即刷新。没有升级的清营、整分钟和临时调参也会改变剩余经验。
+func _sync_shop_progress() -> void:
+	if _rail_kind != "shop" or rail.shop_level() == 0:
+		return
+	if rail.shop_level() != main.shops.neutral_level() or rail.shop_gold() != main.wallet.gold:
+		_refresh_open_shop()
+	else:
+		rail.set_level_tip(main.shops.level_tip())
 
 
 ## 抽屉开着就按现在开的这家重画（买了以后金币、灰态跟着变）

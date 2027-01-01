@@ -1,7 +1,7 @@
 extends Node
 ## 商店（V3-05 起 hero_shop；13 起三家都做了：雇佣兵营地买成套的兵，地精实验室指定买队友科技）。
 ## 清掉对应类型的据点就开门，买卖走抽屉（从右下指令区的商店按钮打开，V3-22）。开不开门每次都现数 World.camps，不抄状态：
-## 有这种类型的据点被友军清掉就是开着，开着的据点里档位最高的决定货架。
+## 有这种类型的据点被友军清掉就是开着，货架由三家共用的威名等级决定（V4-07）。
 ## 现价 = 装备底表价钱 × game.shop_price_mult()（这一步恒 1.0，15 的天赋"商店便宜一成"会改它），
 ## 卖价 = 现价 × sell_ratio 向下取整到 10。买卖的战报自己发（item_bought / item_sold /
 ## mercenaries_bought；实验室买的科技由 ally_techs 发 tech_taken）；
@@ -26,7 +26,7 @@ var _opened := {}                 # 商店类型 -> true：这一局已经报过
 var _finished := false
 var _buys := 0                    # 本局第几次购买（战报来源用，连买同名也不合并）
 var _sells := 0                   # 本局第几次卖出
-var _reported_level := 1          # 上次报过的中立建筑等级（V4-07；升级战报在第 2 块，先立着）
+var _reported_level := 1          # 上次报过的中立建筑等级（V4-07）
 var _next_level_check_at: float = 0.0   # 下一次查升级的时间（每秒查一次，V4-07）
 var _level_aligned := false       # 开局的第一次查先悄悄对齐一次（V4-07）：configure 跑在营地放回以前，那会儿算不出真等级
 
@@ -76,7 +76,6 @@ func best_tier(shop_type: String) -> String:
 # 中立建筑的等级（V4-07，“威名”）：三家共用的 1 到 3 级。
 # 下面的数都是每次现算、不抄状态（和 best_tier() 一个做法）——
 # 从营地归属和 GameClock.now 直接算，不进存档；调数值改了门槛立刻生效。
-# 货架改读等级是第 2 块的事，这一块先只有计算。
 # ---------------------------------------------------------------------------
 
 ## 威名经验：友军清掉的营地的清营经验（xp，哪种营地都算）之和，
@@ -173,7 +172,7 @@ func stock_summary(shop_type: String) -> String:
 
 
 ## 抽屉标题的悬停提示（V4-07）：现在几级、还差多少升下一级；满级一句
-func _level_tip() -> String:
+func level_tip() -> String:
 	var level := neutral_level()
 	if level >= 3:
 		return "威名：现在 3 级，已是最高级"
@@ -405,7 +404,7 @@ func hero_shop_request() -> Dictionary:
 		"title": "英雄商店",
 		"wallet": 0,
 		"level": neutral_level(),
-		"level_tip": _level_tip(),
+		"level_tip": level_tip(),
 		"tabs": [{"id": "buy", "label": "买装备"}, {"id": "sell", "label": "卖装备"}],
 		"rows": {"buy": [], "sell": []},
 		"footer_text": _footer_text(),
@@ -589,7 +588,7 @@ func mercenary_request() -> Dictionary:
 		"title": "雇佣兵营地",
 		"wallet": 0,
 		"level": neutral_level(),
-		"level_tip": _level_tip(),
+		"level_tip": level_tip(),
 		"tabs": [{"id": "buy", "label": "买兵"}],
 		"rows": {"buy": []},
 		"footer_text": "买了立刻到，不占人口",
@@ -631,7 +630,7 @@ func lab_request() -> Dictionary:
 		"title": "地精实验室",
 		"wallet": 0,
 		"level": neutral_level(),
-		"level_tip": _level_tip(),
+		"level_tip": level_tip(),
 		"tabs": [{"id": "buy", "label": "买科技"}],
 		"rows": {"buy": []},
 		"footer_text": "买下的科技队友照样要出建造费",

@@ -115,19 +115,26 @@ func _has_line(problems, fragment: String) -> bool:
 	return false
 
 
-## 数据：三个数读进来了；校验的三种坏数据都点名；正常数据查不出问题；调数值路径立刻生效
+## 数据：三个数读进来了；越界、顺序和类型错误都点名；正常数据查不出问题；调数值路径立刻生效
 func test_neutral_progress_data_and_validation() -> void:
 	near(float(DataRegistry.const_value("neutral_progress.level2_at", 0.0)), 0.25, 0.0001, "2 级门槛是全图的两成半")
 	near(float(DataRegistry.const_value("neutral_progress.level3_at", 0.0)), 0.6, 0.0001, "3 级门槛是全图的六成")
 	eq(int(DataRegistry.const_value("neutral_progress.per_minute", 0)), 20, "每分钟自动涨 20")
-	# 校验：正常数据查不出问题；三种坏数据都被点名
+	# 校验：正常数据查不出问题；坏数据都被点名
 	var doc: Dictionary = (DataRegistry.constants.get("neutral_progress", {}) as Dictionary).duplicate(true)
 	eq(Array(DataRegistry.validate_neutral_progress(doc)), [], "正常数据查不出问题")
 	var bad: Dictionary = doc.duplicate(true)
 	bad["level2_at"] = 1.5
 	var problems: Array = DataRegistry.validate_neutral_progress(bad)
 	ok(problems.size() >= 1, "比例超过 1 查出来了")
-	ok(_has_line(problems, "level2_at"), "点名 level2_at：%s" % str(problems))
+	ok(_has_line(problems, "neutral_progress.level2_at"), "单独指出 2 级的比例越界：%s" % str(problems))
+	bad = doc.duplicate(true)
+	bad["level3_at"] = 1.1
+	ok(_has_line(DataRegistry.validate_neutral_progress(bad), "neutral_progress.level3_at"), "3 级的比例也不能大于 1")
+	for field in ["level2_at", "level3_at", "per_minute"]:
+		bad = doc.duplicate(true)
+		bad[field] = "abc"
+		ok(_has_line(DataRegistry.validate_neutral_progress(bad), "neutral_progress." + field), "拒绝非数字的 " + field)
 	bad = doc.duplicate(true)
 	bad["level3_at"] = 0.2
 	problems = DataRegistry.validate_neutral_progress(bad)
@@ -400,11 +407,12 @@ func test_level_up_announces_once() -> void:
 	await frames(3)
 	eq(shops.neutral_level(), 2, "500 秒的自动经验（8 × 20 = 160）过了 2 级门槛")
 	eq(cards.size(), cards_before + 1, "自动涨上来的升级也发了一张卡")
-	eq(String(cards[cards.size() - 1]["source_id"]), "neutral_level:2", "来源还是 neutral_level:2")
+	if cards.size() > cards_before:
+		eq(String(cards.back()["source_id"]), "neutral_level:2", "来源还是 neutral_level:2")
 
 
 ## 存读档：2 级时存了再读，等级还是 2（从营地和时间现算）、不发“威名升级”卡；
-## 把存档里的 shops 段删掉再读（V4-06 及以前的档就是这样的）也一样
+## 把存档里的 shops 段删掉再读（模拟缺少可选字段的档）也一样
 func test_save_and_load_keeps_level_quiet() -> void:
 	var save_path: String = SaveData.file_path
 	SaveData.file_path = MAIN_SAVE
@@ -427,7 +435,9 @@ func test_save_and_load_keeps_level_quiet() -> void:
 	listen(EventBus.battle_feedback, func(payload: Dictionary) -> void:
 		if String(payload.get("kind", "")) == "neutral_level_up":
 			cards.append(payload))
-	GameClock.now = 30.0
+	GameClock.now = 125.0
+	var stock_before := _shelf_ids(game.shops.hero_shop_request())
+	ok(stock_before.has("speed_boots") and not stock_before.has("frost_staff"), "存档前是 2 级货架")
 	var state: Dictionary = LevelSaveScript.new().capture(game)
 	ok(bool(state.has("shops")), "存档里有 shops 这一段（前置）")
 	ok(LevelSaveScript.write(SAVE_LEVEL, state, "manual"), "档写到本地了")
@@ -443,11 +453,16 @@ func test_save_and_load_keeps_level_quiet() -> void:
 	await frames(3)
 	await seconds(2)   # 读档以后的每秒检查跑几轮
 	eq(game.shops.neutral_level(), 2, "读档以后等级还是 2")
+	eq(game.shops.neutral_xp(), 320.0, "清营和两整分钟的经验都恢复")
+	eq(_shelf_ids(game.shops.hero_shop_request()), stock_before, "读档后货架一致")
+	var loaded = _main_camp("tutorial_shop")
+	ok(loaded.has_node("Flag") and loaded.get_node("Flag").z_index > loaded.get_node("Prop").z_index,
+		"读档后屋顶仍在旗帜下面")
 	eq(cards.size(), 0, "读档不发“威名升级”卡")
 	game.free()
 	World.reset()
 	GameClock.reset()
-	# 把 shops 段删掉再读（V4-06 及以前的档）
+	# 把 shops 段删掉再读，验证缺段时的兼容路径
 	LevelSaveScript.erase(SAVE_LEVEL)
 	state.erase("shops")
 	ok(LevelSaveScript.write(SAVE_LEVEL, state, "manual"), "没有 shops 段的档写到本地了")
@@ -459,6 +474,11 @@ func test_save_and_load_keeps_level_quiet() -> void:
 	await frames(3)
 	await seconds(2)
 	eq(game.shops.neutral_level(), 2, "没有 shops 段：等级还是 2")
+	eq(game.shops.neutral_xp(), 320.0, "清营和两整分钟的经验都恢复")
+	eq(_shelf_ids(game.shops.hero_shop_request()), stock_before, "读档后货架一致")
+	var partial = _main_camp("tutorial_shop")
+	ok(partial.has_node("Flag") and partial.get_node("Flag").z_index > partial.get_node("Prop").z_index,
+		"读档后屋顶仍在旗帜下面")
 	eq(cards.size(), 0, "没有 shops 段：读档也不发卡")
 	game.free()
 	World.reset()

@@ -225,6 +225,15 @@ func _describe_camp(target) -> String:
 	elif String(details.get("status", "")) == "ally":
 		if _unlock_shown(camp_type):
 			lines.append(String(details.get("unlock_text", "")))
+		# 中立建筑的等级（V4-07）：底栏首屏放得下两行，优先显示等级、进度和传送说明
+		var shops = main.get("shops") if is_instance_valid(main) else null
+		if is_instance_valid(shops):
+			if camp_type in ["hero_shop", "mercenary", "lab"]:
+				var level: int = shops.neutral_level()
+				var need: int = shops.next_level_need()
+				var progress := "已是最高级" if need < 0 else "再 %d 升 %d 级" % [need, level + 1]
+				lines.push_front("威名 %d 级：%s · %s" % [level, shops.stock_summary(camp_type), progress])
+			lines.insert(1, "营地旗帜：群体传送可以落在它这儿")
 	# 分矿营地（V3-16）：解锁以后把"开矿前列清楚的三样"也列在卡里（守卫没清、这一关
 	# 没有分矿时不列；按钮和它的文字归 hud 管）
 	var expansions = main.get("expansions") if is_instance_valid(main) else null

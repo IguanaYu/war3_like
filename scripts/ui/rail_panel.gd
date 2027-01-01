@@ -109,6 +109,8 @@ func show_choices(request: Dictionary) -> void:
 	_mode = "choices"
 	_request = request.duplicate(true)
 	_title_label.text = String(_request.get("title", ""))
+	_title_label.tooltip_text = ""
+	_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var subtitle := String(_request.get("subtitle", ""))
 	_subtitle_label.text = subtitle
 	_subtitle_label.visible = subtitle != ""
@@ -129,6 +131,22 @@ func show_choices(request: Dictionary) -> void:
 	visible = true
 
 
+## 当前货架的等级。抽屉关着或显示三选一时为 0。
+func shop_level() -> int:
+	return int(_request.get("level", 0)) if _mode == "shop" else 0
+
+
+## 余额决定购买按钮能不能按。即使没升级，清营后也得核对。
+func shop_gold() -> int:
+	return int(_request.get("wallet", 0))
+
+
+## 等级、余额不变时，只更新提示，不打断滚动和选中的页签。
+func set_level_tip(tip: String) -> void:
+	if _title_label.tooltip_text != tip:
+		_title_label.tooltip_text = tip
+
+
 ## 商店。request 是 shops.hero_shop_request() 的那个字典；
 ## 抽屉开着再调一次（买了东西以后刷新）保持当前页签
 func show_shop(request: Dictionary) -> void:
@@ -136,7 +154,15 @@ func show_shop(request: Dictionary) -> void:
 	_open = true
 	_mode = "shop"
 	_request = request.duplicate(true)
-	_title_label.text = "%s · 金币 %d" % [String(_request.get("title", "")), int(_request.get("wallet", 0))]
+	# 中立建筑带等级（V4-07）：标题写“英雄商店 · 2 级 · 金币 N”，悬停看还差多少升下一级
+	var level := shop_level()
+	_title_label.mouse_filter = Control.MOUSE_FILTER_STOP if level > 0 else Control.MOUSE_FILTER_IGNORE
+	if level > 0:
+		_title_label.text = "%s · %d 级 · 金币 %d" % [String(_request.get("title", "")), level, int(_request.get("wallet", 0))]
+		_title_label.tooltip_text = String(_request.get("level_tip", ""))
+	else:
+		_title_label.text = "%s · 金币 %d" % [String(_request.get("title", "")), int(_request.get("wallet", 0))]
+		_title_label.tooltip_text = ""
 	_subtitle_label.visible = false
 	_body_box.columns = 2
 	_body_box.add_theme_constant_override("h_separation", 12)

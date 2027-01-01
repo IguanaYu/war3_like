@@ -77,8 +77,8 @@ python -I tools/combat_power.py fight "hu_footman*6,hu_priest*2" "or_grunt*6,or_
 | `use_cards` | 学技能抽出来的技能卡三选一，选走一张（不打开就一直留着不选） | `card_pick`：`best` 金 → 蓝 → 白 / `first` 给出的次序 / `random`；`card_delay_seconds` 看多久才选（0） |
 | `use_shop` | 英雄商店开了以后买装备（钱不够、物品栏满了、商店没开、英雄已经有这件的都不买——V4-05 起同一件能重复买，机器人还是每样一件，基线可比；药水不买，归 `use_potions` 管） | `shop_pick`：`expensive` 买得起的最贵的一件 / `cheap` 最便宜的 / `random` |
 | `use_books` | 在英雄商店买升级书，买了当场用掉 | `book_pick`：`random` 随机升级书 / `point` 技能点书 |
-| `use_mercenaries` | 雇佣兵营地清掉以后，花玩家的钱给队友买兵 | 同 `shop_pick` |
-| `use_lab` | 实验室清掉以后，花玩家的钱给队友买科技 | 同 `shop_pick` |
+| `use_mercenaries` | 雇佣兵营地清掉以后，花玩家的钱给队友买兵（货架上只有威名等级放开的那几套，V4-07） | 同 `shop_pick` |
+| `use_lab` | 实验室清掉以后，花玩家的钱给队友买科技（货架上只有威名等级放开的那几档，V4-07） | 同 `shop_pick` |
 | `use_expansion` | 分矿营地清掉以后下令开矿（花的是队友的金和木，不走玩家的钱包） | `expansion_delay_seconds` 能开以后等多久（0） |
 | `use_potions` | 英雄商店开了以后，英雄血（蓝）低于 `potion_low`（装备表的规则，0.3）就买一瓶对应的药水，买了当场喝（V4-06，默认关；`use_shop` 开着也不买药水） | 和别的购买一样留够 `gold_reserve`，逛街的间隔（`spend_cooldown_seconds`）管着 |
 

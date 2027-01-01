@@ -43,7 +43,19 @@ var arena_radius: float = 0.0        # 营地可见圈 / 索敌圈（数据表�
 var leash_radius: float = 0.0        # 追击边界
 var guards: Array = []               # 还活着的守卫
 var is_captured: bool = false
-var captured_by: PlayerState = null   # 清营的一方
+var _flag: Node2D
+var captured_by: PlayerState = null:
+	set(value):
+		captured_by = value
+		# 清营和读档都会设置归属。旗帜独立绘制，压在屋顶上面、单位下面。
+		if _flag == null and value != null:
+			_flag = Node2D.new()
+			_flag.name = "Flag"
+			_flag.z_index = 2
+			_flag.draw.connect(_draw_flag)
+			add_child(_flag)
+		if _flag != null:
+			_flag.queue_redraw()
 
 var _provoked_until := -INF
 var _guard_notice_at := -INF
@@ -283,12 +295,7 @@ func _draw() -> void:
 				Color(color.r, color.g, color.b, 0.45), 2.0, true)
 	# 名字写在圈的上方、居中：营地里有了装饰图（PR9）之后，写在圈里会被图和守卫挡住
 	draw_string(ThemeDB.fallback_font, Vector2(-80.0, -arena_radius - 42.0), text, HORIZONTAL_ALIGNMENT_CENTER, 160, 13, color)
-	if is_captured:
-		if captured_by != null:
-			_draw_flag(_team_flag_color(captured_by.team))
-		else:
-			_draw_flag(Color(0.65, 0.65, 0.65))
-	elif is_instance_valid(_elite_guard):
+	if not is_captured and is_instance_valid(_elite_guard):
 		var warning: Dictionary = _elite_guard.camp_stomp_warning()
 		if not warning.is_empty():
 			var center := to_local(warning["center"])
@@ -314,11 +321,30 @@ func _any_guard_in_combat() -> bool:
 	return false
 
 
-## 有归属的营地画一面常驻旗标：旗杆 24 px、旗面约 16×10 px，颜色用阵营色加轮廓
-func _draw_flag(flag_color: Color) -> void:
-	draw_line(Vector2(0.0, -36.0), Vector2(0.0, -60.0), flag_color, 2.0)
-	draw_rect(Rect2(Vector2(0.0, -60.0), Vector2(16.0, 10.0)), flag_color)
-	draw_rect(Rect2(Vector2(0.0, -60.0), Vector2(16.0, 10.0)), Color(0.0, 0.0, 0.0, 0.6), false, 1.0)
+## 有归属的营地画一面常驻旗标（V4-07 重画）：石座、旗杆、杆顶金球、带白菱形的旗面。
+## 颜色用阵营色（友军蓝、敌方红），以营地中心为原点
+func _draw_flag() -> void:
+	if not is_captured or captured_by == null:
+		return
+	var flag_color := _team_flag_color(captured_by.team)
+	# 石座：中心 (0, -30) 的 12 × 5 深灰椭圆
+	_flag.draw_set_transform(Vector2(0.0, -30.0), 0.0, Vector2(1.0, 5.0 / 12.0))
+	_flag.draw_circle(Vector2.ZERO, 6.0, Color(0.3, 0.3, 0.32))
+	_flag.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 旗杆：(0, -32) 到 (0, -64)，3 像素宽的深棕
+	_flag.draw_line(Vector2(0.0, -32.0), Vector2(0.0, -64.0), Color(0.35, 0.25, 0.15), 3.0)
+	# 杆顶：(0, -66)、半径 2.5 的金色小圆
+	_flag.draw_circle(Vector2(0.0, -66.0), 2.5, Color(0.95, 0.8, 0.3))
+	# 旗面：左上角 (1, -63) 的 22 × 14 阵营色矩形，一圈浅色的边，正中一个 6 × 6 的白色小菱形
+	var flag_rect := Rect2(Vector2(1.0, -63.0), Vector2(22.0, 14.0))
+	_flag.draw_rect(flag_rect, flag_color)
+	_flag.draw_rect(flag_rect, flag_color.lightened(0.35), false, 1.0)
+	var center := flag_rect.get_center()
+	var diamond: PackedVector2Array = PackedVector2Array([
+		center + Vector2(0.0, -3.0), center + Vector2(3.0, 0.0),
+		center + Vector2(0.0, 3.0), center + Vector2(-3.0, 0.0),
+	])
+	_flag.draw_colored_polygon(diamond, Color.WHITE)
 
 
 func _team_flag_color(team: int) -> Color:

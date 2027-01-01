@@ -478,7 +478,7 @@ func test_supply_repeatable() -> void:
 # 界面
 # ---------------------------------------------------------------------------
 
-## 清掉两家以后：雇佣兵抽屉标题"雇佣兵营地 · 金币 N"、三行；点第一行钱扣了、抽屉刷新；
+## 清掉两家且威名为 3 级时，雇佣兵抽屉标题显示等级和金币、货架共三行；点第一行钱扣了、抽屉刷新；
 ## open_rail("lab") 换一家、_rail_shop 是 lab；Esc 关抽屉、记号清掉
 func test_drawer_ui() -> void:
 	var game = await _open_game()
@@ -490,8 +490,9 @@ func test_drawer_ui() -> void:
 	await frames(2)
 	ok(hud.rail.is_open() and hud.rail.visible, "雇佣兵抽屉开了")
 	eq(String(hud._rail_shop), "mercenary", "_rail_shop 是 mercenary")
-	eq(String((hud.rail.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel") as Label).text),
-		"雇佣兵营地 · 金币 400", "标题带金币")
+	var title: Label = hud.rail.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel")
+	eq(title.text, "雇佣兵营地 · 3 级 · 金币 400", "雇佣兵标题带等级和金币")
+	ok(title.tooltip_text.contains("已是最高级"), "雇佣兵标题提示满级")
 	var body: Node = hud.rail.get_node("Panel/Box/BodyScroll/BodyBox")
 	eq(body.get_child_count(), 3, "三行（三套）")
 	var first: HBoxContainer = body.get_child(0)
@@ -501,13 +502,14 @@ func test_drawer_ui() -> void:
 	eq(int(game.wallet.gold), 330, "点第一行：钱扣了 70")
 	ok(hud.rail.is_open(), "抽屉刷新了还开着")
 	eq(body.get_child_count(), 3, "刷新后还是三行")
+	eq(title.text, "雇佣兵营地 · 3 级 · 金币 330", "买兵后标题同步余额，等级不变")
 	# 换一家
 	hud.open_rail("lab")
 	await frames(2)
 	ok(hud.rail.is_open(), "实验室抽屉开了")
 	eq(String(hud._rail_shop), "lab", "_rail_shop 换成 lab")
-	ok(String((hud.rail.get_node("Panel/Box/Header/TitleRow/Titles/TitleLabel") as Label).text).begins_with("地精实验室"),
-		"标题换成了实验室")
+	eq(title.text, "地精实验室 · 3 级 · 金币 330", "切到实验室仍共享 3 级威名和余额")
+	ok(title.tooltip_text.contains("已是最高级"), "实验室标题提示满级")
 	# Esc 关抽屉，商店记号清掉
 	var esc := InputEventAction.new()
 	esc.action = "pause"
