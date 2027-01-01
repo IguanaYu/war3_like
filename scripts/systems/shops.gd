@@ -26,10 +26,12 @@ var _opened := {}                 # 商店类型 -> true：这一局已经报过
 var _finished := false
 var _buys := 0                    # 本局第几次购买（战报来源用，连买同名也不合并）
 var _sells := 0                   # 本局第几次卖出
+var _reported_level := 1          # 上次报过的中立建筑等级（V4-07；升级战报在第 2 块，先立着）
 
 
 func configure(game_node: Node) -> void:
 	game = game_node
+	_reported_level = 1
 	EventBus.camp_captured.connect(_on_camp_captured)
 	EventBus.camp_capture_rewards.connect(_on_camp_capture_rewards)
 
@@ -65,6 +67,105 @@ func best_tier(shop_type: String) -> String:
 			best_rank = rank
 			best = String(camp.tier)
 	return best
+
+
+# ---------------------------------------------------------------------------
+# 中立建筑的等级（V4-07，“威名”）：三家共用的 1 到 3 级。
+# 下面的数都是每次现算、不抄状态（和 best_tier() 一个做法）——
+# 从营地归属和 GameClock.now 直接算，不进存档；调数值改了门槛立刻生效。
+# 货架改读等级是第 2 块的事，这一块先只有计算。
+# ---------------------------------------------------------------------------
+
+## 威名经验：友军清掉的营地的清营经验（xp，哪种营地都算）之和，
+## 加已过整分钟数 × constants.neutral_progress.per_minute。关卡没挂好时是 0
+func neutral_xp() -> float:
+	if game == null or not is_instance_valid(game):
+		return 0.0
+	var xp := 0.0
+	for camp in World.camps:
+		if is_instance_valid(camp) and camp.is_captured and camp.captured_by == game.ally_player():
+			xp += float(camp.data.get("xp", 0))
+	return xp + float(int(GameClock.now / 60.0) * int(DataRegistry.const_value("neutral_progress.per_minute", 20)))
+
+
+## 全图营地（不管清没清、谁清的）的清营经验总和，升级门槛按它算
+func _camps_total_xp() -> float:
+	var total := 0.0
+	for camp in World.camps:
+		if is_instance_valid(camp):
+			total += float(camp.data.get("xp", 0))
+	return total
+
+
+## 现在的威名等级：1 到 3。门槛 = 全图营地 xp 总和 × constants 里的比例；图上没有营地时是 1 级
+func neutral_level() -> int:
+	if game == null or not is_instance_valid(game):
+		return 1
+	var total := _camps_total_xp()
+	if total <= 0.0:
+		return 1
+	var xp := neutral_xp()
+	if xp >= total * float(DataRegistry.const_value("neutral_progress.level3_at", 0.6)):
+		return 3
+	if xp >= total * float(DataRegistry.const_value("neutral_progress.level2_at", 0.25)):
+		return 2
+	return 1
+
+
+## 现在等级对应的货架档位：1 轻档、2 中档、3 重档
+func level_tier() -> String:
+	if game == null or not is_instance_valid(game):
+		return "light"
+	match neutral_level():
+		2:
+			return "medium"
+		3:
+			return "heavy"
+		_:
+			return "light"
+
+
+## 到下一级还差多少威名经验（向上取整）；已是 3 级返回 -1
+func next_level_need() -> int:
+	if game == null or not is_instance_valid(game):
+		return -1
+	var level := neutral_level()
+	if level >= 3:
+		return -1
+	var key := "level2_at" if level == 1 else "level3_at"
+	var need: float = _camps_total_xp() * float(DataRegistry.const_value("neutral_progress.%s" % key, 0.0)) - neutral_xp()
+	return maxi(ceili(need), 0)
+
+
+## 现在这一级卖什么的短句（查看卡和升级卡用）：英雄商店“过渡、功能装备”、
+## 雇佣兵“两名步兵、两名火枪手”、实验室“轻、中档的科技”。关卡没挂好时是空串
+func stock_summary(shop_type: String) -> String:
+	if game == null or not is_instance_valid(game):
+		return ""
+	var shop: Dictionary = DataRegistry.get_shop(shop_type)
+	if shop.is_empty():
+		return ""
+	var rank := int(TIER_ORDER.get(level_tier(), 2))
+	match shop_type:
+		"hero_shop":
+			var labels: Array[String] = []
+			for equip_tier in TIER_LABELS:
+				if int(TIER_ORDER.get(String(equip_tier), 0)) <= rank:
+					labels.append(String(TIER_LABELS[equip_tier]))
+			return "、".join(labels) + "装备"
+		"mercenary":
+			var names: Array[String] = []
+			for set_data in shop.get("sets", []):
+				if set_data is Dictionary and int(TIER_ORDER.get(String(set_data.get("tier", "")), 0)) <= rank:
+					names.append(String(set_data.get("name_cn", "")))
+			return "、".join(names)
+		"lab":
+			var camp_labels: Array[String] = []
+			for camp_tier in CAMP_TIER_LABELS:
+				if int(TIER_ORDER.get(String(camp_tier), 0)) <= rank:
+					camp_labels.append(String(CAMP_TIER_LABELS[camp_tier]).trim_suffix("型"))
+			return "、".join(camp_labels) + "档的科技"
+	return ""
 
 
 ## 一件装备的现价：底表价钱 × 折扣，四舍五入成整数

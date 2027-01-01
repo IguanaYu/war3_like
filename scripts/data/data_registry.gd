@@ -88,6 +88,8 @@ func reload_all() -> void:
 	raw_defaults.clear()
 	load_errors = PackedStringArray()
 	constants = _read_json("constants.json")
+	# 中立建筑等级的几个数（V4-07）：不依赖别的表，读完就查
+	load_errors.append_array(validate_neutral_progress(constants.get("neutral_progress", {})))
 	DamageTable.load_table(_read_json("damage_table.json"))
 	var roster := _read_json("wc3_units_buildings.json")
 	for key in roster.get("units", {}):
@@ -472,6 +474,33 @@ func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
 				var weight = table.get(equip_tier)
 				if not _is_number(weight) or float(weight) < 0.0:
 					problems.append("equipment.json 的 drop_weights.%s.%s 必须是非负数（三档都要出现），现在是 %s" % [camp_tier, equip_tier, str(weight)])
+	return problems
+
+
+## 中立建筑等级的检查（V4-07）。doc 是 constants.json 的 neutral_progress 段。检查这些：
+##   1. level2_at、level3_at、per_minute 是数；
+##   2. 两个比例在 0 和 1 之间（含）；
+##   3. level3_at 大于 level2_at（升到 3 级的门槛要比 2 级的高）；
+##   4. per_minute 不小于 0。
+## 出错点名是哪个字段、现在是多少（照 hero 段那些检查的写法）。不依赖别的表，是静态函数
+static func validate_neutral_progress(doc: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	for field in ["level2_at", "level3_at", "per_minute"]:
+		var value = doc.get(field)
+		if not _is_number(value):
+			problems.append("constants.json 的 neutral_progress.%s 必须是数，现在是 %s" % [field, str(value)])
+	var low = doc.get("level2_at")
+	var high = doc.get("level3_at")
+	if _is_number(low) and _is_number(high):
+		if float(low) < 0.0 or float(low) > 1.0:
+			problems.append("constants.json 的 neutral_progress.level2_at 必须在 0 和 1 之间，现在是 %s" % str(low))
+		if float(high) < 0.0 or float(high) > 1.0:
+			problems.append("constants.json 的 neutral_progress.level3_at 必须在 0 和 1 之间，现在是 %s" % str(high))
+		if float(high) <= float(low):
+			problems.append("constants.json 的 neutral_progress.level3_at 必须大于 level2_at，现在是 %s（level2_at 是 %s）" % [str(high), str(low)])
+	var per_minute = doc.get("per_minute")
+	if _is_number(per_minute) and float(per_minute) < 0.0:
+		problems.append("constants.json 的 neutral_progress.per_minute 不能是负数，现在是 %s" % str(per_minute))
 	return problems
 
 

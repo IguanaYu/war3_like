@@ -354,6 +354,15 @@
      "each": {"path": "shops.mercenary.sets", "name_field": "key", "names": {"mercenaries_light": "两名步兵", "mercenaries_medium": "两名火枪手", "mercenaries_heavy": "一队混编"}},
      "effect": "live",
      "items": [{"path": "price", "name_cn": "价钱", "int": true, "min": 0}]
+    },
+    {
+     "name_cn": "中立建筑等级",
+     "effect": "live",
+     "items": [
+      {"path": "constants.neutral_progress.level2_at", "name_cn": "升到 2 级要清掉全图几成的野怪", "min": 0, "max": 1},
+      {"path": "constants.neutral_progress.level3_at", "name_cn": "升到 3 级要清掉全图几成的野怪", "min": 0, "max": 1},
+      {"path": "constants.neutral_progress.per_minute", "name_cn": "每分钟自动涨的威名", "int": true, "min": 0}
+     ]
     }
    ]
   },

@@ -91,7 +91,7 @@
   "camp_shop_heavy": {
    "key": "camp_shop_heavy", "name_cn": "英雄商店", "type": "hero_shop", "tier": "heavy",
    "xp": 320, "radius": 248, "leash_radius": 384,
-   "intro": "一家货更全的英雄商店，门口守着食人魔。",
+   "intro": "一家开在野外深处的英雄商店，门口守着食人魔。",
    "threats": ["aoe", "self"],
    "prop": "res://assets/sprites/units/nt_tavern.png",
    "guards": [{"key": "nt_ogre_lord", "count": 1}, {"key": "nt_ogre", "count": 2}],
