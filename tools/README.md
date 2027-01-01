@@ -75,7 +75,7 @@ python -I tools/combat_power.py fight "hu_footman*6,hu_priest*2" "or_grunt*6,or_
 | 开关 | 打开以后机器人做什么 | 怎么挑（都是画像参数，也能用 `--bot` 改） |
 |---|---|---|
 | `use_cards` | 学技能抽出来的技能卡三选一，选走一张（不打开就一直留着不选） | `card_pick`：`best` 金 → 蓝 → 白 / `first` 给出的次序 / `random`；`card_delay_seconds` 看多久才选（0） |
-| `use_shop` | 英雄商店开了以后买装备（钱不够、物品栏满了、商店没开都不买） | `shop_pick`：`expensive` 买得起的最贵的一件 / `cheap` 最便宜的 / `random` |
+| `use_shop` | 英雄商店开了以后买装备（钱不够、物品栏满了、商店没开、英雄已经有这件的都不买——V4-05 起同一件能重复买，机器人还是每样一件，基线可比） | `shop_pick`：`expensive` 买得起的最贵的一件 / `cheap` 最便宜的 / `random` |
 | `use_books` | 在英雄商店买升级书，买了当场用掉 | `book_pick`：`random` 随机升级书 / `point` 技能点书 |
 | `use_mercenaries` | 雇佣兵营地清掉以后，花玩家的钱给队友买兵 | 同 `shop_pick` |
 | `use_lab` | 实验室清掉以后，花玩家的钱给队友买科技 | 同 `shop_pick` |
