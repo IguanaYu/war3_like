@@ -233,7 +233,7 @@ func test_prices() -> void:
 # ---------------------------------------------------------------------------
 
 ## 中档货架没有三件流派装备；开一家重档商店以后有大法师的两件、没有山丘之王的雷霆护符；
-## 局外装备着的淬毒之刃不进货；货架按现价从便宜到贵排
+## 局外装备着的淬毒之刃也进货（V4-05 起同一件可以再买）；货架按现价从便宜到贵排
 func test_stock_rows() -> void:
 	var game = await _open_game()
 	var shops = game.shops
@@ -250,9 +250,9 @@ func test_stock_rows() -> void:
 	keys = _stock_keys(shops)
 	ok(keys.has("summon_amulet") and keys.has("frost_staff"), "重档货架有大法师的两件流派装备")
 	ok(not keys.has("thunder_amulet"), "大法师的货架没有雷霆护符（山丘之王专属）")
-	# 局外装备着的淬毒之刃不进货
+	# 局外装备着的淬毒之刃也进货（V4-05 起同一件可以再买一件；以前是不进货的）
 	SaveData.equipped = ["blade"]
-	ok(not _stock_keys(shops).has("blade"), "局外装备着的淬毒之刃不进货")
+	ok(_stock_keys(shops).has("blade"), "局外装备着的淬毒之刃也在货架上（V4-05）")
 	SaveData.equipped = []
 	# 行的内容和排序
 	var request: Dictionary = shops.hero_shop_request()
