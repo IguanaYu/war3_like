@@ -346,8 +346,9 @@ static func _is_number(value) -> bool:
 ##   5. 规则：sell_ratio 在 0 和 1 之间；overflow_gold 非负整数；pickup_radius 正数；
 ##      drop_chance_by_type 的每一项在 0 和 1 之间；drop_weights 的每个档位里三档装备都出现、
 ##      权重非负；
-##   6. 消耗品（V4-06，kind 写 consumable）：必须有 use（至少一项、数不小于 0）和
-##      stack（不小于 1 的整数）；不许有 tier、hero 和装备的效果字段；装备不许有 use、stack。
+##   6. 消耗品（V4-06，kind 写 consumable）：kind 只能不写（装备）或者写 consumable；
+##      use 是字典，键只允许 hp/mana，至少一项、每项数不小于 0；stack 是不小于 1 的整数；
+##      不许有 tier、hero 和装备的效果字段；装备不许有 use、stack。
 ## 查 hero 和 skill_mods 要用注册表的 heroes、skills（reload_all 里已先读进来），所以是实例
 ## 函数，不做规格里写的 static（V3-01、V3-03 的检查函数也是这么处理的）
 func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
@@ -371,6 +372,9 @@ func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
 		if String(item.get("short", "")).length() != 1:
 			problems.append("equipment.json 的装备 %s 的 short 必须恰好一个字，现在是 %s" % [key, str(item.get("short", ""))])
 		var kind := String(item.get("kind", ""))
+		# kind 只能不写（装备）或者写 consumable（消耗品，V4-06）：拼错的会被当成装备，游戏里没效果
+		if kind != "" and kind != "consumable":
+			problems.append("equipment.json 的装备 %s 的 kind 必须不写（装备）或者是 consumable（消耗品），现在是 %s" % [key, kind])
 		var consumable := kind == "consumable"
 		var tier := String(item.get("tier", ""))
 		if not consumable and not tiers.has(tier):
@@ -390,6 +394,8 @@ func validate_equipment_table(doc: Dictionary) -> PackedStringArray:
 				problems.append("equipment.json 的消耗品 %s 的 use 必须是至少一项的字典，现在是 %s" % [key, str(use)])
 			else:
 				for use_key in use:
+					if not ["hp", "mana"].has(String(use_key)):
+						problems.append("equipment.json 的消耗品 %s 的 use.%s 不认识，只允许 hp/mana" % [key, String(use_key)])
 					var use_value = use[use_key]
 					if not _is_number(use_value) or float(use_value) < 0.0:
 						problems.append("equipment.json 的消耗品 %s 的 use.%s 必须是不小于 0 的数，现在是 %s" % [key, String(use_key), str(use_value)])

@@ -135,7 +135,8 @@ static func unknown_keys(state: Dictionary) -> PackedStringArray:
 		if key != "" and not DataRegistry.heroes.has(key):
 			unknown.append("hero:" + key)
 		for slot in hero.get("items", []):
-			var item := String(slot)
+			# 每格是 {"key", "count"}（V4-06）；老格式（一格格的 key 字符串）也能认出来
+			var item := String(slot.get("key", "")) if slot is Dictionary else String(slot)
 			if item != "" and not DataRegistry.equipment.has(item):
 				unknown.append("items:" + item)
 	var cards: Dictionary = state.get("cards", {}) if state.get("cards", {}) is Dictionary else {}
@@ -392,6 +393,13 @@ func _capture_hero(game: Node, state: Dictionary) -> void:
 	for s in hero.skills:
 		levels.append(int(s.level))
 		cooldowns.append(float(s.cooldown_left))
+	# 物品栏 6 格都存：这一格的 key 和数量（V4-06 起药水叠格），装备格是 1、空格是 {"key": "", "count": 0}
+	var items: Array = []
+	for i in hero.items.slots.size():
+		if String(hero.items.slots[i]) == "":
+			items.append({"key": "", "count": 0})
+		else:
+			items.append({"key": String(hero.items.slots[i]), "count": maxi(int(hero.items.counts[i]), 1)})
 	state["hero"] = {
 		"key": String(hero.stats.key), "pos": _vec(hero.global_position),
 		"hp": hero.hp, "mana": hero.mana, "dead": bool(hero.dead),
@@ -402,7 +410,7 @@ func _capture_hero(game: Node, state: Dictionary) -> void:
 		"bonus": {"str": float(hero._bonus["str"]), "agi": float(hero._bonus["agi"]), "int": float(hero._bonus["int"])},
 		"respawn_bonus_seconds": hero.respawn_bonus_seconds,
 		"skill_levels": levels, "cooldowns": cooldowns,
-		"items": Array(hero.items.slots),
+		"items": items,
 	}
 
 
@@ -634,10 +642,15 @@ func _apply_hero(game: Node, state: Dictionary) -> void:
 	var cooldowns: Array = saved.get("cooldowns", [])
 	for i in mini(cooldowns.size(), hero.skills.size()):
 		hero.skills[i].cooldown_left = float(cooldowns[i])
-	# 物品栏放回去要重新生效一遍（装备的加成走 apply_all，同一个来源只登记一次）
+	# 物品栏放回去要重新生效一遍（装备的加成走 apply_all，同一个来源只登记一次）。
+	# 每格是 {"key", "count"}（V4-06）；老格式（一格格的 key 字符串）当一件一件的装备处理，
+	# 理论上版本不符在读档开头就被挡了，走不到这里，防御一下
 	var slots: Array = saved.get("items", [])
 	for i in mini(slots.size(), hero.items.slots.size()):
-		hero.items.slots[i] = String(slots[i])
+		var entry: Dictionary = slots[i] if slots[i] is Dictionary else {"key": String(slots[i]), "count": 1}
+		var slot_key := String(entry.get("key", ""))
+		hero.items.slots[i] = slot_key
+		hero.items.counts[i] = maxi(int(entry.get("count", 0)), 1) if slot_key != "" else 0
 	hero.items.apply_all()
 	# 三围最后放：天赋 / 装备的加成在上面都已经生效完了，这里用存档里的总数盖回去
 	hero.strength = float(saved.get("strength", hero.strength))

@@ -148,8 +148,12 @@ func _kept_now(game: Node) -> Dictionary:
 		if is_instance_valid(b) and not b.dead and b.player == game.ally_player():
 			buildings.append("%s@%s" % [String(b.stats.key), str(LevelSaveScript._cell_list(b.cells))])
 	buildings.sort()
+	# 物品栏照存档里的形状抄（V4-06 起每格是 {"key", "count"}）
+	var items: Array = []
+	for i in game.hero.items.slots.size():
+		items.append({"key": String(game.hero.items.slots[i]), "count": int(game.hero.items.counts[i])})
 	return {"hero_level": int(game.hero.level), "hero_xp": float(game.hero.xp),
-		"skill_points": int(game.hero.skill_points), "items": str(Array(game.hero.items.slots)),
+		"skill_points": int(game.hero.skill_points), "items": str(items),
 		"gold": int(game.wallet.gold), "cards": str(Array(game.skill_upgrades._owned)),
 		"buildings": buildings}
 

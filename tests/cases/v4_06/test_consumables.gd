@@ -105,6 +105,16 @@ func test_consumable_data_and_validation() -> void:
 		_tweaked_item("ring", func(d: Dictionary) -> void: d["use"] = {"hp": 5.0}))
 	ok(problems.size() >= 1, "装备带了 use 查出来了")
 	ok(_has_line(problems, "ring") and _has_line(problems, "use"), "点名装备和 use：%s" % str(problems))
+	# kind 拼错（会被当成装备去走后面的检查，连带报 tier 也没关系，点名 kind 就行）
+	problems = DataRegistry.validate_equipment_table(
+		_tweaked_item("potion_heal", func(d: Dictionary) -> void: d["kind"] = "consumble"))
+	ok(problems.size() >= 1, "kind 拼错查出来了")
+	ok(_has_line(problems, "potion_heal") and _has_line(problems, "kind"), "点名消耗品和 kind：%s" % str(problems))
+	# use 里写了不认识的键
+	problems = DataRegistry.validate_equipment_table(
+		_tweaked_item("potion_mana", func(d: Dictionary) -> void: d["use"] = {"foo": 5.0}))
+	ok(problems.size() >= 1, "use 里不认识的键查出来了")
+	ok(_has_line(problems, "potion_mana") and _has_line(problems, "foo"), "点名消耗品和 use 的键：%s" % str(problems))
 	# 调数值页面能改到药水的效果（立刻生效，落到数据表）
 	ok(_tuning.has_path("equipment.items[potion_heal].use.hp"), "目录里登记过：治疗药水的回血")
 	ok(not _tuning.has_path("equipment.items[ring].use.hp"), "老装备没有 use，不登记这条")
