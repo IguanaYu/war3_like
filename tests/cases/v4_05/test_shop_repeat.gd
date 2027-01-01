@@ -1,6 +1,6 @@
 extends "res://tests/support/test_case.gd"
 ## V4-05 验收（装备可以重复买，效果叠加）——商店这一半。规格：docs/plans/v4/05_装备重复买.md。
-## 同一件能反复买；货架那一行不灰、标题带“已有 N”；买不成的原因只剩“金币不够”“物品栏满了”；
+## 同一件能反复买；货架那一行不灰、第二行说明前面带“已有 N”；买不成的原因只剩“金币不够”“物品栏满了”；
 ## 局外带进来的那件也能再买；卖掉一件再买；掉落还是不掉英雄已有的。
 ## 用 main.tscn 开教学关（种子 7）。存档指到测试文件，不碰玩家的真存档。
 
@@ -103,26 +103,61 @@ func test_shelf_row_shows_how_many_owned() -> void:
 	var row := _row_of(shops, "amulet")
 	ok(not row.is_empty(), "货架上列着力量护符")
 	if not row.is_empty():
-		eq(String(row["name"]), "力量护符", "没买过：标题没有后缀")
+		eq(String(row["name"]), "力量护符", "标题是装备名")
+		eq(int(row.get("owned", -1)), 0, "没买过：owned 是 0")
 		eq(bool(row["disabled"]), false, "不灰")
 		eq(String(row["disabled_reason"]), "", "没有灰的原因")
 	eq(shops.buy("amulet"), true, "买一件")
 	row = _row_of(shops, "amulet")
 	if not row.is_empty():
-		eq(String(row["name"]), "力量护符（已有 1）", "买过一次：已有 1")
+		eq(int(row.get("owned", -1)), 1, "买过一次：owned 是 1")
 		eq(bool(row["disabled"]), false, "有了也不灰（V4-05）")
 	eq(shops.buy("amulet"), true, "再买一件")
 	row = _row_of(shops, "amulet")
 	if not row.is_empty():
-		eq(String(row["name"]), "力量护符（已有 2）", "买过两次：已有 2")
+		eq(int(row.get("owned", -1)), 2, "买过两次：owned 是 2")
+		eq(String(row["name"]), "力量护符", "标题还是装备名（后缀不放在标题里：底栏里会被截）")
 	# 别的行没有后缀
 	row = _row_of(shops, "tome")
 	if not row.is_empty():
 		eq(String(row["name"]), "智慧之书", "没买过的行没有后缀")
+		eq(int(row.get("owned", -1)), 0, "没买过的 owned 是 0")
 	# 没有“已拥有”这个灰态了：每一行的 disabled_reason 只会是这两种
 	for r in shops.hero_shop_request()["rows"]["buy"]:
 		var reason := String(r["disabled_reason"])
 		ok(reason == "" or reason == "金币不够" or reason == "物品栏满了", "行 %s 的原因“%s”是认识的那几种" % [String(r["id"]), reason])
+
+
+## 界面：开着的面板里，力量护符那一行的第二行写着“已有 2 · 力量 +6”，标题还是“过渡 · 力量护符”、没有被截。
+## 后缀不放在标题里——V3-23 的底栏里标题那一行只有二百来像素宽，放在那里会被截成“已有…”（截图查出来的）
+func test_panel_row_shows_owned_in_the_second_line() -> void:
+	var game = await _open_game()
+	var shops = game.shops
+	var hero = game.hero
+	await _clear_shop()
+	game.wallet.gold = 1000
+	eq(shops.buy("amulet"), true, "买一件")
+	eq(shops.buy("amulet"), true, "再买一件")
+	var rail = game.hud.rail
+	rail.show_shop(shops.hero_shop_request())
+	await frames(2)
+	var body: Node = rail.get_node("Panel/Box/BodyScroll/BodyBox")
+	var row: Control = body.get_node_or_null("Row_buy_amulet")
+	ok(row != null, "面板里有力量护符那一行")
+	if row == null:
+		rail.close()
+		return
+	var title: Label = row.get_node("RowInfo/RowTitleLabel")
+	var desc: Label = row.get_node("RowInfo/RowDescLabel")
+	eq(title.text, "过渡 · 力量护符", "标题是档位加名字，没有后缀")
+	eq(desc.text, "已有 2 · 力量 +6", "第二行说明的前面写着已有几件")
+	# 标题在这一行里放得下（没有被截成“…”）：量出来的宽不超过它拿到的宽
+	await tree.process_frame
+	await tree.process_frame
+	ok(title.get_theme_font("font").get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x <= title.size.x + 0.5,
+		"标题没有被截（要 %.0f 像素，有 %.0f）" % [
+			title.get_theme_font("font").get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x, title.size.x])
+	rail.close()
 
 
 func test_buy_failures() -> void:
@@ -148,7 +183,7 @@ func test_buy_failures() -> void:
 	if not row.is_empty():
 		eq(bool(row["disabled"]), true, "灰")
 		eq(String(row["disabled_reason"]), "物品栏满了", "有了、又满了：原因是物品栏满了（V4-05 起不是“已拥有”）")
-		eq(String(row["name"]), "力量护符（已有 1）", "标题带着已有几件")
+		eq(int(row.get("owned", -1)), 1, "owned 是 1")
 	eq(shops.buy("regen_ring"), false, "没有的、物品栏满：也买不成")
 
 
@@ -165,7 +200,7 @@ func test_the_carried_item_can_be_bought_again() -> void:
 	ok(not row.is_empty(), "局外带的那件也在货架上（V4-05 起不再从货架上去掉）")
 	if not row.is_empty():
 		eq(bool(row["disabled"]), false, "不灰")
-		eq(String(row["name"]), "力量护符（已有 1）", "已有 1")
+		eq(int(row.get("owned", -1)), 1, "owned 是 1")
 	eq(shops.buy("amulet"), true, "再买一件")
 	eq(hero.items.count("amulet"), 2, "两件力量护符")
 	near(hero.max_hp(), 450.0 + 300.0, 0.001, "血上限 +300")

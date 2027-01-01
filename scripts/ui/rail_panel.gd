@@ -291,7 +291,13 @@ func _build_shop_row(row_data: Dictionary, selling: bool) -> HBoxContainer:
 	title.name = "RowTitleLabel"
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info.add_child(title)
-	var desc := UITheme.label(String(row_data.get("desc", "")), UITheme.FONT_SMALL, UITheme.COLOR_DIM)
+	# 英雄已经带着几件的（V4-05 起能重复买）：写在第二行说明的前面——“已有 2 · 力量 +6”。
+	# 标题行放不下这个后缀（V3-23 的底栏里只有二百来像素宽，会被截成“已有…”）
+	var desc_text := String(row_data.get("desc", ""))
+	var owned := int(row_data.get("owned", 0))
+	if owned > 0:
+		desc_text = "已有 %d · %s" % [owned, desc_text]
+	var desc := UITheme.label(desc_text, UITheme.FONT_SMALL, UITheme.COLOR_DIM)
 	desc.name = "RowDescLabel"
 	desc.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info.add_child(desc)

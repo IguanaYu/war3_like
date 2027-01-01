@@ -223,7 +223,9 @@ func hero_shop_request() -> Dictionary:
 		var owned: int = game.hero.items.count(key)
 		request["rows"]["buy"].append({
 			"id": key,
-			"name": String(item.get("name_cn", key)) + ("（已有 %d）" % owned if owned > 0 else ""),
+			"name": String(item.get("name_cn", key)),
+			# 英雄带着几件（V4-05）：界面把它放在第二行说明的前面（标题行放不下这个后缀）
+			"owned": owned,
 			"desc": String(item.get("desc", "")),
 			"tag": String(TIER_LABELS.get(String(item.get("tier", "")), "")),
 			"tag_color": _tier_color(String(item.get("tier", ""))),
