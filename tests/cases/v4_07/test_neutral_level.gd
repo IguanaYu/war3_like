@@ -25,6 +25,7 @@ var shops = null
 ## shops 需要的假关卡：只有队伍玩家这一个方法。后面几块要什么再补什么
 class FakeGame extends Node:
 	var ally: PlayerState = null
+	var hero = null              # 空图上没有英雄；shops._hero_pos() 要读它，不给会报 invalid get
 
 	func ally_player():
 		return ally
@@ -193,3 +194,307 @@ func test_xp_and_level_math() -> void:
 	eq(shops.neutral_level(), 2, "门槛改了等级跟着变：回到 2 级")
 	_tuning.reset_value("constants.neutral_progress.level3_at", false)
 	eq(shops.neutral_level(), 3, "恢复默认回到 3 级")
+
+
+# ---------------------------------------------------------------------------
+# 第 2 块：货架按等级、升级的反馈、存读档
+# ---------------------------------------------------------------------------
+
+const LevelSaveScript := preload("res://scripts/systems/level_save.gd")
+const MAIN := preload("res://scenes/main.tscn")
+const SAVE_LEVEL := "tutorial"
+const MAIN_SAVE := "user://test_v4_07_level_save.json"
+const MAIN_DIR := "user://test_v4_07_level/"
+
+var game_inst = null                 # 开着的整关（货架和存读档那几条用）
+
+
+## 开标准关（std_shop / std_merc / std_lab 三种商店营都有，照 v3_13 的办法）
+func _open_level():
+	if game_inst != null and is_instance_valid(game_inst):
+		game_inst.free()
+	game_inst = (MAIN as PackedScene).instantiate()
+	game_inst.level_key = "standard"
+	game_inst.round_seed_override = 13
+	tree.root.add_child(game_inst)
+	await frames(3)
+	return game_inst
+
+
+## 在整关里按实例 ID 找据点
+func _main_camp(instance_id: String):
+	for camp in World.camps:
+		if is_instance_valid(camp) and String(camp.camp_instance_id) == instance_id:
+			return camp
+	return null
+
+
+## 替英雄清掉整关里的一座营地（照 v3_13 的写法）
+func _clear_main_camp(game: Node, instance_id: String) -> void:
+	var camp = _main_camp(instance_id)
+	ok(camp != null, "找到了 %s" % instance_id)
+	if camp == null:
+		return
+	var killer = World.spawn_unit("hu_footman", game.ally_player(), camp.global_position + Vector2(60, 0))
+	await frames(2)
+	for g in camp.guards.duplicate():
+		if is_instance_valid(g):
+			g.take_damage(99999.0, killer, "spell", true)
+	await frames(2)
+	ok(bool(camp.is_captured), "%s 清掉了" % instance_id)
+
+
+## 用调数值把威名拨到指定级（照规格“旧用例”那段的办法）：两个门槛都 1.0 是 1 级、
+## level2_at 0.0 + level3_at 1.0 是 2 级、level3_at 0.0 是 3 级。用完由 reset_all 还原
+func _set_level(level: int) -> void:
+	match level:
+		2:
+			ok(bool(_tuning.set_value("constants.neutral_progress.level2_at", 0.0, false)["ok"]), "2 级：level2_at 调到 0")
+			ok(bool(_tuning.set_value("constants.neutral_progress.level3_at", 1.0, false)["ok"]), "2 级：level3_at 调到 1")
+		3:
+			ok(bool(_tuning.set_value("constants.neutral_progress.level2_at", 0.0, false)["ok"]), "3 级：level2_at 调到 0")
+			ok(bool(_tuning.set_value("constants.neutral_progress.level3_at", 0.0, false)["ok"]), "3 级：level3_at 调到 0")
+		_:
+			ok(bool(_tuning.set_value("constants.neutral_progress.level2_at", 1.0, false)["ok"]), "1 级：level2_at 调到 1")
+			ok(bool(_tuning.set_value("constants.neutral_progress.level3_at", 1.0, false)["ok"]), "1 级：level3_at 调到 1")
+
+
+func _shelf_ids(request: Dictionary) -> Array:
+	var ids: Array = []
+	for row in request["rows"]["buy"]:
+		ids.append(String(row["id"]))
+	return ids
+
+
+## 英雄商店按等级：1 级只有过渡装备（药水在最前面、书在最后）、买不了功能装备；
+## 2 级多出功能装备；3 级多出大法师的两件流派装备（雷霆护符不列）、买得动了
+func test_hero_shelf_follows_level() -> void:
+	var game = await _open_level()
+	shops = game.shops
+	var hero = game.hero
+	await _clear_main_camp(game, "std_shop")
+	game.wallet.gold = 2000
+	_set_level(1)
+	eq(shops.neutral_level(), 1, "调数值拨到 1 级（前置）")
+	var request: Dictionary = shops.hero_shop_request()
+	var ids := _shelf_ids(request)
+	ok(ids.has("amulet") and ids.has("blade"), "1 级货架上有过渡装备")
+	ok(not ids.has("speed_boots"), "1 级没有功能装备")
+	ok(ids.has("potion_heal") and ids.has("potion_mana"), "药水一直都在")
+	eq(ids.find("potion_heal"), 0, "药水排在最前面")
+	eq(String(ids[ids.size() - 1]), "book_point", "书排在最后")
+	eq(int(request["level"]), 1, "请求里带着等级")
+	ok(String(request["level_tip"]).contains("再"), "提示里写着还差多少：%s" % String(request["level_tip"]))
+	ok(not shops.buy("speed_boots"), "1 级买不了功能装备")
+	# 2 级：多出功能装备
+	_set_level(2)
+	eq(shops.neutral_level(), 2, "调数值拨到 2 级（前置）")
+	ids = _shelf_ids(shops.hero_shop_request())
+	ok(ids.has("speed_boots"), "2 级货架上有了功能装备")
+	# 3 级：大法师的两件流派装备（雷霆护符不列）、买得动功能装备
+	_set_level(3)
+	eq(shops.neutral_level(), 3, "调数值拨到 3 级（前置）")
+	request = shops.hero_shop_request()
+	ids = _shelf_ids(request)
+	ok(ids.has("summon_amulet") and ids.has("frost_staff"), "3 级有大法师的两件流派装备")
+	ok(not ids.has("thunder_amulet"), "雷霆护符是山丘之王的，大法师的货架不列")
+	eq(String(request["level_tip"]), "威名：现在 3 级，已是最高级", "满级的提示")
+	ok(shops.buy("speed_boots"), "3 级能买功能装备")
+	ok(hero.items.has_item("speed_boots"), "买到了（前置确认）")
+	_tuning.reset_all()
+	game_inst.free()
+	game_inst = null
+	shops = null
+
+
+## 雇佣兵和实验室按等级：1 级只有轻档的一套 / 轻档科技（买不了中档的）；
+## 2 级多“两名火枪手”和中档科技；3 级多“一队混编”、五类 18 张全有
+func test_merc_and_lab_shelf_follows_level() -> void:
+	var game = await _open_level()
+	shops = game.shops
+	await _clear_main_camp(game, "std_merc")
+	await _clear_main_camp(game, "std_lab")
+	game.wallet.gold = 2000
+	_set_level(1)
+	eq(shops.neutral_level(), 1, "调数值拨到 1 级（前置）")
+	eq(_shelf_ids(shops.mercenary_request()), ["mercenaries_light"], "1 级雇佣兵只有“两名步兵”")
+	ok(not shops.buy_mercenaries("mercenaries_medium"), "1 级买不了中档的两名火枪手")
+	var lab_ids := _shelf_ids(shops.lab_request())
+	for key in ["kobold_barracks", "recruiting_post", "extra_workers_2"]:
+		ok(lab_ids.has(key), "1 级实验室有轻档科技 %s" % key)
+	for key in ["field_infirmary", "armory", "gather_10"]:
+		ok(not lab_ids.has(key), "1 级实验室没有中档科技 %s" % key)
+	ok(not shops.buy_tech("armory"), "1 级买不了中档的科技")
+	# 2 级：多“两名火枪手”、中档科技
+	_set_level(2)
+	var ids := _shelf_ids(shops.mercenary_request())
+	ok(ids.has("mercenaries_light") and ids.has("mercenaries_medium"), "2 级多了两名火枪手")
+	ok(not ids.has("mercenaries_heavy"), "2 级还没有一队混编")
+	lab_ids = _shelf_ids(shops.lab_request())
+	ok(lab_ids.has("armory"), "2 级有了中档科技")
+	ok(not lab_ids.has("siege_workshop"), "2 级还没有重档科技")
+	# 3 级：多“一队混编”、重档科技，五类 18 张全有
+	_set_level(3)
+	ids = _shelf_ids(shops.mercenary_request())
+	ok(ids.has("mercenaries_heavy"), "3 级多了一队混编")
+	lab_ids = _shelf_ids(shops.lab_request())
+	ok(lab_ids.has("siege_workshop"), "3 级有了重档科技")
+	eq(lab_ids.size(), 18, "3 级五类的 18 张全在货架上")
+	_tuning.reset_all()
+	game_inst.free()
+	game_inst = null
+	shops = null
+
+
+## 升级的反馈：清营升到 2 级发一张卡（三行：没开门的写“开门以后卖：…”）、一条 alert、
+## state_changed 一次；再清营没升级不发；光靠每分钟的自动涨到 2 级也发
+func test_level_up_announces_once() -> void:
+	_fresh_world()
+	_open_shops()
+	var camps: Array = await _make_camps(4)
+	var cards: Array = []
+	var alerts: Array = []
+	var changes: Array = []
+	listen(EventBus.battle_feedback, func(payload: Dictionary) -> void:
+		if String(payload.get("kind", "")) == "neutral_level_up":
+			cards.append(payload))
+	listen(EventBus.alert, func(message: String, _pos: Vector2) -> void: alerts.append(String(message)))
+	# state_changed 是这一局对象上的信号：手动连、段末手动断（shops 会被 _fresh_world 释放，
+	# 留到 teardown 的 is_connected 会报错——v3_19 的教训）
+	var on_change := func() -> void: changes.append(1)
+	shops.state_changed.connect(on_change)
+	eq(shops.neutral_level(), 1, "开局 1 级（前置）")
+	# 清一座：140 达到 2 级门槛，清营那一帧就发
+	await _clear_camp(camps[0], ally)
+	eq(cards.size(), 1, "升到 2 级发了一张卡")
+	if cards.size() == 1:
+		var card: Dictionary = cards[0]
+		eq(String(card["title"]), "威名升到 2 级", "卡的标题")
+		eq(String(card["source_id"]), "neutral_level:2", "卡的来源")
+		var lines: Array = card["lines"]
+		eq(lines.size(), 3, "卡里三家各一行")
+		if lines.size() == 3:
+			eq(String(lines[0]["label"]), "英雄商店", "第一行是英雄商店")
+			eq(String(lines[0]["text"]), "开门以后卖：功能装备", "没开门的写开门以后卖")
+			eq(String(lines[1]["text"]), "开门以后卖：两名火枪手", "雇佣兵那行")
+			eq(String(lines[2]["text"]), "开门以后卖：中档的科技", "实验室那行")
+	eq(alerts.size(), 1, "发了一条提示")
+	if alerts.size() == 1:
+		eq(alerts[0], "威名升到 2 级：中立建筑的货更全了（右下角）", "提示的文字")
+	eq(changes.size(), 1, "state_changed 发了一次")
+	# 再清一座（280 还没到 336）：不升级，什么都不发
+	var before_cards: int = cards.size()
+	await _clear_camp(camps[1], ally)
+	eq(shops.neutral_level(), 2, "还是 2 级（前置）")
+	eq(cards.size(), before_cards, "没升级就没有新卡")
+	eq(alerts.size(), 1, "没有新提示")
+	eq(changes.size(), 1, "没有新通知")
+	shops.state_changed.disconnect(on_change)   # 释放它以前断开（下一段 _fresh_world 会 free）
+	# 光靠每分钟的自动涨到 2 级也发：重开一段（重置以后是 1 级），把表拨到 500 秒（8 分钟 160 经验）
+	_fresh_world()
+	_open_shops()
+	camps = await _make_camps(4)
+	var cards_before: int = cards.size()
+	eq(shops.neutral_level(), 1, "重开一段回到 1 级（前置）")
+	GameClock.now = 500.0
+	await frames(3)
+	eq(shops.neutral_level(), 2, "500 秒的自动经验（8 × 20 = 160）过了 2 级门槛")
+	eq(cards.size(), cards_before + 1, "自动涨上来的升级也发了一张卡")
+	eq(String(cards[cards.size() - 1]["source_id"]), "neutral_level:2", "来源还是 neutral_level:2")
+
+
+## 存读档：2 级时存了再读，等级还是 2（从营地和时间现算）、不发“威名升级”卡；
+## 把存档里的 shops 段删掉再读（V4-06 及以前的档就是这样的）也一样
+func test_save_and_load_keeps_level_quiet() -> void:
+	var save_path: String = SaveData.file_path
+	SaveData.file_path = MAIN_SAVE
+	SaveData.reset()
+	var old_dir: String = LevelSaveScript.dir
+	LevelSaveScript.dir = MAIN_DIR
+	DirAccess.make_dir_recursive_absolute(MAIN_DIR)
+	LevelSaveScript.erase(SAVE_LEVEL)
+	# 开教学关，替英雄清两座营（各 140，280 >= 2 级门槛 255）
+	var game = (MAIN as PackedScene).instantiate()
+	game.level_key = SAVE_LEVEL
+	game.round_seed_override = 7
+	tree.root.add_child(game)
+	await frames(3)
+	await _clear_main_camp(game, "tutorial_shop")
+	await _clear_main_camp(game, "tutorial_west")
+	eq(game.shops.neutral_level(), 2, "清掉两座营到 2 级（前置）")
+	# 从这里开始记卡：前面清营升到 2 级的那张（活着的一局里发的）不算在“读档发不发”的账里
+	var cards: Array = []
+	listen(EventBus.battle_feedback, func(payload: Dictionary) -> void:
+		if String(payload.get("kind", "")) == "neutral_level_up":
+			cards.append(payload))
+	GameClock.now = 30.0
+	var state: Dictionary = LevelSaveScript.new().capture(game)
+	ok(bool(state.has("shops")), "存档里有 shops 这一段（前置）")
+	ok(LevelSaveScript.write(SAVE_LEVEL, state, "manual"), "档写到本地了")
+	game.free()
+	World.reset()
+	GameClock.reset()
+	# 读档：等级现算回来，不发卡
+	game = (MAIN as PackedScene).instantiate()
+	game.level_key = SAVE_LEVEL
+	game.round_seed_override = 7
+	game.saved_state = state
+	tree.root.add_child(game)
+	await frames(3)
+	await seconds(2)   # 读档以后的每秒检查跑几轮
+	eq(game.shops.neutral_level(), 2, "读档以后等级还是 2")
+	eq(cards.size(), 0, "读档不发“威名升级”卡")
+	game.free()
+	World.reset()
+	GameClock.reset()
+	# 把 shops 段删掉再读（V4-06 及以前的档）
+	LevelSaveScript.erase(SAVE_LEVEL)
+	state.erase("shops")
+	ok(LevelSaveScript.write(SAVE_LEVEL, state, "manual"), "没有 shops 段的档写到本地了")
+	game = (MAIN as PackedScene).instantiate()
+	game.level_key = SAVE_LEVEL
+	game.round_seed_override = 7
+	game.saved_state = state
+	tree.root.add_child(game)
+	await frames(3)
+	await seconds(2)
+	eq(game.shops.neutral_level(), 2, "没有 shops 段：等级还是 2")
+	eq(cards.size(), 0, "没有 shops 段：读档也不发卡")
+	game.free()
+	World.reset()
+	GameClock.reset()
+	LevelSaveScript.erase(SAVE_LEVEL)
+	LevelSaveScript.dir = old_dir
+	SaveData.file_path = save_path
+	SaveData.load_data()
+
+
+## 三家都开着门时升级：卡里三行都写“货更全了：…”（上面那条查的是没开门的“开门以后卖：…”）；
+## 从 1 级一下拨到 3 级是跨两级，逐级各发一张（主对话审查时补的）
+func test_level_up_card_for_open_shops() -> void:
+	var game = await _open_level()
+	shops = game.shops
+	await _clear_main_camp(game, "std_shop")
+	await _clear_main_camp(game, "std_merc")
+	await _clear_main_camp(game, "std_lab")
+	_set_level(1)
+	eq(shops.neutral_level(), 1, "拨到 1 级（前置）")
+	await frames(3)   # 让每秒的查先跑一轮，把上报的等级对齐到 1
+	var cards: Array = []
+	listen(EventBus.battle_feedback, func(payload: Dictionary) -> void:
+		if String(payload.get("kind", "")) == "neutral_level_up":
+			cards.append(payload))
+	_set_level(3)   # 门槛归零：一下到 3 级，下一次每秒的查发现跨了两级
+	await frames(75)   # 过 1 秒多一点
+	eq(cards.size(), 2, "跨两级发了两张卡（2 级、3 级各一张）")
+	for i in mini(cards.size(), 2):
+		eq(String(cards[i]["source_id"]), "neutral_level:%d" % (i + 2), "第 %d 张是升到 %d 级" % [i + 1, i + 2])
+		var lines: Array = cards[i]["lines"]
+		if lines.size() == 3:
+			eq(String(lines[0]["text"]), "货更全了：%s" % ("功能装备" if i == 0 else "流派装备"), "第 %d 张的英雄商店那行" % (i + 1))
+			eq(String(lines[1]["text"]), "货更全了：%s" % ("两名火枪手" if i == 0 else "一队混编"), "第 %d 张的雇佣兵那行" % (i + 1))
+			eq(String(lines[2]["text"]), "货更全了：%s" % ("中档的科技" if i == 0 else "重档的科技"), "第 %d 张的实验室那行" % (i + 1))
+	_tuning.reset_all()
+	game_inst.free()
+	game_inst = null
+	shops = null

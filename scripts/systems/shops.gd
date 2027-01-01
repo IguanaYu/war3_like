@@ -27,11 +27,14 @@ var _finished := false
 var _buys := 0                    # 本局第几次购买（战报来源用，连买同名也不合并）
 var _sells := 0                   # 本局第几次卖出
 var _reported_level := 1          # 上次报过的中立建筑等级（V4-07；升级战报在第 2 块，先立着）
+var _next_level_check_at: float = 0.0   # 下一次查升级的时间（每秒查一次，V4-07）
+var _level_aligned := false       # 开局的第一次查先悄悄对齐一次（V4-07）：configure 跑在营地放回以前，那会儿算不出真等级
 
 
 func configure(game_node: Node) -> void:
 	game = game_node
 	_reported_level = 1
+	_level_aligned = false
 	EventBus.camp_captured.connect(_on_camp_captured)
 	EventBus.camp_capture_rewards.connect(_on_camp_capture_rewards)
 
@@ -148,9 +151,10 @@ func stock_summary(shop_type: String) -> String:
 	var rank := int(TIER_ORDER.get(level_tier(), 2))
 	match shop_type:
 		"hero_shop":
+			var keys: Array = TIER_LABELS.keys()   # 装备档位的从低到高（transitional < functional < school）
 			var labels: Array[String] = []
-			for equip_tier in TIER_LABELS:
-				if int(TIER_ORDER.get(String(equip_tier), 0)) <= rank:
+			for equip_tier in keys:
+				if keys.find(String(equip_tier)) <= rank:
 					labels.append(String(TIER_LABELS[equip_tier]))
 			return "、".join(labels) + "装备"
 		"mercenary":
@@ -165,6 +169,90 @@ func stock_summary(shop_type: String) -> String:
 				if int(TIER_ORDER.get(String(camp_tier), 0)) <= rank:
 					camp_labels.append(String(CAMP_TIER_LABELS[camp_tier]).trim_suffix("型"))
 			return "、".join(camp_labels) + "档的科技"
+	return ""
+
+
+## 抽屉标题的悬停提示（V4-07）：现在几级、还差多少升下一级；满级一句
+func _level_tip() -> String:
+	var level := neutral_level()
+	if level >= 3:
+		return "威名：现在 3 级，已是最高级"
+	return "威名：清掉野怪得经验，每分钟也涨一点。现在 %d 级，再 %d 升 %d 级" % [level, next_level_need(), level + 1]
+
+
+## 每帧想一想该不该报“威名升级”（V4-07）：照 hud.gd 的节流，每 1 秒查一次；
+## 清掉营地的那一下（_on_camp_captured）也会立刻查。finish_match() 里停
+func _physics_process(_delta: float) -> void:
+	if _finished or game == null or not is_instance_valid(game):
+		return
+	if not _level_aligned:
+		# 第一次查先悄悄对齐（不发卡）：读档时营地是这一帧以前才放回的，configure 那会儿算不出真等级；
+		# 老档没有 shops 这一段时 restore() 也不会被调到，靠这里对齐
+		_level_aligned = true
+		_reported_level = neutral_level()
+		return
+	if GameClock.now < _next_level_check_at:
+		return
+	_next_level_check_at = GameClock.now + 1.0
+	_check_level_up()
+
+
+## 威名的等级比上次报过的高了：发战报卡（三家各一行）、发提示、通知界面，记下新等级。
+## 降了（调数值把门槛改高）只悄悄改，不发东西；再涨回去时会照常报
+func _check_level_up() -> void:
+	var level := neutral_level()
+	if level == _reported_level:
+		return
+	if level < _reported_level:
+		_reported_level = level
+		return
+	for grown in range(_reported_level + 1, level + 1):
+		EventBus.battle_feedback.emit({
+			"kind": "neutral_level_up",
+			"title": "威名升到 %d 级" % grown,
+			"source_id": "neutral_level:%d" % grown,
+			"world_pos": _hero_pos(),
+			"lines": [
+				{"audience": "hero", "label": "英雄商店", "text": _shop_level_line("hero_shop", grown)},
+				{"audience": "hero", "label": "雇佣兵营地", "text": _shop_level_line("mercenary", grown)},
+				{"audience": "hero", "label": "地精实验室", "text": _shop_level_line("lab", grown)},
+			],
+		})
+	EventBus.alert.emit("威名升到 %d 级：中立建筑的货更全了（右下角）" % level, _hero_pos())
+	state_changed.emit()
+	_reported_level = level
+
+
+## 升级卡里一家店的那行：开着门的写“货更全了：这一级新放开的”，没开门的写“开门以后卖：…”
+func _shop_level_line(shop_type: String, level: int) -> String:
+	var text := _new_unlock_text(shop_type, level)
+	if is_open(shop_type):
+		return "货更全了：%s" % text
+	return "开门以后卖：%s" % text
+
+
+## 这一级新放开的东西（V4-07）：英雄商店 2 级“功能装备”、3 级“流派装备”；
+## 雇佣兵按套装的名字（2 级“两名火枪手”、3 级“一队混编”）；实验室 2 级“中档的科技”、3 级“重档的科技”
+func _new_unlock_text(shop_type: String, level: int) -> String:
+	var rank := level - 1
+	match shop_type:
+		"hero_shop":
+			var keys: Array = TIER_LABELS.keys()   # 装备档位的从低到高（transitional < functional < school）
+			var labels: Array[String] = []
+			for equip_tier in keys:
+				if keys.find(String(equip_tier)) == rank:
+					labels.append(String(TIER_LABELS[equip_tier]))
+			return "、".join(labels) + "装备"
+		"mercenary":
+			var names: Array[String] = []
+			for set_data in DataRegistry.get_shop("mercenary").get("sets", []):
+				if set_data is Dictionary and int(TIER_ORDER.get(String(set_data.get("tier", "")), 0)) == rank:
+					names.append(String(set_data.get("name_cn", "")))
+			return "、".join(names)
+		"lab":
+			for camp_tier in CAMP_TIER_LABELS:
+				if int(TIER_ORDER.get(String(camp_tier), 0)) == rank:
+					return "%s档的科技" % String(CAMP_TIER_LABELS[camp_tier]).trim_suffix("型")
 	return ""
 
 
@@ -233,9 +321,9 @@ func buy(item_key: String) -> bool:
 		})
 		state_changed.emit()
 		return true
-	# stock_tiers 里写的是装备档位（transitional / functional / school），不是装备 key：
-	# 这一件的档位不在货架的档位里就是没货
-	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(best_tier("hero_shop"), [])
+	# stock_tiers 的键是中立建筑的等级（V4-07，light/medium/heavy = 1/2/3 级），不是装备 key：
+	# 这一件的档位不在现在的等级货架里就是没货
+	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(level_tier(), [])
 	if not stock.has(String(item.get("tier", ""))):
 		return false
 	var owner := String(item.get("hero", ""))
@@ -310,11 +398,14 @@ func sell(slot: int) -> bool:
 	return true
 
 
-## 抽屉要的纯数据（只读，不改世界）。商店没开时"买"的行是空的
+## 抽屉要的纯数据（只读，不改世界）。商店没开时"买"的行是空的。
+## 卖哪几档装备看中立建筑的等级（V4-07），清掉商店营只管开门
 func hero_shop_request() -> Dictionary:
 	var request := {
 		"title": "英雄商店",
 		"wallet": 0,
+		"level": neutral_level(),
+		"level_tip": _level_tip(),
 		"tabs": [{"id": "buy", "label": "买装备"}, {"id": "sell", "label": "卖装备"}],
 		"rows": {"buy": [], "sell": []},
 		"footer_text": _footer_text(),
@@ -322,8 +413,7 @@ func hero_shop_request() -> Dictionary:
 	if game == null or game.wallet == null or game.hero == null or not is_instance_valid(game.hero):
 		return request
 	request["wallet"] = game.wallet.gold
-	var tier := best_tier("hero_shop")
-	if tier == "":
+	if not is_open("hero_shop"):
 		return request
 	# 消耗品（V4-06）：不受货架档位限制，商店一开门就有；按现价从便宜到贵。
 	# 排在货架最前面：V3-23 的抽屉一屏只看得到两行，最常买的要第一眼就看到。灰的原因只有"金币不够""物品栏满了"（放不进，含叠满）
@@ -355,9 +445,9 @@ func hero_shop_request() -> Dictionary:
 			"disabled": disabled,
 			"disabled_reason": reason,
 		})
-	# "买"：货架上那几档的装备（stock_tiers 写的是装备档位），去掉英雄用不了的（hero 不符）；
+	# "买"：这一级货架上的装备（stock_tiers 的键是中立建筑的等级，V4-07），去掉英雄用不了的（hero 不符）；
 	# 按现价从便宜到贵，排在药水后面。V4-05 起同一件可以反复买：已经有了的不灰，第二行说明的前面写“已有 N”
-	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(tier, [])
+	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(level_tier(), [])
 	var candidates: Array = []
 	for key in DataRegistry.equipment:
 		var item: Dictionary = DataRegistry.equipment[key]
@@ -431,7 +521,8 @@ func hero_shop_request() -> Dictionary:
 
 
 ## 买一套雇佣兵（V3-13）：花玩家的钱，成套的兵立刻加进队友的军队，不占人口，可以反复买。
-## 商店开着、有这一套、钱够就行。钱不够返回 false（原因由界面从 mercenary_request() 的行里读）
+## 商店开着、有这一套、这一套的档位不高于中立建筑的等级（V4-07）、钱够就行。
+## 钱不够 / 没开门返回 false（原因由界面从 mercenary_request() 的行里读）
 func buy_mercenaries(set_key: String) -> bool:
 	if _finished or game == null:
 		return false
@@ -439,6 +530,8 @@ func buy_mercenaries(set_key: String) -> bool:
 		return false
 	var set_data := _mercenary_set(set_key)
 	if set_data.is_empty():
+		return false
+	if int(TIER_ORDER.get(String(set_data.get("tier", "")), 0)) > int(TIER_ORDER.get(level_tier(), 2)):
 		return false
 	var price := _mult_price(float(set_data.get("price", 0)))
 	var before: int = game.wallet.gold
@@ -474,7 +567,7 @@ func buy_tech(tech_key: String) -> bool:
 	if not DataRegistry.get_shop("lab").get("sells_categories", []).has(String(tech.get("category", ""))):
 		return false
 	var tier_rank := int(TIER_ORDER.get(String(tech.get("tier", "")), -1))
-	if tier_rank < 0 or tier_rank > int(TIER_ORDER.get(best_tier("lab"), -1)):
+	if tier_rank < 0 or tier_rank > int(TIER_ORDER.get(level_tier(), -1)):
 		return false
 	if not game.ally_techs.is_available(tech_key):
 		return false
@@ -490,11 +583,13 @@ func buy_tech(tech_key: String) -> bool:
 
 
 ## 抽屉要的纯数据：雇佣兵营地（V3-13，只读，不改世界）。没开门时"买兵"的行是空的；
-## 开着时三套按现价从便宜到贵排，钱不够的那套灰着
+## 开着时档位不高于中立建筑等级的那几套（V4-07）按现价从便宜到贵排，钱不够的那套灰着
 func mercenary_request() -> Dictionary:
 	var request := {
 		"title": "雇佣兵营地",
 		"wallet": 0,
+		"level": neutral_level(),
+		"level_tip": _level_tip(),
 		"tabs": [{"id": "buy", "label": "买兵"}],
 		"rows": {"buy": []},
 		"footer_text": "买了立刻到，不占人口",
@@ -504,9 +599,10 @@ func mercenary_request() -> Dictionary:
 	request["wallet"] = game.wallet.gold
 	if not is_open("mercenary"):
 		return request
+	var level_rank := int(TIER_ORDER.get(level_tier(), 2))
 	var sets: Array = []
 	for entry in DataRegistry.get_shop("mercenary").get("sets", []):
-		if entry is Dictionary:
+		if entry is Dictionary and int(TIER_ORDER.get(String(entry.get("tier", "")), 0)) <= level_rank:
 			sets.append(entry)
 	sets.sort_custom(func(a, b): return _mult_price(float(a.get("price", 0))) < _mult_price(float(b.get("price", 0))))
 	for set_data in sets:
@@ -527,13 +623,15 @@ func mercenary_request() -> Dictionary:
 	return request
 
 
-## 抽屉要的纯数据：地精实验室（V3-13）。能卖的科技（类别在货单里、档位不高于实验室）
+## 抽屉要的纯数据：地精实验室（V3-13）。能卖的科技（类别在货单里、档位不高于中立建筑的等级，V4-07）
 ## 按现价从便宜到贵排；说明后面带一句花费（队友照样要出建造费）；
 ## 拿过的、前置没满足的、天赋没买的、钱不够的灰着，原因写明
 func lab_request() -> Dictionary:
 	var request := {
 		"title": "地精实验室",
 		"wallet": 0,
+		"level": neutral_level(),
+		"level_tip": _level_tip(),
 		"tabs": [{"id": "buy", "label": "买科技"}],
 		"rows": {"buy": []},
 		"footer_text": "买下的科技队友照样要出建造费",
@@ -545,7 +643,7 @@ func lab_request() -> Dictionary:
 	if not is_open("lab"):
 		return request
 	var sells: Array = DataRegistry.get_shop("lab").get("sells_categories", [])
-	var tier_rank := int(TIER_ORDER.get(best_tier("lab"), -1))
+	var tier_rank := int(TIER_ORDER.get(level_tier(), -1))
 	var candidates: Array = []
 	for key in DataRegistry.ally_techs:
 		var tech: Dictionary = DataRegistry.ally_techs[key]
@@ -576,7 +674,7 @@ func lab_request() -> Dictionary:
 	return request
 
 
-## 关卡结束：断开信号、停物理处理（这个系统没有每帧逻辑），之后不再买卖
+## 关卡结束：断开信号、停每帧的升级检查，之后不再买卖
 func finish_match() -> void:
 	set_physics_process(false)
 	_finished = true
@@ -597,15 +695,18 @@ func snapshot() -> Dictionary:
 	return {"opened": opened, "buys": _buys, "sells": _sells}
 
 
-## 读档照着放回去
+## 读档照着放回去。末尾把上次报过的等级设成现在算出来的（营地归属和时间在读档时都已恢复，
+## V4-07）：读档不发“升级”卡；V4-06 及以前的档没有这一段（data 是空的），等级一样现算
 func restore(data: Dictionary) -> void:
 	if data.is_empty():
+		_reported_level = neutral_level()
 		return
 	_opened = {}
 	for shop_type in data.get("opened", []):
 		_opened[String(shop_type)] = true
 	_buys = int(data.get("buys", 0))
 	_sells = int(data.get("sells", 0))
+	_reported_level = neutral_level()
 
 
 # ---------------------------------------------------------------------------
@@ -635,6 +736,7 @@ func _book_of(book_key: String) -> Dictionary:
 func _on_camp_captured(camp) -> void:
 	if _finished or camp == null or not is_instance_valid(camp):
 		return
+	_check_level_up()   # 哪种营地清掉了都可能升级（V4-07），不用等下一次每秒的查
 	if _shop_of(String(camp.camp_type)) == "":
 		return
 	state_changed.emit()

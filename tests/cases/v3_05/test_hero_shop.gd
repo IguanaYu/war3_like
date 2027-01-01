@@ -249,6 +249,10 @@ func test_stock_rows() -> void:
 	await frames(1)
 	await _clear_camp(heavy)
 	eq(shops.best_tier("hero_shop"), "heavy", "重档开门后货架升到 heavy")
+	# V4-07：货架改看中立建筑的等级，清掉重档商店营不再直接三档全卖——
+	# best_tier 的断言留着（它还管开没开门），货架用调数值把威名拨到 3 级
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level2_at", 0.0, false)
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level3_at", 0.0, false)
 	keys = _stock_keys(shops)
 	ok(keys.has("summon_amulet") and keys.has("frost_staff"), "重档货架有大法师的两件流派装备")
 	ok(not keys.has("thunder_amulet"), "大法师的货架没有雷霆护符（山丘之王专属）")
@@ -296,6 +300,9 @@ func test_stock_rows_for_mountain_king() -> void:
 	await frames(1)
 	await _clear_camp(heavy)
 	eq(shops.best_tier("hero_shop"), "heavy", "重档开门")
+	# V4-07：货架看中立建筑的等级，清掉重档商店营不再直接三档全卖——拨到 3 级（best_tier 断言留着）
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level2_at", 0.0, false)
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level3_at", 0.0, false)
 	var keys := _stock_keys(shops)
 	ok(keys.has("thunder_amulet"), "山丘之王的货架有雷霆护符")
 	ok(not keys.has("summon_amulet"), "没有大法师的召唤护符")
@@ -432,6 +439,9 @@ func test_sell_then_buy_when_full() -> void:
 	var shops = game.shops
 	var hero = game.hero
 	await _clear_shop()
+	# V4-07：货架看中立建筑的等级——这里查的是“物品栏满了”这个门，把等级拨到 3，恢复戒指才在货架上
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level2_at", 0.0, false)
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level3_at", 0.0, false)
 	for key in ["amulet", "tome", "boots", "ring", "sapphire", "blade"]:
 		ok(hero.items.add(key), "物品栏放进一件：%s" % key)
 	game.wallet.gold = 300

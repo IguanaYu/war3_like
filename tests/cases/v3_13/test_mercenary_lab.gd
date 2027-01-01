@@ -50,6 +50,10 @@ func _open_game(level_key: String = "standard"):
 	game_inst.round_seed_override = 13
 	tree.root.add_child(game_inst)
 	await frames(3)
+	# V4-07：货架改看中立建筑的等级（清掉商店营只管开门）。这个文件的老前提是“清掉就三档全卖”，
+	# 统一用调数值把威名拨到 3 级（收尾的 reset_all 还原）
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level2_at", 0.0, false)
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level3_at", 0.0, false)
 	return game_inst
 
 
@@ -440,11 +444,15 @@ func test_tier_gate() -> void:
 	eq(shops.best_tier("lab"), "heavy", "std_lab 是重档")
 	lab.tier = "medium"
 	eq(shops.best_tier("lab"), "medium", "改成中档")
+	# V4-07：货架不再看营地自己的档位，看中立建筑的等级（best_tier 的断言留着，开没开门还靠它）。
+	# 档位门改成了等级门：2 级卖中档、不卖重档
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level2_at", 0.0, false)
+	tree.root.get_node("Tuning").set_value("constants.neutral_progress.level3_at", 1.0, false)
 	var ids := _shelf_ids(shops.lab_request())
-	ok(not ids.has("siege_workshop"), "重档的攻城器械所不在货架")
-	ok(not ids.has("gather_20"), "重档的采集 +20% 不在货架")
-	ok(ids.has("armory"), "中档的军械工坊还在")
-	ok(ids.has("kobold_barracks"), "轻档的狗头人营房还在")
+	ok(not ids.has("siege_workshop"), "2 级货架没有重档的攻城器械所")
+	ok(not ids.has("gather_20"), "2 级货架没有重档的采集 +20%")
+	ok(ids.has("armory"), "2 级货架有中档的军械工坊")
+	ok(ids.has("kobold_barracks"), "2 级货架有轻档的狗头人营房")
 	lab.tier = "heavy"
 
 

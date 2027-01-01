@@ -105,15 +105,18 @@ func _trace_rows(kind: String) -> Array:
 	return rows
 
 
-## 一家商店货架上不灰的行里最贵（或最便宜）的价钱；英雄商店不算升级书；没有返回 -1
+## 一家商店货架上不灰的行里最贵（或最便宜）的价钱；英雄商店不算升级书和药水（V4-06 起药水
+## 在装备表里、但归 use_potions 管，机器人买装备不碰它）；没有返回 -1
 func _shelf_price(shop_type: String, cheapest: bool) -> int:
 	var request: Dictionary = game.shops.call("%s_request" % shop_type)
 	var best := -1
 	for row in request["rows"]["buy"]:
 		if bool(row["disabled"]):
 			continue
-		if shop_type == "hero_shop" and DataRegistry.get_equipment(String(row["id"])).is_empty():
-			continue
+		if shop_type == "hero_shop":
+			var item: Dictionary = DataRegistry.get_equipment(String(row["id"]))
+			if item.is_empty() or String(item.get("kind", "")) == "consumable":
+				continue
 		var price := int(String(row["price_text"]).split(" ")[0])
 		var better := price > best if not cheapest else price < best
 		if best < 0 or better:
@@ -394,7 +397,14 @@ func test_buys_and_drinks_potions() -> void:
 	await _clear_camp(_find_camp("tutorial_shop"))
 	for key in ["amulet", "tome", "boots", "ring", "sapphire", "blade", "regen_ring", "robe", "guard_ring", "speed_boots"]:
 		ok(bool(tuning.set_value("equipment.items[%s].price" % key, 200.0, false)["ok"]), "把 %s 涨到 200 金" % key)
-	eq(_shelf_price("hero_shop", true), 100, "货架上最便宜的是治疗药水（100 金）")
+	var cheapest := -1
+	for row in game.shops.hero_shop_request()["rows"]["buy"]:
+		if bool(row["disabled"]):
+			continue
+		var price := int(String(row["price_text"]).split(" ")[0])
+		if cheapest < 0 or price < cheapest:
+			cheapest = price
+	eq(cheapest, 100, "货架上最便宜的是治疗药水（100 金）")
 	_attach_bot(_profile("expert", {"use_shop": true, "use_potions": false, "shop_pick": "cheap", "route": "stay"}))
 	await seconds(2)
 	eq(game.hero.items.count("potion_heal"), 0, "装备再贵，use_shop 也不买治疗药水")
