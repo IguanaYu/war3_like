@@ -1,6 +1,6 @@
 extends "res://tests/support/test_case.gd"
 ## V4-06 验收（消耗品）——商店这一半。规格：docs/plans/v4/06_消耗品.md 第 4 节 shops.gd。
-## 货架上一直挂着两种药水（不受档位限制，轻档也卖；排在装备后面、升级书前面）；
+## 货架上一直挂着两种药水（不受档位限制，中档、重档都卖；排在货架最前面，装备前面）；
 ## 买了往已有的一格里叠，一格最多 5 个；灰的原因只有“金币不够”“物品栏满了”；
 ## 卖页不列药水（药水不回收）。界面和点格子用是下一块。
 ## 用 main.tscn 开教学关（种子 7，照 v4_05 的写法），清掉它自己的商店营（中档）：药水行不看货架档位，
@@ -101,18 +101,17 @@ func test_potions_always_on_the_shelf() -> void:
 		ids.append(String(r["id"]))
 	ok(ids.has("potion_heal") and ids.has("potion_mana"), "货架上有两种药水")
 	ok(not ids.has("frost_staff"), "中档货架没有流派装备（药水不跟着档位走：冰霜法杖要重档才有，药水不用）")
-	# 排在装备后面、升级书前面；价钱从便宜到贵（治疗 100 在前、魔法 150 在后）
-	var heal_i := ids.find("potion_heal")
-	var mana_i := ids.find("potion_mana")
+	# 排在货架最前面（V3-23 的抽屉一屏只看得到两行，最常买的要第一眼看到）：治疗 100 在前、魔法 150 在后；
+	# 然后是装备，升级书还在最后
+	eq(ids.slice(0, 2), ["potion_heal", "potion_mana"], "货架上头两行是治疗药水、魔法药水")
 	var book_i := ids.find("book_random")
 	var equip_last := -1
 	for i in rows.size():
 		var id := String(rows[i]["id"])
-		if id != "potion_heal" and id != "potion_mana" and id != "book_random" and id != "book_point":
+		if not game.hero.items.is_consumable(id) and not id.begins_with("book_"):
 			equip_last = i
-	ok(heal_i == equip_last + 1 and mana_i == heal_i + 1,
-		"药水排在装备后面、从便宜到贵（装备末行 %d、治疗 %d、魔法 %d）" % [equip_last, heal_i, mana_i])
-	ok(book_i == mana_i + 1, "药水排在升级书前面（升级书在 %d）" % book_i)
+	ok(book_i == equip_last + 1, "药水 → 装备 → 升级书（装备末行 %d、升级书 %d）" % [equip_last, book_i])
+	eq(String(ids[equip_last + 1]), "book_random", "装备后面紧跟的是升级书")
 	for key in ["potion_heal", "potion_mana"]:
 		var row := _row_of(shops, key)
 		if not row.is_empty():

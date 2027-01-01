@@ -234,7 +234,7 @@ func test_prices() -> void:
 
 ## 中档货架没有三件流派装备；开一家重档商店以后有大法师的两件、没有山丘之王的雷霆护符；
 ## 局外装备着的淬毒之刃也进货（V4-05 起同一件可以再买）；货架按现价从便宜到贵排。
-## 药水（V4-06）两档货架都有，它单独一块排在装备后面、升级书前面，不参与装备的排序
+## 药水（V4-06）两档货架都有，它单独一块排在货架最前面（装备前面），不参与装备的排序
 func test_stock_rows() -> void:
 	var game = await _open_game()
 	var shops = game.shops
@@ -271,13 +271,18 @@ func test_stock_rows() -> void:
 		if row_id.begins_with("book_"):
 			continue    # 升级书（V3-14）钉在货架最后，不按价钱参与排序
 		if game.hero.items.is_consumable(row_id):
-			continue    # 药水（V4-06）单独一块排在装备后面，也不参与装备的排序
+			continue    # 药水（V4-06）单独一块排在货架最前面，也不参与装备的排序
 		prices.append(shops.price_of(row_id))
 	var sorted := prices.duplicate()
 	sorted.sort()
 	eq(prices, sorted, "货架的装备按现价从便宜到贵排")
 	if prices.size() > 0:
-		eq(String(request["rows"]["buy"][0]["id"]), "amulet", "最便宜的是力量护符")
+		# 货架最前面是两种药水（V4-06），药水后面第一行是最便宜的装备
+		var ids: Array = []
+		for row in request["rows"]["buy"]:
+			ids.append(String(row["id"]))
+		eq(ids.slice(0, 2), ["potion_heal", "potion_mana"], "货架最前面是治疗药水、魔法药水（V4-06）")
+		eq(String(ids[2]), "amulet", "药水后面第一行是最便宜的力量护符")
 
 
 ## 换成山丘之王：重档货架有雷霆护符，没有大法师的两件

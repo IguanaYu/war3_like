@@ -337,7 +337,9 @@ func test_buys_books() -> void:
 
 
 ## 开了 use_potions：血（蓝）低于 potion_low、商店开着就买一瓶对应的药水，买了当场喝（数量归零）。
-## use_shop 开着、use_potions 关着：不买药水（药水归 use_potions 管，不归 use_shop，V4-06）
+## use_shop 开着、use_potions 关着：不买药水（药水归 use_potions 管，不归 use_shop，V4-06）——
+## 第二段先把物品栏塞满（装备行全灰、药水行还亮着）；第三段把装备都涨价，让药水成了最便宜的候选——
+## 这两种时候 use_shop 要是不把药水挑出去，买的就是它
 func test_buys_and_drinks_potions() -> void:
 	await frames(2)
 	# 1. use_potions：血蓝都压到两成，先血后蓝各买一瓶，当场喝掉
@@ -363,22 +365,43 @@ func test_buys_and_drinks_potions() -> void:
 		eq(int(rows[0]["price"]), game.shops.price_of("potion_heal"), "轨迹里记的价钱")
 		eq(int(rows[1]["price"]), game.shops.price_of("potion_mana"), "轨迹里记的价钱")
 	eq(int(bot.counts["buys"]), 2, "counts.buys 是 2")
-	# 2. use_shop 开着、use_potions 关着：不买药水
+	# 2. use_shop 开着、use_potions 关着：不买药水。物品栏塞满（5 件装备 + 1 格魔法药水没叠满）：
+	#    装备行全灰、药水行亮着，use_shop 要是不把药水挑出去，这时买的就是它
 	_open_level("tutorial")
 	game.wallet.add(1000, "test")
 	await _clear_camp(_find_camp("tutorial_shop"))
 	hero = game.hero
+	for key in ["amulet", "tome", "boots", "ring", "sapphire"]:
+		ok(hero.items.add(key), "物品栏放进一件：%s" % key)
+	ok(hero.items.add("potion_mana"), "物品栏放进一瓶魔法药水")
 	hero.hp = hero.max_hp() * 0.2
 	hero.mana = hero.max_mana() * 0.2
 	_attach_bot(_profile("expert", {"use_shop": true, "use_potions": false, "route": "stay"}))
 	await seconds(2)
 	eq(game.hero.items.count("potion_heal"), 0, "use_shop 不买治疗药水")
-	eq(game.hero.items.count("potion_mana"), 0, "use_shop 不买魔法药水")
+	eq(game.hero.items.count("potion_mana"), 1, "use_shop 不买魔法药水（还是开局放的那一瓶）")
+	eq(game.hero.items.used(), 6, "物品栏还是这 6 格")
 	var potion_rows := 0
 	for row in _trace_rows("buy"):
 		if String(row.get("id", "")).begins_with("potion_"):
 			potion_rows += 1
 	eq(potion_rows, 0, "轨迹里没有药水的 buy 行")
+	# 3. 默认数据下 use_shop 本来就挑不中药水（它既不是最贵的也不是最便宜的候选）。把装备都涨到 200 金
+	#    （调数值页面改的）：货架上最便宜的成了治疗药水，挑最便宜的 use_shop 也不许买它
+	var tuning = tree.root.get_node("Tuning")
+	_open_level("tutorial")
+	game.wallet.add(1000, "test")
+	await _clear_camp(_find_camp("tutorial_shop"))
+	for key in ["amulet", "tome", "boots", "ring", "sapphire", "blade", "regen_ring", "robe", "guard_ring", "speed_boots"]:
+		ok(bool(tuning.set_value("equipment.items[%s].price" % key, 200.0, false)["ok"]), "把 %s 涨到 200 金" % key)
+	eq(_shelf_price("hero_shop", true), 100, "货架上最便宜的是治疗药水（100 金）")
+	_attach_bot(_profile("expert", {"use_shop": true, "use_potions": false, "shop_pick": "cheap", "route": "stay"}))
+	await seconds(2)
+	eq(game.hero.items.count("potion_heal"), 0, "装备再贵，use_shop 也不买治疗药水")
+	eq(game.hero.items.count("potion_mana"), 0, "也不买魔法药水")
+	eq(game.hero.items.used(), 1, "买的是一件装备")
+	ok(game.hero.items.has_item("amulet"), "买到的是力量护符（200 金里排在最前面的）")
+	tuning.reset_all()
 
 
 ## 开了 use_mercenaries、use_lab：雇佣兵营地和实验室清掉以后，各买一样买得起的最贵的；

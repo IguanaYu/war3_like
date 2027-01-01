@@ -7,7 +7,7 @@ extends Node
 ## mercenaries_bought；实验室买的科技由 ally_techs 发 tech_taken）；
 ## 解锁的信息不单独发卡，是清营卡里加一行（EventBus.camp_capture_rewards，钱包 / 掉落也是这么写的）。
 ## 所有计时用自己的成员变量；状态只存在自己的成员里，随关卡场景生灭。
-## V4-06 起货架在装备后面、升级书前面一直挂着两种药水（消耗品不受档位限制，轻档也卖），
+## V4-06 起货架最前面一直挂着两种药水（消耗品不受档位限制，中档、重档都卖），
 ## 买了往已有的一格里叠；卖页不列药水（药水不回收）。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
@@ -224,8 +224,38 @@ func hero_shop_request() -> Dictionary:
 	var tier := best_tier("hero_shop")
 	if tier == "":
 		return request
+	# 消耗品（V4-06）：不受货架档位限制，商店一开门就有；按现价从便宜到贵。
+	# 排在货架最前面：V3-23 的抽屉一屏只看得到两行，最常买的要第一眼就看到。灰的原因只有"金币不够""物品栏满了"（放不进，含叠满）
+	var potions: Array = []
+	for key in DataRegistry.equipment:
+		if String((DataRegistry.equipment[key] as Dictionary).get("kind", "")) == "consumable":
+			potions.append(DataRegistry.equipment[key])
+	potions.sort_custom(func(a, b): return price_of(String(a["key"])) < price_of(String(b["key"])))
+	for item in potions:
+		var key := String(item["key"])
+		var disabled := false
+		var reason := ""
+		if game.wallet.gold < price_of(key):
+			disabled = true
+			reason = "金币不够"
+		elif game.hero.items.can_add(key) != "":
+			disabled = true
+			reason = "物品栏满了"
+		request["rows"]["buy"].append({
+			"id": key,
+			"name": String(item.get("name_cn", key)),
+			# 英雄带着几个（照装备的 owned，界面把它放在第二行说明的前面）
+			"owned": game.hero.items.count(key),
+			"desc": String(item.get("desc", "")),
+			"tag": "消耗品",
+			"tag_color": UITheme.COLOR_NEUTRAL,
+			"price_text": "%d 金" % price_of(key),
+			"action_label": "买",
+			"disabled": disabled,
+			"disabled_reason": reason,
+		})
 	# "买"：货架上那几档的装备（stock_tiers 写的是装备档位），去掉英雄用不了的（hero 不符）；
-	# 按现价从便宜到贵。V4-05 起同一件可以反复买：已经有了的不灰，标题后面带“（已有 N）”
+	# 按现价从便宜到贵，排在药水后面。V4-05 起同一件可以反复买：已经有了的不灰，第二行说明的前面写“已有 N”
 	var stock: Array = DataRegistry.get_shop("hero_shop").get("stock_tiers", {}).get(tier, [])
 	var candidates: Array = []
 	for key in DataRegistry.equipment:
@@ -257,36 +287,6 @@ func hero_shop_request() -> Dictionary:
 			"desc": String(item.get("desc", "")),
 			"tag": String(TIER_LABELS.get(String(item.get("tier", "")), "")),
 			"tag_color": _tier_color(String(item.get("tier", ""))),
-			"price_text": "%d 金" % price_of(key),
-			"action_label": "买",
-			"disabled": disabled,
-			"disabled_reason": reason,
-		})
-	# 消耗品（V4-06）：不受货架档位限制，商店一开门就有；按现价从便宜到贵，
-	# 排在装备后面、升级书前面。灰的原因只有"金币不够""物品栏满了"（放不进，含叠满）
-	var potions: Array = []
-	for key in DataRegistry.equipment:
-		if String((DataRegistry.equipment[key] as Dictionary).get("kind", "")) == "consumable":
-			potions.append(DataRegistry.equipment[key])
-	potions.sort_custom(func(a, b): return price_of(String(a["key"])) < price_of(String(b["key"])))
-	for item in potions:
-		var key := String(item["key"])
-		var disabled := false
-		var reason := ""
-		if game.wallet.gold < price_of(key):
-			disabled = true
-			reason = "金币不够"
-		elif game.hero.items.can_add(key) != "":
-			disabled = true
-			reason = "物品栏满了"
-		request["rows"]["buy"].append({
-			"id": key,
-			"name": String(item.get("name_cn", key)),
-			# 英雄带着几个（照装备的 owned，界面把它放在第二行说明的前面）
-			"owned": game.hero.items.count(key),
-			"desc": String(item.get("desc", "")),
-			"tag": "消耗品",
-			"tag_color": UITheme.COLOR_NEUTRAL,
 			"price_text": "%d 金" % price_of(key),
 			"action_label": "买",
 			"disabled": disabled,
