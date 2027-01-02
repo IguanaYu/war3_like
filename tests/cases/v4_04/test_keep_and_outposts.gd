@@ -430,9 +430,10 @@ func test_a_destroyed_outpost_sends_its_waves_to_the_main_keep() -> void:
 # 旧存档
 # ---------------------------------------------------------------------------
 
-## 存档版本 3 -> 4（V4-06 物品栏里多了药水的数量）：版本 2、3 的档都读不了，原因写明两边的版本
+## 存档版本一直是 3 -> 4（V4-06 物品栏里多了药水的数量）-> 5（V4-08 雇佣兵随机库存）：
+## 版本 2、3 的旧档都读不了，原因写明两边的版本
 func test_old_saves_are_rejected() -> void:
-	eq(int(DataRegistry.const_value("save.version", 1)), 4, "存档版本是 4")
+	eq(int(DataRegistry.const_value("save.version", 1)), 5, "存档版本是 5")
 	var path := TEST_DIR.path_join("war3_like_level_%s.json" % SAVE_LEVEL)
 	for version in [2, 3]:
 		var file := FileAccess.open(path, FileAccess.WRITE)
@@ -440,6 +441,6 @@ func test_old_saves_are_rejected() -> void:
 		file.close()
 		var data: Dictionary = LevelSaveScript.read(SAVE_LEVEL)
 		eq(bool(data["ok"]), false, "版本 %d 的存档读不了" % version)
-		eq(String(data["reason"]), "存档版本不符（档 %d，游戏 4）" % version, "版本 %d：原因写了两边的版本" % version)
+		eq(String(data["reason"]), "存档版本不符（档 %d，游戏 5）" % version, "版本 %d：原因写了两边的版本" % version)
 		var summary: Dictionary = LevelSaveScript.summary(SAVE_LEVEL)
 		eq(bool(summary["exists"]), false, "版本 %d：summary 说不能继续" % version)

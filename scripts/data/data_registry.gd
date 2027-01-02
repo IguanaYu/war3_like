@@ -127,6 +127,7 @@ func reload_all() -> void:
 	# 队友科技表（V3-08）：援军兵种要对着兵种表登记、蓝图的 key 要对着蓝图目录查，
 	# 所以放在两张表都读进来之后
 	_load_ally_tech_data()
+	load_errors.append_array(apply_mercenary_units(shop_doc))
 	load_errors.append_array(validate_shop_table(shop_doc))
 	# 关卡和地图（PR7）
 	var level_doc := _read_json("levels.json")
@@ -504,6 +505,149 @@ static func validate_neutral_progress(doc: Dictionary) -> PackedStringArray:
 	return problems
 
 
+## 是整数（数字并且没有小数）
+static func _is_int(value) -> bool:
+	return _is_number(value) and float(value) == floorf(float(value))
+
+
+## 雇佣兵营地（V4-08）的校验：刷新参数、pool 的 8 个商品、mercenary.units 的四名新友军。
+## 每条报错都带字段和商品 key；候选不够抽时会报错，避免抽取时死循环
+func _validate_mercenary_shop(shop: Dictionary, reinf_units: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var refresh = shop.get("refresh_seconds")
+	if not _is_int(refresh) or int(refresh) <= 0:
+		problems.append("shops.json 的 mercenary.refresh_seconds 必须是正整数，现在是 %s" % str(refresh))
+	var kinds = shop.get("kinds_per_batch")
+	if not _is_int(kinds) or int(kinds) <= 0:
+		problems.append("shops.json 的 mercenary.kinds_per_batch 必须是正整数，现在是 %s" % str(kinds))
+	var min_count = shop.get("min_count")
+	var max_count = shop.get("max_count")
+	var counts_ok := true
+	if not _is_int(min_count) or int(min_count) < 1:
+		problems.append("shops.json 的 mercenary.min_count 必须是正整数，现在是 %s" % str(min_count))
+		counts_ok = false
+	if not _is_int(max_count) or int(max_count) < 1:
+		problems.append("shops.json 的 mercenary.max_count 必须是正整数，现在是 %s" % str(max_count))
+		counts_ok = false
+	if counts_ok and int(min_count) > int(max_count):
+		problems.append("shops.json 的 mercenary.min_count 不能大于 max_count（现在 %s > %s）" % [str(min_count), str(max_count)])
+	var units_doc = shop.get("units")
+	var unit_keys := {}
+	if not units_doc is Dictionary or units_doc.is_empty():
+		problems.append("shops.json 的 mercenary.units 必须是非空字典，现在是 %s" % str(units_doc))
+	else:
+		for unit_key in _data_keys(units_doc):
+			unit_keys[String(unit_key)] = true
+			problems.append_array(_validate_mercenary_unit(String(unit_key), units_doc[unit_key]))
+	var allowed := {}
+	for k in reinf_units:
+		allowed[String(k)] = true
+	allowed["ally_kobold"] = true
+	for k in unit_keys:
+		allowed[String(k)] = true
+	var pool = shop.get("pool")
+	var seen_keys := {}
+	var seen_unit_keys := {}
+	var level_counts := {1: 0, 2: 0, 3: 0}
+	if not pool is Array or pool.is_empty():
+		problems.append("shops.json 的 mercenary.pool 必须是非空数组，现在是 %s" % str(pool))
+	else:
+		for entry in pool:
+			if not entry is Dictionary:
+				problems.append("shops.json 的 mercenary.pool 里每一项必须是字典，现在是 %s" % str(entry))
+				continue
+			var entry_key := String(entry.get("key", ""))
+			if entry_key.is_empty():
+				problems.append("shops.json 的 mercenary.pool 里有一项没有 key")
+			elif seen_keys.has(entry_key):
+				problems.append("shops.json 的 mercenary.pool 里的商品 key 重复了：%s" % entry_key)
+			seen_keys[entry_key] = true
+			var name := String(entry.get("name_cn", ""))
+			if name.is_empty() or name.length() > 10:
+				problems.append("shops.json 的 mercenary.pool 里 %s 的 name_cn 要 1 到 10 个字，现在是 %d 个字" % [entry_key, name.length()])
+			var desc := String(entry.get("desc", ""))
+			if desc.is_empty() or desc.length() > 40:
+				problems.append("shops.json 的 mercenary.pool 里 %s 的 desc 要 1 到 40 个字，现在是 %d 个字" % [entry_key, desc.length()])
+			var min_level = entry.get("min_level")
+			if not _is_int(min_level) or int(min_level) < 1 or int(min_level) > 3:
+				problems.append("shops.json 的 mercenary.pool 里 %s 的 min_level 必须是 1 到 3 的整数，现在是 %s" % [entry_key, str(min_level)])
+			else:
+				for lv in range(1, 4):
+					if int(min_level) <= lv:
+						level_counts[lv] += 1
+			var price = entry.get("price")
+			if not _is_int(price) or int(price) < 0:
+				problems.append("shops.json 的 mercenary.pool 里 %s 的 price 必须是非负整数，现在是 %s" % [entry_key, str(price)])
+			var unit_key := String(entry.get("unit_key", ""))
+			if seen_unit_keys.has(unit_key):
+				problems.append("shops.json 的 mercenary.pool 里的 unit_key 重复了：%s（%s）" % [unit_key, entry_key])
+			seen_unit_keys[unit_key] = true
+			var stats: UnitStats = units.get(unit_key)
+			if not allowed.has(unit_key) or stats == null or stats.kind != "unit" \
+					or stats.faction != "human" or stats.food != 0:
+				problems.append("shops.json 的 mercenary.pool 里 %s 的 unit_key %s 不是允许的友军来源（现有援军、狗头人或 mercenary.units 里不占人口的友军）" % [entry_key, unit_key])
+	if _is_int(kinds) and int(kinds) > 0:
+		for lv in [1, 2, 3]:
+			if int(level_counts[lv]) < int(kinds):
+				problems.append("shops.json 的 mercenary.pool 在 %d 级只有 %d 种候选，不够每批抽 %d 种" % [lv, int(level_counts[lv]), int(kinds)])
+	return problems
+
+
+## 雇佣兵营地新增友军（V4-08）的校验：key、类型、战斗值、贴图路径
+func _validate_mercenary_unit(key: String, entry) -> PackedStringArray:
+	var problems := PackedStringArray()
+	if not entry is Dictionary:
+		problems.append("shops.json 的 mercenary.units 的 %s 必须是字典，现在是 %s" % [key, str(entry)])
+		return problems
+	if String(entry.get("key", "")) != key:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 key 和它的键不一致，现在是 %s" % [key, str(entry.get("key", ""))])
+	var name := String(entry.get("name_cn", ""))
+	if name.is_empty() or name.length() > 10:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 name_cn 要 1 到 10 个字，现在是 %d 个字" % [key, name.length()])
+	if String(entry.get("kind", "")) != "unit":
+		problems.append("shops.json 的 mercenary.units 的 %s 的 kind 必须是 unit，现在是 %s" % [key, str(entry.get("kind", ""))])
+	if String(entry.get("faction", "")) != "human":
+		problems.append("shops.json 的 mercenary.units 的 %s 的 faction 必须是 human，现在是 %s" % [key, str(entry.get("faction", ""))])
+	if entry.get("can_fight") != true:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 can_fight 必须是 true，现在是 %s" % [key, str(entry.get("can_fight"))])
+	if String(entry.get("armor_type", "")) != "heavy":
+		problems.append("shops.json 的 mercenary.units 的 %s 的 armor_type 必须是 heavy，现在是 %s" % [key, str(entry.get("armor_type", ""))])
+	if String(entry.get("attack_type", "")) != "normal":
+		problems.append("shops.json 的 mercenary.units 的 %s 的 attack_type 必须是 normal，现在是 %s" % [key, str(entry.get("attack_type", ""))])
+	if not _is_int(entry.get("level")) or int(entry.get("level")) != 1:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 level 必须是 1，现在是 %s" % [key, str(entry.get("level"))])
+	if not _is_int(entry.get("food")) or int(entry.get("food")) != 0:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 food 必须是 0，现在是 %s" % [key, str(entry.get("food"))])
+	for field in ["mana", "mana_regen", "gold", "lumber", "build_time"]:
+		if not _is_number(entry.get(field)) or float(entry.get(field)) != 0.0:
+			problems.append("shops.json 的 mercenary.units 的 %s 的 %s 必须是 0，现在是 %s" % [key, field, str(entry.get(field))])
+	if not _is_int(entry.get("requires_tier")) or int(entry.get("requires_tier")) != 1:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 requires_tier 必须是 1，现在是 %s" % [key, str(entry.get("requires_tier"))])
+	for field in ["requires_buildings", "abilities"]:
+		var list = entry.get(field)
+		if not list is Array or not list.is_empty():
+			problems.append("shops.json 的 mercenary.units 的 %s 的 %s 必须是空数组，现在是 %s" % [key, field, str(list)])
+	if not _is_int(entry.get("hp")) or int(entry.get("hp")) <= 0:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 hp 必须是正整数，现在是 %s" % [key, str(entry.get("hp"))])
+	if not _is_number(entry.get("armor")) or float(entry.get("armor")) < 0.0:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 armor 必须是非负数，现在是 %s" % [key, str(entry.get("armor"))])
+	for field in ["damage_min", "damage_max"]:
+		if not _is_number(entry.get(field)) or float(entry.get(field)) < 0.0:
+			problems.append("shops.json 的 mercenary.units 的 %s 的 %s 必须是非负数，现在是 %s" % [key, field, str(entry.get(field))])
+	if _is_number(entry.get("damage_min")) and _is_number(entry.get("damage_max")) \
+			and float(entry.get("damage_max")) < float(entry.get("damage_min")):
+		problems.append("shops.json 的 mercenary.units 的 %s 的 damage_max 不能小于 damage_min" % key)
+	for field in ["attack_cooldown", "move_speed_px", "radius", "sprite_scale"]:
+		if not _is_number(entry.get(field)) or float(entry.get(field)) <= 0.0:
+			problems.append("shops.json 的 mercenary.units 的 %s 的 %s 必须大于 0，现在是 %s" % [key, field, str(entry.get(field))])
+	if not _is_number(entry.get("attack_range_px")) or float(entry.get("attack_range_px")) != 44.0:
+		problems.append("shops.json 的 mercenary.units 的 %s 的 attack_range_px 必须是 44，现在是 %s" % [key, str(entry.get("attack_range_px"))])
+	var sprite := String(entry.get("sprite", ""))
+	if sprite.is_empty() or not ResourceLoader.exists(sprite):
+		problems.append("shops.json 的 mercenary.units 的 %s 的贴图不存在：%s" % [key, sprite])
+	return problems
+
+
 ## 商店表的检查（V3-05 写，13 改成按商店类型分别查）。doc 是 shops.json 整份。对每家商店
 ## （跳过 _ 开头的说明项）检查公共字段，再按类型各查各的货：
 ##   公共：key、name_cn、camp_type 是非空字符串，key 和它在文件里的键一致，
@@ -581,51 +725,9 @@ func validate_shop_table(doc: Dictionary) -> PackedStringArray:
 					var book_price = book.get("price")
 					if not _is_number(book_price) or float(book_price) <= 0.0 or float(book_price) != floorf(float(book_price)):
 						problems.append("shops.json 的 hero_shop 的 books 里 %s 的 price 必须是正整数，现在是 %s" % [book_key, str(book_price)])
-		# 雇佣兵营地（V3-13）：成套的兵。sets 非空数组，每一项 key 唯一、name_cn 不超过 10 个字、
-		# desc 不超过 40 个字、tier 是三档之一、price 是正整数、units 非空且每一项的 key
-		# 在队友科技数据的 units 段里、count 是正整数
+		# 雇佣兵营地（V4-08）：随机刷新、有限库存。见 _validate_mercenary_shop()
 		elif String(file_key) == "mercenary":
-			var sets = shop.get("sets")
-			if not sets is Array or sets.is_empty():
-				problems.append("shops.json 的 mercenary 的 sets 必须是非空数组，现在是 %s" % str(sets))
-			else:
-				var seen_sets := {}
-				for set_entry in sets:
-					if not set_entry is Dictionary:
-						problems.append("shops.json 的 mercenary 的 sets 里每一项必须是字典，现在是 %s" % str(set_entry))
-						continue
-					var set_key := String(set_entry.get("key", ""))
-					if set_key.is_empty():
-						problems.append("shops.json 的 mercenary 的 sets 里有一项没有 key")
-					elif seen_sets.has(set_key):
-						problems.append("shops.json 的 mercenary 的 sets 里的 key 重复了：%s" % set_key)
-					seen_sets[set_key] = true
-					var set_name := String(set_entry.get("name_cn", ""))
-					if set_name.length() > 10:
-						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 name_cn 最多 10 个字，现在是 %d 个字" % [set_key, set_name.length()])
-					var set_desc := String(set_entry.get("desc", ""))
-					if set_desc.length() > 40:
-						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 desc 最多 40 个字，现在是 %d 个字" % [set_key, set_desc.length()])
-					var set_tier := String(set_entry.get("tier", ""))
-					if not camp_tiers.has(set_tier):
-						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 tier 必须是 light/medium/heavy 之一，现在是 %s" % [set_key, set_tier])
-					var set_price = set_entry.get("price")
-					if not _is_number(set_price) or float(set_price) <= 0.0 or float(set_price) != floorf(float(set_price)):
-						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 price 必须是正整数，现在是 %s" % [set_key, str(set_price)])
-					var units = set_entry.get("units")
-					if not units is Array or units.is_empty():
-						problems.append("shops.json 的 mercenary 的 sets 里 %s 的 units 必须是非空数组，现在是 %s" % [set_key, str(units)])
-					else:
-						for unit_entry in units:
-							if not unit_entry is Dictionary:
-								problems.append("shops.json 的 mercenary 的 sets 里 %s 的 units 里每一项必须是字典，现在是 %s" % [set_key, str(unit_entry)])
-								continue
-							var unit_key := String(unit_entry.get("key", ""))
-							if not reinf_units.has(unit_key):
-								problems.append("shops.json 的 mercenary 的 sets 里 %s 的 units 里有 %s，不是队友科技 units 段里登记的援军兵种" % [set_key, unit_key])
-							var count = unit_entry.get("count")
-							if not _is_number(count) or float(count) <= 0.0 or float(count) != floorf(float(count)):
-								problems.append("shops.json 的 mercenary 的 sets 里 %s 的 units 里 %s 的 count 必须是正整数，现在是 %s" % [set_key, unit_key, str(count)])
+			problems.append_array(_validate_mercenary_shop(shop, reinf_units))
 		# 地精实验室（V3-13）：指定卖哪几类队友科技。sells_categories 非空数组，
 		# 每一项在六类里（援军归雇佣兵营地，正常的数据里不写它，但写了也不算错）
 		elif String(file_key) == "lab":
@@ -927,6 +1029,28 @@ func _load_ally_tech_data() -> void:
 		units[String(stats["key"])] = UnitStats.from_dict(stats)
 		reinforcement_bases[String(stats["key"])] = String(entry["base"])
 	load_errors.append_array(validate_ally_tech_table(doc))
+
+
+## 雇佣兵营地的新增友军（V4-08）：在蓝图和队友科技的援军都登记完以后，把 shops.json 的
+## mercenary.units 逐项登记成 UnitStats。新 key 不得覆盖已有单位（重名报错、不登记）
+func apply_mercenary_units(doc: Dictionary) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var merc = doc.get("mercenary", {})
+	if not merc is Dictionary:
+		return problems
+	var units_doc = merc.get("units", {})
+	if not units_doc is Dictionary:
+		return problems
+	for key in _data_keys(units_doc):
+		var entry = units_doc[key]
+		if not entry is Dictionary:
+			problems.append("shops.json 的 mercenary.units 的 %s 必须是字典，现在是 %s" % [key, str(entry)])
+			continue
+		if units.has(String(key)):
+			problems.append("shops.json 的 mercenary.units 的 %s 和已有单位重名，不能覆盖" % key)
+			continue
+		units[String(key)] = UnitStats.from_dict(entry)
+	return problems
 
 
 ## 这个单位算不算 keys 里的某一种（V3-09）：key 相同，或者它是 keys 里某种兵的援军版本。

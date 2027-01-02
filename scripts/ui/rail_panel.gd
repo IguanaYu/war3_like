@@ -20,6 +20,7 @@ var _subtitle_label: Label
 var _body_scroll: ScrollContainer
 var _body_box: GridContainer
 var _footer_row: HBoxContainer
+var _footer_label: Label
 
 
 func _init() -> void:
@@ -147,6 +148,19 @@ func set_level_tip(tip: String) -> void:
 		_title_label.tooltip_text = tip
 
 
+## 只改页脚那一句（V4-08 雇佣兵倒计时每秒变，不重建整页、不拆按钮）
+func set_footer_text(text: String) -> void:
+	if _mode == "shop":
+		_request["footer_text"] = text
+	if _footer_label != null and is_instance_valid(_footer_label) and _footer_label.text != text:
+		_footer_label.text = text
+
+
+## 抽屉正在显示的商店请求（副本；界面用来比较批号、余量、价格有没有变）
+func shop_request() -> Dictionary:
+	return _request.duplicate(true)
+
+
 ## 商店。request 是 shops.hero_shop_request() 的那个字典；
 ## 抽屉开着再调一次（买了东西以后刷新）保持当前页签
 func show_shop(request: Dictionary) -> void:
@@ -191,8 +205,9 @@ func show_shop(request: Dictionary) -> void:
 	footer.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	footer.custom_minimum_size.x = 112.0 if not footer_text.is_empty() else 0.0
 	footer.mouse_filter = Control.MOUSE_FILTER_STOP
-	footer.tooltip_text = footer_text
+	footer.tooltip_text = String(_request.get("footer_tip", footer_text))
 	_footer_row.add_child(footer)
+	_footer_label = footer
 	_fill_shop_rows()
 	visible = true
 
@@ -214,6 +229,7 @@ func close() -> void:
 
 ## 清掉正文和页脚里的控件（换内容或关闭时用；queue_free 不当场释放）
 func _clear_content() -> void:
+	_footer_label = null
 	for parent in [_body_box, _footer_row]:
 		for child in parent.get_children():
 			parent.remove_child(child)

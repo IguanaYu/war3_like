@@ -350,10 +350,20 @@
      ]
     },
     {
-     "name_cn": "雇佣兵的价钱",
-     "each": {"path": "shops.mercenary.sets", "name_field": "key", "names": {"mercenaries_light": "两名步兵", "mercenaries_medium": "两名火枪手", "mercenaries_heavy": "一队混编"}},
-     "effect": "live",
+     "name_cn": "雇佣兵",
+     "each": {"path": "shops.mercenary.pool", "name_field": "key", "names": {
+       "kobold": "狗头人", "footman": "步兵", "rifleman": "火枪手", "priest": "牧师",
+       "gnoll_warden": "豺狼人卫兵", "knight": "骑士", "ogre": "食人魔", "golem": "石头人"
+     }},
      "items": [{"path": "price", "name_cn": "价钱", "int": true, "min": 0}]
+    },
+    {
+     "name_cn": "雇佣兵刷新",
+     "effect": "restart",
+     "items": [
+      {"path": "shops.mercenary.refresh_seconds", "name_cn": "换批间隔（秒）", "int": true, "min": 10, "max": 600, "note": "开局读一次，重开本局生效"},
+      {"path": "shops.mercenary.max_count", "name_cn": "每种最多几名", "int": true, "min": 1, "max": 9, "note": "开局读一次，重开本局生效"}
+     ]
     },
     {
      "name_cn": "中立建筑等级",

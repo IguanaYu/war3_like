@@ -73,6 +73,19 @@ func spend(amount: int, on_ally: bool, reason: String) -> bool:
 	return true
 
 
+## 退回一笔刚刚花掉的钱（V4-08 雇佣兵派兵失败时用）：余额和对应的支出改回去，
+## 不计进 earned（不能用普通收入抵消支出）。发 changed 让界面同步
+func refund_spend(amount: int, on_ally: bool) -> void:
+	if amount <= 0:
+		return
+	gold += amount
+	if on_ally:
+		spent_on_ally = maxi(spent_on_ally - amount, 0)
+	else:
+		spent_on_self = maxi(spent_on_self - amount, 0)
+	changed.emit(gold, amount)
+
+
 func total_earned() -> int:
 	var total := 0
 	for key in earned:

@@ -124,6 +124,49 @@ func _shelf_price(shop_type: String, cheapest: bool) -> int:
 	return best
 
 
+## 把雇佣兵营地当前库存改成指定两行（批次、余量、距换批秒数都由测试定，V4-08）
+func _force_merc_stock(key_a: String, left_a: int, key_b: String, left_b: int, batch: int, remaining: float = 60.0) -> void:
+	var shops = game.shops
+	shops._merc_batch = batch
+	shops._merc_rows = [{"key": key_a, "left": left_a}, {"key": key_b, "left": left_b}]
+	shops._merc_next_at = GameClock.now + remaining
+
+
+## 当前雇佣兵货架上某个商品 key 的那一行；没有返回 {}
+func _merc_row(key: String) -> Dictionary:
+	for row in game.shops.mercenary_request()["rows"]["buy"]:
+		if String(row.get("key", "")) == key:
+			return row
+	return {}
+
+
+## 当前雇佣兵货架上某个商品 key 的实际单价（按 price_text 解析）；没有返回 -1
+func _merc_price(key: String) -> int:
+	var row := _merc_row(key)
+	if row.is_empty():
+		return -1
+	var head := String(row.get("price_text", "")).split(" ")[0]
+	return head.to_int() if head.is_valid_int() else -1
+
+
+## 轨迹里 shop 是 mercenary 的买兵行
+func _merc_trace_rows() -> Array:
+	var result: Array = []
+	for row in _trace_rows("buy"):
+		if String(row.get("shop", "")) == "mercenary":
+			result.append(row)
+	return result
+
+
+## 场上还活着的、属于这些 key 的友军单位数（用来核对雇来的兵真到场）
+func _count_units_with_keys(keys: Array) -> int:
+	var count := 0
+	for unit in World.units:
+		if is_instance_valid(unit) and not unit.dead and String(unit.stats.key) in keys:
+			count += 1
+	return count
+
+
 ## 盯着战报，数某种 kind 发了几次。返回一个下标 0 是计数的数组
 func _count_feedback(kind: String) -> Array:
 	var counter := [0]
@@ -446,6 +489,182 @@ func test_hires_mercenaries_and_buys_tech() -> void:
 	eq(int(game.wallet.spent_on_ally), merc_price + lab_price, "两样的钱都算给队友花的")
 	eq(int(game.wallet.spent_on_self), 0, "没算在自己头上")
 	ok(game.ally_techs.owned_techs().size() > techs_before, "队友的科技多了一张")
+
+
+## E2（V4-08）：机器人只买当批有货且买得起的兵。钱不够时跳过贵的、只买便宜的；
+## 买剩的贵兵在钱够之前不碰；全空以后不再花钱
+func test_mercenaries_bot_skips_unaffordable_and_waits_when_empty() -> void:
+	await frames(2)
+	_open_level("standard")
+	var shops = game.shops
+	await _clear_camp(_find_camp("std_merc"))
+	eq(shops.is_open("mercenary"), true, "雇佣兵营地开着（前置）")
+	game.wallet.gold = 50
+	_force_merc_stock("rifleman", 1, "kobold", 1, 1)
+	var rifle_price := _merc_price("rifleman")
+	var kobold_price := _merc_price("kobold")
+	ok(kobold_price > 0 and kobold_price <= 50, "便宜的狗头人买得起（%d 金）" % kobold_price)
+	ok(rifle_price > 50, "贵的火枪手买不起（%d 金）" % rifle_price)
+	var keys := ["ally_kobold", "ally_reinf_rifleman"]
+	var units_before := _count_units_with_keys(keys)
+	var hired: Array = _count_feedback("mercenaries_bought")
+	_attach_bot(_profile("expert", {"use_mercenaries": true, "route": "stay", "spend_cooldown_seconds": 1.0}))
+	await seconds(4)
+	var rows := _merc_trace_rows()
+	eq(rows.size(), 1, "只买了买得起的狗头人一名（实际 %d 条）" % rows.size())
+	if rows.size() == 1:
+		eq(String(rows[0]["id"]), "merc_1_kobold", "轨迹记的是当批行的 id")
+		eq(int(rows[0]["price"]), kobold_price, "轨迹金额是实际单价")
+	eq(game.wallet.gold, 50 - kobold_price, "只扣了狗头人的钱")
+	eq(int(_merc_row("kobold")["left"]), 0, "狗头人买光了")
+	eq(String(_merc_row("kobold")["action_label"]), "售罄", "狗头人按钮写售罄")
+	eq(String(_merc_row("rifleman")["action_label"]), "买", "火枪手还有货（只是买不起）")
+	eq(int(_merc_row("rifleman")["left"]), 1, "买不起的火枪手库存没动")
+	eq(int(game.wallet.spent_on_ally), kobold_price, "花在队友身上的钱")
+	eq(hired[0], 1, "发了一次雇佣兵战报")
+	eq(_count_units_with_keys(keys) - units_before, 1, "场上多了一名狗头人")
+	# 钱不够的贵兵一直留着：再过几秒不再花钱，也不动它
+	await seconds(3.0)
+	eq(_merc_trace_rows().size(), 1, "买不起时不买，等下一回也不硬买")
+	eq(game.wallet.gold, 50 - kobold_price, "这几秒没花钱")
+	eq(int(_merc_row("rifleman")["left"]), 1, "火枪手还在架子上")
+	# 钱补够：这次把剩下的火枪手买走
+	game.wallet.add(80, "test")
+	await seconds(3.0)
+	rows = _merc_trace_rows()
+	eq(rows.size(), 2, "钱够了以后买走火枪手（实际 %d 条）" % rows.size())
+	if rows.size() == 2:
+		eq(String(rows[1]["id"]), "merc_1_rifleman", "第二条是当批火枪手的 id")
+		eq(int(rows[1]["price"]), rifle_price, "火枪手按实际单价扣钱")
+	eq(game.wallet.gold, 50 - kobold_price + 80 - rifle_price, "余额对得上")
+	eq(int(_merc_row("rifleman")["left"]), 0, "火枪手售罄")
+	eq(int(game.wallet.spent_on_ally), kobold_price + rifle_price, "两名的钱都算给队友花的")
+	eq(hired[0], 2, "两次购买两次战报")
+	eq(_count_units_with_keys(keys) - units_before, 2, "场上多了两名雇来的兵")
+	eq(int(bot.counts["buys"]), 2, "counts.buys 是 2")
+	# 两行全空：再等几秒也不花钱、不加战报、轨迹不变
+	var gold_empty: int = game.wallet.gold
+	await seconds(3.0)
+	eq(_merc_trace_rows().size(), 2, "全空以后没有新购买")
+	eq(game.wallet.gold, gold_empty, "全空以后不花钱")
+	eq(hired[0], 2, "没有新战报")
+
+
+## E2（V4-08）：两行买空后等换批，下批恢复购买；轨迹的 id、单价、隔开的秒数和战报一一对应
+func test_mercenaries_bot_buys_out_and_resumes_next_batch() -> void:
+	await frames(2)
+	_open_level("standard")
+	var shops = game.shops
+	await _clear_camp(_find_camp("std_merc"))
+	game.wallet.gold = 500
+	_force_merc_stock("footman", 2, "rifleman", 1, 1)
+	var foot_price := _merc_price("footman")
+	var rifle_price := _merc_price("rifleman")
+	var keys := ["ally_reinf_footman", "ally_reinf_rifleman"]
+	var units_before := _count_units_with_keys(keys)
+	var hired: Array = _count_feedback("mercenaries_bought")
+	_attach_bot(_profile("expert", {"use_mercenaries": true, "route": "stay", "spend_cooldown_seconds": 1.0}))
+	await seconds(5.0)
+	var rows := _merc_trace_rows()
+	eq(rows.size(), 3, "第 1 批三名全部买走（实际 %d 条）" % rows.size())
+	var expect_ids := ["merc_1_rifleman", "merc_1_footman", "merc_1_footman"]
+	for i in mini(rows.size(), expect_ids.size()):
+		eq(String(rows[i]["id"]), String(expect_ids[i]), "第 %d 条买的是 %s" % [i + 1, expect_ids[i]])
+		eq(int(rows[i]["price"]), rifle_price if i == 0 else foot_price, "第 %d 条价格是实际单价" % (i + 1))
+	for i in range(1, rows.size()):
+		ok(float(rows[i]["t"]) - float(rows[i - 1]["t"]) >= 0.98, "两次购买之间隔着冷却（第 %d 条）" % (i + 1))
+	eq(game.wallet.gold, 500 - rifle_price - foot_price * 2, "买光第 1 批后的余额")
+	eq(int(_merc_row("footman")["left"]), 0, "步兵售罄")
+	eq(int(_merc_row("rifleman")["left"]), 0, "火枪手售罄")
+	eq(_count_units_with_keys(keys) - units_before, 3, "场上多了三名雇来的兵")
+	eq(hired[0], 3, "三次购买三次战报")
+	eq(int(bot.counts["buys"]), 3, "counts.buys 是 3")
+	# 两行买空后干等：不花钱、不再买
+	var gold_sold_out: int = game.wallet.gold
+	await seconds(3.0)
+	eq(_merc_trace_rows().size(), 3, "全空等换批期间不再购买")
+	eq(game.wallet.gold, gold_sold_out, "全空等换批期间不花钱")
+	eq(hired[0], 3, "全空等换批期间不发新战报")
+	# 算好下一批的货，拨到换批点
+	var next_rows: Array = shops._roll_merc_batch(2, shops.neutral_level())
+	var next_plan := {}
+	var next_total := 0
+	for row in next_rows:
+		next_plan[String(row["key"])] = int(row["left"])
+		next_total += int(row["left"])
+	ok(next_total >= 2, "下一批至少两件货")
+	GameClock.now = shops._merc_next_at + 0.05
+	await seconds(9.0)
+	eq(int(shops.mercenary_request()["batch"]), 2, "到点换成了第 2 批")
+	for key in next_plan:
+		eq(int(_merc_row(String(key))["left"]), 0, "第 2 批的 %s 买光了" % String(key))
+	rows = _merc_trace_rows()
+	eq(rows.size(), 3 + next_total, "第 2 批恢复购买，直到买光（实际 %d 条）" % rows.size())
+	var gold_spent_next := 0
+	var bought_plan := {}
+	for i in range(3, rows.size()):
+		var id := String(rows[i]["id"])
+		var key := id.trim_prefix("merc_2_")
+		ok(id.begins_with("merc_2_"), "第 2 批买的 id 带新批号：%s" % id)
+		ok(next_plan.has(key), "买的是第 2 批真有的兵：%s" % id)
+		eq(int(rows[i]["price"]), _merc_price(key), "第 2 批 %s 按实际单价扣钱" % key)
+		gold_spent_next += int(rows[i]["price"])
+		if bought_plan.has(key):
+			bought_plan[key] = int(bought_plan[key]) + 1
+		else:
+			bought_plan[key] = 1
+	eq(bought_plan, next_plan, "第 2 批每种买走的数量等于初始余量")
+	eq(game.wallet.gold, gold_sold_out - gold_spent_next, "第 2 批余额对得上")
+	eq(int(game.wallet.spent_on_ally), rifle_price + foot_price * 2 + gold_spent_next, "全部买兵的钱都算给队友花的")
+	eq(int(game.wallet.spent_on_self), 0, "没算在自己头上")
+	eq(hired[0], 3 + next_total, "战报数和购买次数一致")
+	eq(_count_units_with_keys(keys) - units_before, 3 + next_total, "雇来的兵全部到场")
+	eq(int(bot.counts["buys"]), 3 + next_total, "counts.buys 对得上")
+	# 买光后再等：不花钱、不再买
+	var gold_end: int = game.wallet.gold
+	await seconds(3.0)
+	eq(_merc_trace_rows().size(), 3 + next_total, "第 2 批买光后不再购买")
+	eq(game.wallet.gold, gold_end, "第 2 批买光后不花钱")
+
+
+## E2（V4-08）：关着 use_mercenaries 时货架和钱都不动；打开以后照常买光当前批
+func test_mercenaries_bot_off_spends_nothing_then_on_buys() -> void:
+	await frames(2)
+	_open_level("standard")
+	var shops = game.shops
+	await _clear_camp(_find_camp("std_merc"))
+	game.wallet.gold = 300
+	_force_merc_stock("footman", 2, "rifleman", 1, 1)
+	var foot_price := _merc_price("footman")
+	var rifle_price := _merc_price("rifleman")
+	var hired: Array = _count_feedback("mercenaries_bought")
+	_attach_bot(_profile("expert", {"route": "stay"}))
+	await seconds(4.0)
+	eq(_merc_trace_rows().size(), 0, "关着 use_mercenaries 时轨迹里没有雇兵")
+	eq(int(bot.counts["buys"]), 0, "关着时没买过东西")
+	eq(game.wallet.gold, 300, "关着时钱不动")
+	eq(int(game.wallet.spent_on_ally), 0, "关着时没给队友花钱")
+	eq(hired[0], 0, "关着时没有雇佣兵战报")
+	eq(int(_merc_row("rifleman")["left"]), 1, "关着火枪手库存不动")
+	eq(int(_merc_row("footman")["left"]), 2, "关着步兵库存不动")
+	# 打开 use_mercenaries
+	if bot != null and is_instance_valid(bot):
+		bot.free()
+	bot = null
+	_attach_bot(_profile("expert", {"use_mercenaries": true, "route": "stay", "spend_cooldown_seconds": 1.0}))
+	await seconds(4.0)
+	var rows := _merc_trace_rows()
+	eq(rows.size(), 3, "打开以后把当前批买光（实际 %d 条）" % rows.size())
+	if rows.size() >= 1:
+		eq(String(rows[0]["id"]), "merc_1_rifleman", "先买最贵的火枪手")
+		eq(int(rows[0]["price"]), rifle_price, "火枪手按实际单价")
+	if rows.size() >= 3:
+		eq(String(rows[2]["id"]), "merc_1_footman", "再买步兵")
+	eq(game.wallet.gold, 300 - rifle_price - foot_price * 2, "打开以后余额对得上")
+	eq(int(game.wallet.spent_on_ally), rifle_price + foot_price * 2, "打开以后的钱算给队友花的")
+	eq(hired[0], 3, "打开以后三次战报")
+	eq(int(_merc_row("rifleman")["left"]), 0, "火枪手售罄")
+	eq(int(_merc_row("footman")["left"]), 0, "步兵售罄")
 
 
 # ---------------------------------------------------------------------------

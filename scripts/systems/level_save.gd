@@ -76,6 +76,10 @@ static func read(level_key: String) -> Dictionary:
 	if not unknown.is_empty():
 		result["reason"] = "数据表里没有这些 key：%s" % "、".join(unknown)
 		return result
+	var shop_problem := _mercenary_state_problem(level_key, state)
+	if shop_problem != "":
+		result["reason"] = shop_problem
+		return result
 	result["ok"] = true
 	result["kind"] = String(data.get("kind", ""))
 	result["wave_id"] = String(data.get("wave_id", ""))
@@ -169,7 +173,114 @@ static func unknown_keys(state: Dictionary) -> PackedStringArray:
 		# 地上的也可能是升级书（V3-14）：书不进装备表，按 key 前缀认
 		if item != "" and not DataRegistry.equipment.has(item) and not item.begins_with("book_"):
 			unknown.append("loot:" + item)
+	# 雇佣兵当前批的商品（V4-08）：必须在池子里
+	var shops: Dictionary = state.get("shops", {}) if state.get("shops", {}) is Dictionary else {}
+	var merc: Dictionary = shops.get("mercenary", {}) if shops.get("mercenary", {}) is Dictionary else {}
+	for row in merc.get("rows", []):
+		var offer_key := String(row.get("key", "")) if row is Dictionary else ""
+		if offer_key != "" and not _merc_pool_keys().has(offer_key):
+			unknown.append("shops:" + offer_key)
 	return unknown
+
+
+## 雇佣兵池子里的全部商品 key
+static func _merc_pool_keys() -> Array:
+	var keys: Array = []
+	for entry in DataRegistry.get_shop("mercenary").get("pool", []):
+		if entry is Dictionary:
+			keys.append(String(entry.get("key", "")))
+	return keys
+
+
+## 读盘时的雇佣兵库存校验（V4-08）：用关卡地图和存档里的营地归属判断开没开门。
+## 没有雇佣兵营地的地图、以及没开门时允许没有库存；已开门却缺批次、商品不存在或重复、
+## 数量越界、剩余时间非法都明确报错，不给坏档默默补满
+static func _mercenary_state_problem(level_key: String, state: Dictionary) -> String:
+	var shop: Dictionary = DataRegistry.get_shop("mercenary")
+	if shop.is_empty():
+		return ""
+	var merc_camp := false
+	var merc_open := false
+	var camps_state: Array = state.get("camps", []) if state.get("camps", []) is Array else []
+	var level: Dictionary = DataRegistry.levels.get(level_key, {})
+	for camp in level.get("camps", []):
+		if not (camp is Dictionary):
+			continue
+		var def: Dictionary = DataRegistry.camps.get(String(camp.get("key", "")), {})
+		if String(def.get("type", "")) != "mercenary":
+			continue
+		merc_camp = true
+		var camp_id := String(camp.get("id", ""))
+		for saved in camps_state:
+			if saved is Dictionary and String(saved.get("id", "")) == camp_id \
+					and bool(saved.get("captured", false)) and String(saved.get("by", "")) == "ally":
+				merc_open = true
+				break
+	if not merc_camp:
+		return ""
+	var shops = state.get("shops", null)
+	if not merc_open:
+		if shops is Dictionary:
+			var closed_merc = shops.get("mercenary", null)
+			if closed_merc is Dictionary and closed_merc.has("batch"):
+				return "雇佣兵营地还没开门，存档里却有库存"
+		return ""
+	if not (shops is Dictionary):
+		return "雇佣兵营地已经开门，存档里却没有商店那一段"
+	var merc = shops.get("mercenary", null)
+	if not (merc is Dictionary):
+		return "雇佣兵营地已经开门，存档里却缺少库存"
+	return _mercenary_section_problem(merc, shop)
+
+
+## 已开门的一份雇佣兵库存：批次、换批间隔、上限、两行商品和余量、剩余秒数
+static func _mercenary_section_problem(merc: Dictionary, shop: Dictionary) -> String:
+	var refresh := _int_value(merc.get("refresh_seconds", null))
+	if refresh < 1:
+		return "雇佣兵存档的换批间隔不对"
+	var max_count := _int_value(merc.get("max_count", null))
+	if max_count < 1:
+		return "雇佣兵存档的每种最多几名不对"
+	if not merc.has("batch"):
+		return "雇佣兵存档缺少当前批次"
+	var batch := _int_value(merc.get("batch", null))
+	if batch < 1:
+		return "雇佣兵存档的批次不对"
+	var rows = merc.get("rows", null)
+	if not (rows is Array):
+		return "雇佣兵存档缺少当前批的商品"
+	var kinds := maxi(int(shop.get("kinds_per_batch", 2)), 1)
+	if rows.size() != kinds:
+		return "雇佣兵存档当前批应有 %d 种商品，实际 %d 种" % [kinds, rows.size()]
+	var pool := _merc_pool_keys()
+	var seen := {}
+	for row in rows:
+		if not (row is Dictionary):
+			return "雇佣兵存档的商品行格式不对"
+		var offer_key := String(row.get("key", ""))
+		if offer_key == "" or not pool.has(offer_key):
+			return "雇佣兵存档里的商品不存在：%s" % offer_key
+		if seen.has(offer_key):
+			return "雇佣兵存档里的商品重复：%s" % offer_key
+		seen[offer_key] = true
+		var left := _int_value(row.get("left", null))
+		if left < 0 or left > max_count:
+			return "雇佣兵存档里 %s 的余量越界：%s" % [offer_key, str(row.get("left", null))]
+	var remaining = merc.get("remaining", null)
+	if not (remaining is int or remaining is float) or not is_finite(float(remaining)):
+		return "雇佣兵存档的剩余时间不对"
+	if float(remaining) < 0.0 or float(remaining) > float(refresh) + 0.01:
+		return "雇佣兵存档的剩余时间越界：%s" % str(remaining)
+	return ""
+
+
+## JSON 里的整数读回来是浮点：取整数值，不是整数（含 null、字符串、小数）返回 -999999
+static func _int_value(value) -> int:
+	if value is int:
+		return value
+	if value is float and is_finite(value) and absf(value - roundf(value)) < 0.0001:
+		return int(roundf(value))
+	return -999999
 
 
 # ---------------------------------------------------------------------------

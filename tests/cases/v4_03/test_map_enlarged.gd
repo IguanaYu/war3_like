@@ -380,13 +380,13 @@ func test_retreat_point_follows_the_main_hall() -> void:
 
 ## 上一版的存档读不了：原因写明两边的版本，选关画面不给「继续」、照常从头开始新地图。
 ## V4-03 把版本从 1 改成 2（换地图）；V4-04 又改成 3（换敌方布局）；V4-06 改成 4（物品栏里
-## 多了药水的数量），所以这里写的是版本 2 的档
+## 多了药水的数量）；V4-08 改成 5（雇佣兵随机库存），所以这里写的是版本 2 的档
 func test_old_saves_are_rejected_with_a_reason() -> void:
-	eq(int(DataRegistry.const_value("save.version", 1)), 4, "存档版本是 4（V4-06 物品栏里多了药水的数量）")
+	eq(int(DataRegistry.const_value("save.version", 1)), 5, "存档版本是 5（V4-08 雇佣兵随机库存）")
 	var file := FileAccess.open(TEST_DIR.path_join("war3_like_level_%s.json" % PLAY_LEVEL), FileAccess.WRITE)
 	file.store_string(JSON.stringify({"version": 2, "level_key": PLAY_LEVEL, "state": {"time": 300.0}}))
 	file.close()
-	var reason := "存档版本不符（档 2，游戏 4）"
+	var reason := "存档版本不符（档 2，游戏 5）"
 	var data: Dictionary = LevelSaveScript.read(PLAY_LEVEL)
 	eq(bool(data["ok"]), false, "版本 2 的存档读不了")
 	eq(String(data["reason"]), reason, "原因写了两边的版本")

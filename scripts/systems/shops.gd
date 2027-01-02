@@ -9,6 +9,8 @@ extends Node
 ## 所有计时用自己的成员变量；状态只存在自己的成员里，随关卡场景生灭。
 ## V4-06 起货架最前面一直挂着两种药水（消耗品不受档位限制，中档、重档都卖），
 ## 买了往已有的一格里叠；卖页不列药水（药水不回收）。
+## V4-08 起雇佣兵营地随机刷新：一层只有这一局的一份库存（_merc_batch / _merc_rows / _merc_next_at），
+## 开门当场按威名抽首批，之后每 refresh_seconds 换一批；每按一次买一名，买走最后一名售罄。
 
 const UITheme := preload("res://scripts/ui/ui_theme.gd")
 
@@ -29,12 +31,25 @@ var _sells := 0                   # 本局第几次卖出
 var _reported_level := 1          # 上次报过的中立建筑等级（V4-07）
 var _next_level_check_at: float = 0.0   # 下一次查升级的时间（每秒查一次，V4-07）
 var _level_aligned := false       # 开局的第一次查先悄悄对齐一次（V4-07）：configure 跑在营地放回以前，那会儿算不出真等级
+var _merc_batch: int = 0          # 雇佣兵库存（V4-08）：0 = 还没开门，首批为 1，每换一批加 1
+var _merc_rows: Array = []        # 当前批两条 {key, left}，卖光也保留该条
+var _merc_next_at: float = 0.0    # 下一次换批的 GameClock.now 时刻
+var _merc_refresh_seconds: int = 120   # 本局开局抄下的换批间隔（重启生效）
+var _merc_max_count: int = 3      # 本局开局抄下的每种最多几名（重启生效）
+var _merc_busy := false           # 正在买一名（wallet.spend 会同步发 changed，防重入）
 
 
 func configure(game_node: Node) -> void:
 	game = game_node
 	_reported_level = 1
 	_level_aligned = false
+	_merc_batch = 0
+	_merc_rows = []
+	_merc_next_at = 0.0
+	_merc_busy = false
+	var merc: Dictionary = DataRegistry.get_shop("mercenary")
+	_merc_refresh_seconds = int(merc.get("refresh_seconds", 120))
+	_merc_max_count = int(merc.get("max_count", 3))
 	EventBus.camp_captured.connect(_on_camp_captured)
 	EventBus.camp_capture_rewards.connect(_on_camp_capture_rewards)
 
@@ -157,11 +172,24 @@ func stock_summary(shop_type: String) -> String:
 					labels.append(String(TIER_LABELS[equip_tier]))
 			return "、".join(labels) + "装备"
 		"mercenary":
-			var names: Array[String] = []
-			for set_data in shop.get("sets", []):
-				if set_data is Dictionary and int(TIER_ORDER.get(String(set_data.get("tier", "")), 0)) <= rank:
-					names.append(String(set_data.get("name_cn", "")))
-			return "、".join(names)
+			if not is_open("mercenary"):
+				var kinds := int(shop.get("kinds_per_batch", 2))
+				return "每 %d 秒换一批，每批 %d 种兵" % [_merc_refresh_seconds, kinds]
+			_sync_merc_stock()
+			var any_left := false
+			var parts: Array[String] = []
+			for row in _merc_rows:
+				var entry := _mercenary_entry(String(row.get("key", "")))
+				var name := String(entry.get("name_cn", row.get("key", "")))
+				var left := int(row.get("left", 0))
+				if left > 0:
+					any_left = true
+					parts.append("%s×%d" % [name, left])
+				else:
+					parts.append("%s售罄" % name)
+			if not any_left:
+				return "本批售罄"
+			return "、".join(parts)
 		"lab":
 			var camp_labels: Array[String] = []
 			for camp_tier in CAMP_TIER_LABELS:
@@ -184,6 +212,8 @@ func level_tip() -> String:
 func _physics_process(_delta: float) -> void:
 	if _finished or game == null or not is_instance_valid(game):
 		return
+	# 雇佣兵换批单独计时（V4-08）：抽屉关着也走，不跟每秒一次的升级检查挤在一起
+	_sync_merc_stock()
 	if not _level_aligned:
 		# 第一次查先悄悄对齐（不发卡）：读档时营地是这一帧以前才放回的，configure 那会儿算不出真等级；
 		# 老档没有 shops 这一段时 restore() 也不会被调到，靠这里对齐
@@ -224,6 +254,12 @@ func _check_level_up() -> void:
 
 ## 升级卡里一家店的那行：开着门的写“货更全了：这一级新放开的”，没开门的写“开门以后卖：…”
 func _shop_level_line(shop_type: String, level: int) -> String:
+	if shop_type == "mercenary":
+		# 雇佣兵是随机刷新（V4-08）：只说“以后可能来”，不暗示这三样此刻都能买
+		var candidates := _new_unlock_text("mercenary", level)
+		if is_open("mercenary"):
+			return "以后可能来%s" % candidates
+		return "开门后可能来%s" % candidates
 	var text := _new_unlock_text(shop_type, level)
 	if is_open(shop_type):
 		return "货更全了：%s" % text
@@ -244,9 +280,9 @@ func _new_unlock_text(shop_type: String, level: int) -> String:
 			return "、".join(labels) + "装备"
 		"mercenary":
 			var names: Array[String] = []
-			for set_data in DataRegistry.get_shop("mercenary").get("sets", []):
-				if set_data is Dictionary and int(TIER_ORDER.get(String(set_data.get("tier", "")), 0)) == rank:
-					names.append(String(set_data.get("name_cn", "")))
+			for entry in DataRegistry.get_shop("mercenary").get("pool", []):
+				if entry is Dictionary and int(entry.get("min_level", 0)) == level:
+					names.append(String(entry.get("name_cn", "")))
 			return "、".join(names)
 		"lab":
 			for camp_tier in CAMP_TIER_LABELS:
@@ -519,37 +555,151 @@ func hero_shop_request() -> Dictionary:
 	return request
 
 
-## 买一套雇佣兵（V3-13）：花玩家的钱，成套的兵立刻加进队友的军队，不占人口，可以反复买。
-## 商店开着、有这一套、这一套的档位不高于中立建筑的等级（V4-07）、钱够就行。
-## 钱不够 / 没开门返回 false（原因由界面从 mercenary_request() 的行里读）
-func buy_mercenaries(set_key: String) -> bool:
-	if _finished or game == null:
+## 买一名雇佣兵（V4-08）：offer_id 必须是本批当前行的 id（merc_<批号>_<商品 key>），一次只买一名。
+## 先同步到期（跨批就换新货，旧 id 自然对不上），只接受本批有货的那一条；钱够、库存 > 0、
+## 队友和生成数据有效才成交。失败返回 false，库存、钱包、成功次数和战报都不变
+func buy_mercenaries(offer_id: String) -> bool:
+	if _finished or game == null or not is_instance_valid(game):
 		return false
-	if not is_open("mercenary"):
+	if _merc_busy:
 		return false
-	var set_data := _mercenary_set(set_key)
-	if set_data.is_empty():
+	_sync_merc_stock()
+	if not is_open("mercenary") or _merc_batch <= 0:
 		return false
-	if int(TIER_ORDER.get(String(set_data.get("tier", "")), 0)) > int(TIER_ORDER.get(level_tier(), 2)):
+	var index := _merc_row_index(offer_id)
+	if index < 0:
 		return false
-	var price := _mult_price(float(set_data.get("price", 0)))
+	var row: Dictionary = _merc_rows[index]
+	if int(row.get("left", 0)) <= 0:
+		return false
+	var offer_key := String(row.get("key", ""))
+	var entry := _mercenary_entry(offer_key)
+	if entry.is_empty():
+		return false
+	var unit_key := String(entry.get("unit_key", ""))
+	if not DataRegistry.units.has(unit_key):
+		return false
+	if game.wallet == null or not is_instance_valid(game.wallet):
+		return false
+	if game.ally_techs == null or not is_instance_valid(game.ally_techs):
+		return false
+	var price := _mult_price(float(entry.get("price", 0)))
 	var before: int = game.wallet.gold
+	_merc_busy = true
+	row["left"] = int(row["left"]) - 1
 	if not game.wallet.spend(price, true, "shop:mercenary"):
+		row["left"] = int(row["left"]) + 1
+		_merc_busy = false
 		return false
-	game.ally_techs.spawn_reinforcements(set_data.get("units", []))
+	var spawned: Array = game.ally_techs.spawn_reinforcements([{"key": unit_key, "count": 1}])
+	if spawned.is_empty():
+		# 派兵失败：把余额、给队友的开支和库存都恢复（不能走普通收入，不然 earned 里凭空多一笔）
+		row["left"] = int(row["left"]) + 1
+		game.wallet.refund_spend(price, true)
+		_merc_busy = false
+		return false
+	_merc_busy = false
 	_buys += 1
+	var name := String(entry.get("name_cn", offer_key))
+	var left_after := int(row.get("left", 0))
 	EventBus.battle_feedback.emit({
 		"kind": "mercenaries_bought",
-		"title": "雇佣兵：%s" % String(set_data.get("name_cn", set_key)),
-		"source_id": "shop:mercenary:buy:%s:%d" % [set_key, _buys],
+		"title": "雇佣兵：%s" % name,
+		"source_id": "shop:mercenary:buy:%s:%d" % [offer_id, _buys],
 		"world_pos": _hero_pos(),
 		"lines": [
 			{"audience": "hero", "label": "金币", "before": before, "after": game.wallet.gold, "delta": -price, "unit": ""},
-			{"audience": "ally", "label": "援军", "text": "队友得到了 %s" % _strip_period(String(set_data.get("desc", "")))},
+			{"audience": "ally", "label": "援军", "text": "队友得到了 %s" % name},
+			{"audience": "hero", "label": "库存", "text": ("本批还剩 %d 名" % left_after) if left_after > 0 else "本批售罄"},
 		],
 	})
 	state_changed.emit()
 	return true
+
+
+## 买雇佣兵没买成的原因（界面提示用）：先同步到期，再按当前批判断。
+## 返回 “已经换批” / “本批售罄” / “金币不够”；能买就是空串
+func mercenary_failure_reason(offer_id: String) -> String:
+	_sync_merc_stock()
+	if _finished or not is_open("mercenary") or _merc_batch <= 0:
+		return "已经换批"
+	var index := _merc_row_index(offer_id)
+	if index < 0:
+		return "已经换批"
+	var row: Dictionary = _merc_rows[index]
+	if int(row.get("left", 0)) <= 0:
+		return "本批售罄"
+	var entry := _mercenary_entry(String(row.get("key", "")))
+	if entry.is_empty():
+		return "已经换批"
+	var price := _mult_price(float(entry.get("price", 0)))
+	if game == null or game.wallet == null or not is_instance_valid(game.wallet) or game.wallet.gold < price:
+		return "金币不够"
+	return ""
+
+
+## 本批的候选名单（V4-08）：按 min_level <= level 过滤，按商品 key 排序；不读取营地自身档位
+func _merc_candidates(level: int) -> Array:
+	var result: Array = []
+	for entry in DataRegistry.get_shop("mercenary").get("pool", []):
+		if entry is Dictionary and int(entry.get("min_level", 0)) <= level:
+			result.append(entry)
+	result.sort_custom(func(a, b) -> bool: return String(a.get("key", "")) < String(b.get("key", "")))
+	return result
+
+
+## 抽一批雇佣兵（V4-08）：只抽名单和初始数量，不派兵、不扣钱、不发通知。
+## 独立的 RandomNumberGenerator，种子 = 本局种子 ^ ("mercenary:批号").hash()；
+## 从有序候选里用 draw.randi_range 等概率抽一项并移出，抽满 kinds_per_batch 种后
+## 依抽取顺序分别在 min_count 到 max_count 间取整数（含两端）。相同输入必得同一份货物
+func _roll_merc_batch(batch: int, level: int) -> Array:
+	var shop: Dictionary = DataRegistry.get_shop("mercenary")
+	var candidates := _merc_candidates(level)
+	var kinds := maxi(int(shop.get("kinds_per_batch", 2)), 1)
+	var min_count := maxi(int(shop.get("min_count", 1)), 1)
+	var max_count := maxi(_merc_max_count, min_count)
+	var base_seed := 0
+	if game != null and is_instance_valid(game):
+		var raw = game.get("round_seed")
+		if raw != null:
+			base_seed = int(raw)
+	var draw := RandomNumberGenerator.new()
+	draw.seed = base_seed ^ ("mercenary:%d" % batch).hash()
+	var picked: Array = []
+	for i in mini(kinds, candidates.size()):
+		var index := draw.randi_range(0, candidates.size() - 1)
+		picked.append(candidates[index])
+		candidates.remove_at(index)
+	var rows: Array = []
+	for entry in picked:
+		rows.append({"key": String(entry.get("key", "")), "left": draw.randi_range(min_count, max_count)})
+	return rows
+
+
+## 同步雇佣兵库存（V4-08）：检查开门、到期、结算。先写完整状态，再通知界面；
+## 同一时刻多次调用只处理一次。跨过多批时按经过的换批次数一次跳到最终批
+func _sync_merc_stock() -> void:
+	if _finished or game == null or not is_instance_valid(game):
+		return
+	if not is_open("mercenary"):
+		return
+	var dirty := false
+	if _merc_batch <= 0:
+		_merc_batch = 1
+		_merc_rows = _roll_merc_batch(1, neutral_level())
+		_merc_next_at = GameClock.now + float(maxi(_merc_refresh_seconds, 1))
+		dirty = true
+	elif GameClock.now >= _merc_next_at:
+		var interval := float(maxi(_merc_refresh_seconds, 1))
+		var passed := 1 + int(floor((GameClock.now - _merc_next_at) / interval))
+		if passed < 1:
+			passed = 1
+		_merc_batch += passed
+		_merc_next_at += float(passed) * interval
+		_merc_rows = _roll_merc_batch(_merc_batch, neutral_level())
+		dirty = true
+	if dirty:
+		state_changed.emit()
 
 
 ## 在实验室指定买一张队友科技（V3-13）：花玩家的钱，队友照样出建造费（07 的攒钱流程照走）。
@@ -581,8 +731,10 @@ func buy_tech(tech_key: String) -> bool:
 	return true
 
 
-## 抽屉要的纯数据：雇佣兵营地（V3-13，只读，不改世界）。没开门时"买兵"的行是空的；
-## 开着时档位不高于中立建筑等级的那几套（V4-07）按现价从便宜到贵排，钱不够的那套灰着
+## 抽屉要的纯数据：雇佣兵营地（V3-13，V4-08 改成随机刷新 + 有限库存；只读、不改世界）。
+## 没开门时“买兵”的行是空的，页脚只说规则；开门后先同步到期，按实际单价从低到高排（同价按 key），
+## 每行带 key、left、id（merc_<批号>_<商品 key>）、说明优先写剩余量，售罄的行留在原位、按钮写“售罄”。
+## 返回的是新字典，外部改它不影响库存
 func mercenary_request() -> Dictionary:
 	var request := {
 		"title": "雇佣兵营地",
@@ -591,33 +743,60 @@ func mercenary_request() -> Dictionary:
 		"level_tip": level_tip(),
 		"tabs": [{"id": "buy", "label": "买兵"}],
 		"rows": {"buy": []},
-		"footer_text": "买了立刻到，不占人口",
+		"footer_text": "开门后每 %d 秒换一批" % _merc_refresh_seconds,
+		"footer_tip": "每次买一名，立刻到队友主堡，不占人口",
+		"batch": 0,
+		"refresh_left": 0.0,
 	}
 	if game == null or game.wallet == null or not is_instance_valid(game.wallet):
 		return request
 	request["wallet"] = game.wallet.gold
 	if not is_open("mercenary"):
 		return request
-	var level_rank := int(TIER_ORDER.get(level_tier(), 2))
-	var sets: Array = []
-	for entry in DataRegistry.get_shop("mercenary").get("sets", []):
-		if entry is Dictionary and int(TIER_ORDER.get(String(entry.get("tier", "")), 0)) <= level_rank:
-			sets.append(entry)
-	sets.sort_custom(func(a, b): return _mult_price(float(a.get("price", 0))) < _mult_price(float(b.get("price", 0))))
-	for set_data in sets:
-		var set_key := String(set_data.get("key", ""))
-		var price := _mult_price(float(set_data.get("price", 0)))
-		var poor: bool = game.wallet.gold < price
+	_sync_merc_stock()
+	request["batch"] = _merc_batch
+	var remaining := maxf(_merc_next_at - GameClock.now, 0.0)
+	request["refresh_left"] = remaining
+	request["footer_text"] = "换批 %s" % _format_countdown(remaining)
+	var entries: Array = []
+	for row in _merc_rows:
+		var offer_key := String(row.get("key", ""))
+		var entry := _mercenary_entry(offer_key)
+		if entry.is_empty():
+			continue
+		var price := _mult_price(float(entry.get("price", 0)))
+		var left := int(row.get("left", 0))
+		var sold_out := left <= 0
+		var poor: bool = (not sold_out) and game.wallet.gold < price
+		var desc := _strip_period(String(entry.get("desc", "")))
+		var desc_text := "本批售罄" if sold_out else "剩 %d 名 · %s" % [left, desc]
+		var disabled := sold_out or poor
+		var reason := ""
+		if sold_out:
+			reason = "本批售罄"
+		elif poor:
+			reason = "金币不够"
+		entries.append({"entry": entry, "price": price, "left": left, "sold_out": sold_out,
+			"desc_text": desc_text, "disabled": disabled, "reason": reason})
+	entries.sort_custom(func(a, b) -> bool:
+		var pa: int = int(a["price"])
+		var pb: int = int(b["price"])
+		if pa != pb:
+			return pa < pb
+		return String((a["entry"] as Dictionary).get("key", "")) < String((b["entry"] as Dictionary).get("key", "")))
+	for item in entries:
+		var entry: Dictionary = item["entry"]
+		var offer_key := String(entry.get("key", ""))
 		request["rows"]["buy"].append({
-			"id": set_key,
-			"name": String(set_data.get("name_cn", set_key)),
-			"desc": String(set_data.get("desc", "")),
-			"tag": String(CAMP_TIER_LABELS.get(String(set_data.get("tier", "")), "")),
-			"tag_color": _camp_tier_color(String(set_data.get("tier", ""))),
-			"price_text": "%d 金" % price,
-			"action_label": "买",
-			"disabled": poor,
-			"disabled_reason": "金币不够" if poor else "",
+			"id": _merc_row_id(_merc_batch, offer_key),
+			"key": offer_key,
+			"name": String(entry.get("name_cn", offer_key)),
+			"left": int(item["left"]),
+			"desc": String(item["desc_text"]),
+			"price_text": "%d 金" % int(item["price"]),
+			"action_label": "售罄" if bool(item["sold_out"]) else "买",
+			"disabled": bool(item["disabled"]),
+			"disabled_reason": String(item["reason"]),
 		})
 	return request
 
@@ -687,11 +866,17 @@ func finish_match() -> void:
 ## 开不开门本身每次都现数 World.camps，不用存。雇佣兵"每套买过几次"现在的代码里没有
 ## 这本账（只有总次数），存不了——真要按套限量的时候再补
 func snapshot() -> Dictionary:
+	_sync_merc_stock()
 	var opened := []
 	for shop_type in _opened:
 		opened.append(String(shop_type))
 	opened.sort()
-	return {"opened": opened, "buys": _buys, "sells": _sells}
+	var merc := {"refresh_seconds": _merc_refresh_seconds, "max_count": _merc_max_count}
+	if _merc_batch > 0:
+		merc["batch"] = _merc_batch
+		merc["rows"] = _merc_rows.duplicate(true)
+		merc["remaining"] = maxf(_merc_next_at - GameClock.now, 0.0)
+	return {"opened": opened, "buys": _buys, "sells": _sells, "mercenary": merc}
 
 
 ## 读档照着放回去。末尾把上次报过的等级设成现在算出来的（营地归属和时间在读档时都已恢复，
@@ -705,6 +890,24 @@ func restore(data: Dictionary) -> void:
 		_opened[String(shop_type)] = true
 	_buys = int(data.get("buys", 0))
 	_sells = int(data.get("sells", 0))
+	_merc_batch = 0
+	_merc_rows = []
+	_merc_next_at = 0.0
+	_merc_busy = false
+	var merc = data.get("mercenary", {})
+	if merc is Dictionary:
+		if merc.has("refresh_seconds"):
+			_merc_refresh_seconds = int(merc.get("refresh_seconds", _merc_refresh_seconds))
+		if merc.has("max_count"):
+			_merc_max_count = int(merc.get("max_count", _merc_max_count))
+		if merc.has("batch"):
+			_merc_batch = int(merc.get("batch", 0))
+			var saved_rows = merc.get("rows", [])
+			if saved_rows is Array:
+				for row in saved_rows:
+					if row is Dictionary:
+						_merc_rows.append({"key": String(row.get("key", "")), "left": int(row.get("left", 0))})
+			_merc_next_at = GameClock.now + maxf(float(merc.get("remaining", 0.0)), 0.0)
 	_reported_level = neutral_level()
 
 
@@ -757,6 +960,12 @@ func _on_camp_capture_rewards(camp, lines: Array) -> void:
 	var shop: Dictionary = DataRegistry.get_shop(shop_type)
 	var text := "%s可以用了（右下角）" % String(shop.get("name_cn", shop_type))
 	_opened[shop_type] = true
+	if shop_type == "mercenary" and _merc_batch <= 0:
+		# 开门当场来首批（V4-08）：按包含这次清营经验的 neutral_level 抽，截止时刻 = 开门时间 + 间隔；
+		# 多清同类营地不会重置（_opened 已经拦掉）
+		_merc_batch = 1
+		_merc_rows = _roll_merc_batch(1, neutral_level())
+		_merc_next_at = GameClock.now + float(maxi(_merc_refresh_seconds, 1))
 	lines.append({"audience": "hero", "label": "解锁", "text": text})
 	EventBus.alert.emit(text, camp.global_position)
 	state_changed.emit()
@@ -780,22 +989,34 @@ func _mult_price(base: float) -> int:
 	return roundi(base * mult)
 
 
-## 一套雇佣兵（shops.json 的 mercenary.sets 按 key 找，V3-13）。没有返回 {}
-func _mercenary_set(set_key: String) -> Dictionary:
-	for entry in DataRegistry.get_shop("mercenary").get("sets", []):
-		if entry is Dictionary and String(entry.get("key", "")) == set_key:
+## 雇佣兵 pool 里的一项（shops.json 的 mercenary.pool 按 key 找，V4-08）。没有返回 {}
+func _mercenary_entry(offer_key: String) -> Dictionary:
+	for entry in DataRegistry.get_shop("mercenary").get("pool", []):
+		if entry is Dictionary and String(entry.get("key", "")) == offer_key:
 			return entry
 	return {}
 
 
-## 雇佣兵档位的标签颜色：轻型灰白、中型友军蓝、重型金（界面的统一色，只读）
-func _camp_tier_color(tier_name: String) -> Color:
-	match tier_name:
-		"medium":
-			return UITheme.COLOR_ALLY
-		"heavy":
-			return UITheme.COLOR_GOLD
-	return Color(0.8, 0.8, 0.78)
+## 本批一行的完整 id：merc_<批号>_<商品 key>（可直接当 Godot 节点名）
+func _merc_row_id(batch: int, offer_key: String) -> String:
+	return "merc_%d_%s" % [batch, offer_key]
+
+
+## offer_id 是当前批的第几行（按完整 id 比）；不是当前批的行返回 -1
+func _merc_row_index(offer_id: String) -> int:
+	if _merc_batch <= 0:
+		return -1
+	for i in _merc_rows.size():
+		var row: Dictionary = _merc_rows[i]
+		if _merc_row_id(_merc_batch, String(row.get("key", ""))) == offer_id:
+			return i
+	return -1
+
+
+## 剩余秒数写法：MM:SS，不足一秒进上去（V4-08 页脚的换批倒计时）
+func _format_countdown(seconds_left: float) -> String:
+	var total := maxi(ceili(seconds_left), 0)
+	return "%02d:%02d" % [int(total / 60), total % 60]
 
 
 ## 队友科技类别的标签颜色（V3-13）：蓝图友军蓝、研究中立、强化金、经济绿、补给正文色（只读）

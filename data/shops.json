@@ -1,5 +1,5 @@
 {
- "_note": "三家商店（V3-05 英雄商店；V3-13 雇佣兵营地、地精实验室）。都是野外据点，清掉守卫以后随时能用。stock_tiers：中立建筑 1 / 2 / 3 级（V4-07 的威名）时卖哪几档装备。books：英雄商店还卖的升级书（V3-14），买了当场用掉，不进物品栏，任何档位都卖。sets：雇佣兵营地的成套兵，买了立刻到、不占人口，可以反复买；sets 的 tier 是几级才卖这套（V4-07）。sells_categories：实验室指定卖队友科技的哪几类（援军不卖，归雇佣兵营地）",
+ "_note": "三家商店（V3-05 英雄商店；V3-13 雇佣兵营地、地精实验室；V4-08 雇佣兵随机刷新）。都是野外据点，清掉守卫以后随时能用。stock_tiers：中立建筑 1 / 2 / 3 级（V4-07 的威名）时卖哪几档装备。books：英雄商店还卖的升级书（V3-14），买了当场用掉，不进物品栏，任何档位都卖。mercenary：雇佣兵营地随机刷新（V4-08）。pool 是按威名等级开放的候选兵种（min_level 是最低等级，price 是单价，unit_key 是生成的兵）；refresh_seconds 是每多少秒换一批，kinds_per_batch 是每批来几种，min_count / max_count 是每种来几名（含两端）；units 是这批新加的四种友军。买一名立刻到、不占人口，卖完等下一批。sells_categories：实验室指定卖队友科技的哪几类（援军不卖，归雇佣兵营地）",
  "hero_shop": {
   "key": "hero_shop", "name_cn": "英雄商店", "camp_type": "hero_shop",
   "stock_tiers": {
@@ -14,14 +14,23 @@
  },
  "mercenary": {
   "key": "mercenary", "name_cn": "雇佣兵营地", "camp_type": "mercenary",
-  "sets": [
-   {"key": "mercenaries_light", "name_cn": "两名步兵", "desc": "立刻给队友 2 个步兵，不占人口。", "tier": "light", "price": 70,
-    "units": [{"key": "ally_reinf_footman", "count": 2}]},
-   {"key": "mercenaries_medium", "name_cn": "两名火枪手", "desc": "立刻给队友 2 个火枪手，不占人口。", "tier": "medium", "price": 140,
-    "units": [{"key": "ally_reinf_rifleman", "count": 2}]},
-   {"key": "mercenaries_heavy", "name_cn": "一队混编", "desc": "立刻给队友 3 个步兵、2 个火枪手、1 个牧师，不占人口。", "tier": "heavy", "price": 260,
-    "units": [{"key": "ally_reinf_footman", "count": 3}, {"key": "ally_reinf_rifleman", "count": 2}, {"key": "ally_reinf_priest", "count": 1}]}
-  ]
+  "refresh_seconds": 120, "kinds_per_batch": 2, "min_count": 1, "max_count": 3,
+  "pool": [
+   {"key": "kobold", "name_cn": "狗头人", "desc": "廉价近战", "unit_key": "ally_kobold", "min_level": 1, "price": 20},
+   {"key": "footman", "name_cn": "步兵", "desc": "近战前排", "unit_key": "ally_reinf_footman", "min_level": 1, "price": 35},
+   {"key": "rifleman", "name_cn": "火枪手", "desc": "远程输出", "unit_key": "ally_reinf_rifleman", "min_level": 1, "price": 70},
+   {"key": "priest", "name_cn": "牧师", "desc": "治疗队友", "unit_key": "ally_reinf_priest", "min_level": 2, "price": 75},
+   {"key": "gnoll_warden", "name_cn": "豺狼人卫兵", "desc": "重甲近战", "unit_key": "ally_merc_gnoll_warden", "min_level": 2, "price": 85},
+   {"key": "knight", "name_cn": "骑士", "desc": "快速近战", "unit_key": "ally_merc_knight", "min_level": 2, "price": 110},
+   {"key": "ogre", "name_cn": "食人魔", "desc": "高伤近战", "unit_key": "ally_merc_ogre", "min_level": 3, "price": 130},
+   {"key": "golem", "name_cn": "石头人", "desc": "慢速重甲前排", "unit_key": "ally_merc_golem", "min_level": 3, "price": 160}
+  ],
+  "units": {
+   "ally_merc_gnoll_warden": {"key": "ally_merc_gnoll_warden", "name_cn": "豺狼人卫兵", "kind": "unit", "faction": "human", "level": 1, "hp": 700, "mana": 0, "mana_regen": 0, "armor": 2, "armor_type": "heavy", "damage_min": 16, "damage_max": 20, "attack_type": "normal", "attack_cooldown": 1.6, "attack_range_px": 44, "move_speed_px": 176, "radius": 12, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [], "sprite": "res://assets/sprites/units/or_grunt.png", "sprite_scale": 0.13, "tint": "#D9B579", "can_fight": true},
+   "ally_merc_knight": {"key": "ally_merc_knight", "name_cn": "骑士", "kind": "unit", "faction": "human", "level": 1, "hp": 800, "mana": 0, "mana_regen": 0, "armor": 4, "armor_type": "heavy", "damage_min": 20, "damage_max": 24, "attack_type": "normal", "attack_cooldown": 1.4, "attack_range_px": 44, "move_speed_px": 235, "radius": 13, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [], "sprite": "res://assets/sprites/units/hu_footman.png", "sprite_scale": 0.15, "tint": "#BFD9FF", "can_fight": true},
+   "ally_merc_ogre": {"key": "ally_merc_ogre", "name_cn": "食人魔", "kind": "unit", "faction": "human", "level": 1, "hp": 900, "mana": 0, "mana_regen": 0, "armor": 2, "armor_type": "heavy", "damage_min": 22, "damage_max": 28, "attack_type": "normal", "attack_cooldown": 1.7, "attack_range_px": 44, "move_speed_px": 160, "radius": 14, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [], "sprite": "res://assets/sprites/units/or_grunt.png", "sprite_scale": 0.17, "tint": "#E0B184", "can_fight": true},
+   "ally_merc_golem": {"key": "ally_merc_golem", "name_cn": "石头人", "kind": "unit", "faction": "human", "level": 1, "hp": 1200, "mana": 0, "mana_regen": 0, "armor": 6, "armor_type": "heavy", "damage_min": 24, "damage_max": 30, "attack_type": "normal", "attack_cooldown": 2.0, "attack_range_px": 44, "move_speed_px": 135, "radius": 16, "gold": 0, "lumber": 0, "food": 0, "build_time": 0, "requires_tier": 1, "requires_buildings": [], "abilities": [], "sprite": "res://assets/sprites/units/or_grunt.png", "sprite_scale": 0.19, "tint": "#99A9BE", "can_fight": true}
+  }
  },
  "lab": {
   "key": "lab", "name_cn": "地精实验室", "camp_type": "lab",

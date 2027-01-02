@@ -1,9 +1,9 @@
 extends "res://tests/support/test_case.gd"
 ## V3-13 雇佣兵营地与地精实验室：数据和检查（按商店类型分别查）、没开门、清掉就开门
 ## （清营卡加"解锁"行、各报一次 alert；教学关两个按钮不显示）、买雇佣兵（立刻到、不占人口、
-## 不占队友的养兵名额、可以反复买）、实验室的货架（五类、没有援军、按档位卖、
-## 要天赋的灰着）、买科技（花玩家的钱、队友照样出建造费、不能重复、前置、补给反复买）、
-## 界面（抽屉、买、换一家、Esc）、改了数据行为跟着变（雇佣兵的价钱，立刻生效）。
+## 不占队友的养兵名额；V4-08 起是随机现货，一次一名、按本批余量买）、实验室的货架（五类、
+## 没有援军、按档位卖、要天赋的灰着）、买科技（花玩家的钱、队友照样出建造费、不能重复、
+## 前置、补给反复买）、界面（抽屉、买、换一家、Esc）、改了数据行为跟着变（雇佣兵单价，立刻生效）。
 
 const TEST_SAVE := "user://test_v3_13_merc_lab_save.json"
 
@@ -124,6 +124,14 @@ func _shelf_ids(request: Dictionary) -> Array:
 	return ids
 
 
+## 雇佣兵候选池里某个商品 key 的那一项（V4-08）；没有返回 {}
+func _merc_entry(offer_key: String) -> Dictionary:
+	for entry in DataRegistry.get_shop("mercenary").get("pool", []):
+		if entry is Dictionary and String(entry.get("key", "")) == offer_key:
+			return entry
+	return {}
+
+
 ## 场上某兵种的友军单位
 func _alive_key(game, key: String) -> Array:
 	return World.alive_units_of(game.ally_player()).filter(func(unit: Node) -> bool: return unit.stats.key == key)
@@ -133,19 +141,22 @@ func _alive_key(game, key: String) -> Array:
 # 数据和检查
 # ---------------------------------------------------------------------------
 
-## 底表装载没有错误；雇佣兵三套、实验室卖五类（援军不卖）；改坏的写法各能查出一条
+## 底表装载没有错误；雇佣兵 8 种候选、实验室卖五类（援军不卖）；改坏的写法各能查出一条
 func test_data() -> void:
 	eq(DataRegistry.load_errors.size(), 0, "底表装载没有错误（含 shops.json 的两家新商店）")
-	var sets: Array = DataRegistry.get_shop("mercenary").get("sets", [])
-	eq(sets.size(), 3, "雇佣兵三套")
-	eq(String(DataRegistry.get_shop("mercenary").get("camp_type", "")), "mercenary", "雇佣兵对雇佣兵类型的据点")
+	var merc: Dictionary = DataRegistry.get_shop("mercenary")
+	var pool: Array = merc.get("pool", [])
+	eq(pool.size(), 8, "雇佣兵候选 8 种（V4-08）")
+	eq(int(merc.get("refresh_seconds", 0)), 120, "120 秒换一批")
+	eq(int(merc.get("kinds_per_batch", 0)), 2, "每批 2 种")
+	eq(String(merc.get("camp_type", "")), "mercenary", "雇佣兵对雇佣兵类型的据点")
 	eq(DataRegistry.get_shop("lab").get("sells_categories", []),
 		["blueprint", "research", "buff", "economy", "supply"] as Array, "实验室卖五类（援军归雇佣兵营地）")
-	# 套装里的兵不认识
+	# 候选里的兵不认识
 	var doc: Dictionary = DataRegistry.shops.duplicate(true)
-	(doc["mercenary"]["sets"][0]["units"] as Array).append({"key": "no_such_unit", "count": 1})
+	(doc["mercenary"]["pool"][0] as Dictionary)["unit_key"] = "no_such_unit"
 	var problems: PackedStringArray = DataRegistry.validate_shop_table(doc)
-	ok(problems.size() >= 1 and String(problems[0]).contains("no_such_unit"),
+	ok(problems.size() >= 1 and str(problems).contains("no_such_unit"),
 		"不认识的兵被点名：%s" % str(problems))
 	# 类别不存在
 	doc = DataRegistry.shops.duplicate(true)
@@ -173,7 +184,7 @@ func test_locked_by_default() -> void:
 	eq(shops.is_open("mercenary"), false, "标准关开局：雇佣兵没开门")
 	eq(shops.is_open("lab"), false, "标准关开局：实验室没开门")
 	game.wallet.gold = 300
-	eq(shops.buy_mercenaries("mercenaries_light"), false, "没开门买不了雇佣兵")
+	eq(shops.buy_mercenaries("merc_1_kobold"), false, "没开门买不了雇佣兵")
 	eq(shops.buy_tech("armory"), false, "没开门买不了科技")
 	eq(int(game.wallet.gold), 300, "钱没变")
 
@@ -223,42 +234,74 @@ func test_clear_opens() -> void:
 # 买雇佣兵
 # ---------------------------------------------------------------------------
 
-## 钱够：买到、钱少 70、spent_on_ally 加 70、队友基地旁多了 2 个步兵援军并走向集结点、
-## mercenaries_bought 卡对；再买一次还能买
+## 钱够：买到一名本批的兵、扣实际单价、spent_on_ally 同步加、队友基地旁多 1 名并走向集结点、
+## mercenaries_bought 卡上三行对；余量还有就再买一次，剩最后一名买完显示售罄
 func test_buy_mercenaries() -> void:
 	var game = await _open_game()
 	var shops = game.shops
 	await _clear_camp(_camp_of("std_merc"))
-	game.wallet.gold = 200
+	game.wallet.gold = 500
+	_reports.clear()
+	var request: Dictionary = shops.mercenary_request()
+	var rows: Array = request["rows"]["buy"]
+	eq(rows.size(), 2, "开门后两行现货")
+	if rows.size() != 2:
+		return
+	# 挑余量最多的一行，方便验“再买一次还能买”
+	var offer: Dictionary = rows[0]
+	for row in rows:
+		if int(row["left"]) > int(offer["left"]):
+			offer = row
+	var offer_id := String(offer["id"])
+	var offer_key := String(offer["key"])
+	var entry := _merc_entry(offer_key)
+	var unit_key := String(entry.get("unit_key", ""))
+	var price := int(entry.get("price", 0))
+	var merc_name := String(entry.get("name_cn", offer_key))
+	var left_before := int(offer["left"])
 	var gold_before: int = game.wallet.gold
+	ok(gold_before >= price, "金币够买（前置）")
 	var spent_before: int = game.wallet.spent_on_ally
 	var units_before: int = World.alive_units_of(game.ally_player()).size()
-	_reports.clear()
-	eq(shops.buy_mercenaries("mercenaries_light"), true, "钱够：买到了两名步兵")
-	eq(int(game.wallet.gold), gold_before - 70, "钱少了 70")
-	eq(game.wallet.spent_on_ally, spent_before + 70, "spent_on_ally 加了 70")
-	eq(_alive_key(game, "ally_reinf_footman").size(), 2, "队友基地旁多了 2 个步兵援军")
-	eq(World.alive_units_of(game.ally_player()).size(), units_before + 2, "场上的单位数 +2")
+	var kind_before: int = _alive_key(game, unit_key).size()
+	eq(shops.buy_mercenaries(offer_id), true, "钱够：买到了 %s" % merc_name)
+	eq(int(game.wallet.gold), gold_before - price, "钱少了 %d" % price)
+	eq(game.wallet.spent_on_ally, spent_before + price, "spent_on_ally 加了 %d" % price)
+	eq(_alive_key(game, unit_key).size(), kind_before + 1, "队友基地旁多了 1 名 %s" % merc_name)
+	eq(World.alive_units_of(game.ally_player()).size(), units_before + 1, "场上的单位数 +1")
 	var marching := true
-	for unit in _alive_key(game, "ally_reinf_footman"):
+	for unit in _alive_key(game, unit_key):
 		if unit.move_path.is_empty():
 			marching = false
 	ok(marching, "援军走向集结点")
 	var bought := _reports_of("mercenaries_bought")
 	eq(bought.size(), 1, "发了一张 mercenaries_bought")
 	if bought.size() == 1:
-		eq(String(bought[0].get("title", "")), "雇佣兵：两名步兵", "标题是'雇佣兵：两名步兵'")
-		eq(String(bought[0].get("source_id", "")), "shop:mercenary:buy:mercenaries_light:1", "来源稳定")
-		var lines: Array = bought[0].get("lines", [])
-		eq(lines.size(), 2, "卡上两行")
-		if lines.size() == 2:
-			eq(int(lines[0].get("before", -1)), 200, "before 是 200")
-			eq(int(lines[0].get("after", -1)), 130, "after 是 130")
-			eq(int(lines[0].get("delta", 0)), -70, "delta 是 -70")
+		var card: Dictionary = bought[0]
+		eq(String(card.get("title", "")), "雇佣兵：%s" % merc_name, "标题是'雇佣兵：%s'" % merc_name)
+		eq(String(card.get("source_id", "")), "shop:mercenary:buy:%s:1" % offer_id, "来源是 offer id 加累计购买次数")
+		var lines: Array = card.get("lines", [])
+		eq(lines.size(), 3, "卡上三行：金币、援军、库存")
+		if lines.size() == 3:
+			eq(int(lines[0].get("before", -1)), gold_before, "before 是买前的金币")
+			eq(int(lines[0].get("after", -1)), gold_before - price, "after 是扣完的金币")
+			eq(int(lines[0].get("delta", 0)), -price, "delta 是 -%d" % price)
 			eq(String(lines[1].get("label", "")), "援军", "第二行是援军")
-			eq(String(lines[1].get("text", "")), "队友得到了 立刻给队友 2 个步兵，不占人口", "文字是套名说明去掉句号")
-	eq(shops.buy_mercenaries("mercenaries_light"), true, "再买一次还能买")
-	eq(_alive_key(game, "ally_reinf_footman").size(), 4, "又是两个步兵")
+			eq(String(lines[1].get("text", "")), "队友得到了 %s" % merc_name, "援军行写队友得到了哪名兵")
+			eq(String(lines[2].get("label", "")), "库存", "第三行是库存")
+			var left_after := left_before - 1
+			var stock_text := ("本批还剩 %d 名" % left_after) if left_after > 0 else "本批售罄"
+			eq(String(lines[2].get("text", "")), stock_text, "库存行写本批还剩几名或售罄")
+	# 余量还有就再买一次；只剩一名买完就售罄、再点买不成
+	request = shops.mercenary_request()
+	var again := _row_of(request, offer_id)
+	if left_before >= 2:
+		eq(shops.buy_mercenaries(offer_id), true, "再买一次还能买（本批还有余量）")
+		eq(_alive_key(game, unit_key).size(), kind_before + 2, "又是一名 %s" % merc_name)
+	else:
+		eq(bool(again.get("disabled", false)), true, "只有一名买完就灰了")
+		eq(String(again.get("action_label", "")), "售罄", "按钮写售罄")
+		eq(shops.buy_mercenaries(offer_id), false, "售罄后再买买不成")
 
 
 # ---------------------------------------------------------------------------
@@ -266,7 +309,7 @@ func test_buy_mercenaries() -> void:
 # ---------------------------------------------------------------------------
 
 ## 买雇佣兵前后队友势力 AI 的 _army_count() 不变、人口不变，队友照常训练自己的兵；
-## 名额的新规矩按数据：自己的步兵照旧占名额
+## 名额的新规矩按数据：自己的步兵照旧占名额。V4-08 起一次一名、每批有限，跨几批买到 8 名对账
 func test_mercenaries_take_no_army_slot() -> void:
 	var game = await _open_game()
 	var shops = game.shops
@@ -274,16 +317,33 @@ func test_mercenaries_take_no_army_slot() -> void:
 	var ally: PlayerState = game.ally_player()
 	var army = game._bases["ally"]["ai"]   # 势力 AI（管生产和攒钱的就是它，side 里的 army 是军队大脑）
 	ok(army != null and is_instance_valid(army), "队友的势力 AI 在")
-	game.wallet.gold = 600
+	game.wallet.gold = 5000
 	ally.food_cap = 50   # 给足人口余量：不然开局顶到上限时队友在补房子，大厅队列是空的，照常训练看不出差别
 	var count_before: int = army._army_count()
 	var food_before: int = ally.food_used
-	eq(shops.buy_mercenaries("mercenaries_light"), true, "买两名步兵")
-	eq(shops.buy_mercenaries("mercenaries_heavy"), true, "买一队混编")
+	var merc_units: Array = []
+	for entry in DataRegistry.get_shop("mercenary").get("pool", []):
+		merc_units.append(String((entry as Dictionary).get("unit_key", "")))
+	var bought := 0
+	for pass_index in 12:
+		if bought >= 8:
+			break
+		var request: Dictionary = shops.mercenary_request()
+		for row in request["rows"]["buy"]:
+			if bool(row.get("disabled", false)):
+				continue
+			if shops.buy_mercenaries(String(row["id"])):
+				bought += 1
+		if bought < 8:
+			GameClock.now += 121.0   # 拨过换批点再查下一批
+	var spawned := 0
+	for unit in World.alive_units_of(ally):
+		if merc_units.has(String(unit.stats.key)):
+			spawned += 1
+	ok(bought >= 8, "跨几批买到至少 8 名（实际 %d 名）" % bought)
+	eq(spawned, bought, "场上的雇佣兵数量和买到次数一致")
 	eq(army._army_count(), count_before, "买前后 _army_count 不变（雇佣兵不占名额）")
 	eq(ally.food_used, food_before, "人口没变")
-	eq(_alive_key(game, "ally_reinf_footman").size() + _alive_key(game, "ally_reinf_rifleman").size()
-		+ _alive_key(game, "ally_reinf_priest").size(), 8, "场上 8 个雇佣兵")
 	# 队友照常训练自己的兵：大厅的队列里很快有自己的农民在排
 	ok(await wait_until(func() -> bool: return is_instance_valid(army.hall) and not army.hall.queue.is_empty(), 180),
 		"队友照常训练自己的兵")
@@ -478,14 +538,22 @@ func test_supply_repeatable() -> void:
 # 界面
 # ---------------------------------------------------------------------------
 
-## 清掉两家且威名为 3 级时，雇佣兵抽屉标题显示等级和金币、货架共三行；点第一行钱扣了、抽屉刷新；
-## open_rail("lab") 换一家、_rail_shop 是 lab；Esc 关抽屉、记号清掉
+## 清掉两家且威名为 3 级时，雇佣兵抽屉标题显示等级和金币、货架两行（V4-08 一批两种现货）、
+## 页脚写换批倒计时、点第一行钱扣实际单价、抽屉刷新；open_rail("lab") 换一家；
+## Esc 关抽屉、记号清掉
 func test_drawer_ui() -> void:
 	var game = await _open_game()
 	var hud = game.hud
 	await _clear_camp(_camp_of("std_merc"))
 	await _clear_camp(_camp_of("std_lab"))
 	game.wallet.gold = 400
+	var request0: Dictionary = game.shops.mercenary_request()
+	var rows0: Array = request0["rows"]["buy"]
+	eq(rows0.size(), 2, "这一批两种现货")
+	if rows0.size() != 2:
+		return
+	var first_id := String(rows0[0]["id"])
+	var first_price := int(_merc_entry(String(rows0[0]["key"])).get("price", 0))
 	hud.open_rail("mercenary")
 	await frames(2)
 	ok(hud.rail.is_open() and hud.rail.visible, "雇佣兵抽屉开了")
@@ -494,21 +562,24 @@ func test_drawer_ui() -> void:
 	eq(title.text, "雇佣兵营地 · 3 级 · 金币 400", "雇佣兵标题带等级和金币")
 	ok(title.tooltip_text.contains("已是最高级"), "雇佣兵标题提示满级")
 	var body: Node = hud.rail.get_node("Panel/Box/BodyScroll/BodyBox")
-	eq(body.get_child_count(), 3, "三行（三套）")
+	eq(body.get_child_count(), 2, "两行（一批两种现货）")
 	var first: HBoxContainer = body.get_child(0)
-	eq(String(first.name), "Row_buy_mercenaries_light", "第一行是最便宜的两名步兵")
-	(first.get_node("RowAction_buy_mercenaries_light") as Button).pressed.emit()
+	eq(String(first.name), "Row_buy_%s" % first_id, "第一行是较便宜的那一种")
+	var footer: Label = hud.rail.get_node("Panel/Box/Header/FooterRow/FooterLabel")
+	ok(footer.text.begins_with("换批 "), "页脚显示换批倒计时：%s" % footer.text)
+	eq(footer.tooltip_text, "每次买一名，立刻到队友主堡，不占人口", "页脚悬停说明")
+	(first.get_node("RowAction_buy_%s" % first_id) as Button).pressed.emit()
 	await frames(2)
-	eq(int(game.wallet.gold), 330, "点第一行：钱扣了 70")
+	eq(int(game.wallet.gold), 400 - first_price, "点第一行：钱扣了实际单价 %d" % first_price)
 	ok(hud.rail.is_open(), "抽屉刷新了还开着")
-	eq(body.get_child_count(), 3, "刷新后还是三行")
-	eq(title.text, "雇佣兵营地 · 3 级 · 金币 330", "买兵后标题同步余额，等级不变")
+	eq(body.get_child_count(), 2, "刷新后还是两行")
+	eq(title.text, "雇佣兵营地 · 3 级 · 金币 %d" % (400 - first_price), "买兵后标题同步余额，等级不变")
 	# 换一家
 	hud.open_rail("lab")
 	await frames(2)
 	ok(hud.rail.is_open(), "实验室抽屉开了")
 	eq(String(hud._rail_shop), "lab", "_rail_shop 换成 lab")
-	eq(title.text, "地精实验室 · 3 级 · 金币 330", "切到实验室仍共享 3 级威名和余额")
+	eq(title.text, "地精实验室 · 3 级 · 金币 %d" % (400 - first_price), "切到实验室仍共享 3 级威名和余额")
 	ok(title.tooltip_text.contains("已是最高级"), "实验室标题提示满级")
 	# Esc 关抽屉，商店记号清掉
 	var esc := InputEventAction.new()
@@ -524,25 +595,28 @@ func test_drawer_ui() -> void:
 # 改了数据行为跟着变
 # ---------------------------------------------------------------------------
 
-## 调数值把两名步兵的价钱改成 99：买的时候扣 99、行上的价钱文字跟着变；
-## 目录里登记了这一项，标的是立刻生效
+## 调数值把本批一种兵的价钱改成 99：行上的价钱文字跟着变、买的时候扣 99；目录里登记了这一项、立刻生效
 func test_price_follows_data() -> void:
 	var game = await _open_game()
 	var shops = game.shops
 	var tuning = tree.root.get_node("Tuning")
 	await _clear_camp(_camp_of("std_merc"))
-	# 列表里按 key 找的项，路径写成简写 [mercenaries_light]（join_path 的规矩，同 guards[nt_troll]）
-	var price_path := "shops.mercenary.sets[mercenaries_light].price"
-	ok(tuning.has_path(price_path), "雇佣兵的价钱登记在可调目录里")
+	var request: Dictionary = shops.mercenary_request()
+	var offer: Dictionary = request["rows"]["buy"][0]
+	var offer_id := String(offer["id"])
+	var offer_key := String(offer["key"])
+	# 列表里按 key 找的项，路径写成简写 [footman]（join_path 的规矩，同 guards[nt_troll]）
+	var price_path := "shops.mercenary.pool[%s].price" % offer_key
+	ok(tuning.has_path(price_path), "雇佣兵的价钱登记在可调目录里（%s）" % price_path)
 	var entry: Dictionary = {}
 	for item in tuning.entries():
 		if String(item.get("path", "")) == price_path:
 			entry = item
 	eq(String(entry.get("effect", "")), "live", "标的是立刻生效")
-	ok(bool(tuning.set_value(price_path, 99.0, false)["ok"]), "把两名步兵的价钱改成 99")
+	ok(bool(tuning.set_value(price_path, 99.0, false)["ok"]), "把 %s 的价钱改成 99" % offer_key)
 	game.wallet.gold = 200
-	var request: Dictionary = shops.mercenary_request()
-	eq(String(_row_of(request, "mercenaries_light").get("price_text", "")), "99 金", "行上的价钱文字是 99 金")
+	request = shops.mercenary_request()
+	eq(String(_row_of(request, offer_id).get("price_text", "")), "99 金", "行上的价钱文字是 99 金")
 	var before: int = game.wallet.gold
-	eq(shops.buy_mercenaries("mercenaries_light"), true, "买两名步兵")
+	eq(shops.buy_mercenaries(offer_id), true, "买一名 %s" % offer_key)
 	eq(int(game.wallet.gold), before - 99, "按新价钱扣 99")

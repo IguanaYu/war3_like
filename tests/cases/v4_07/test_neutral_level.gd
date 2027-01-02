@@ -273,6 +273,16 @@ func _shelf_ids(request: Dictionary) -> Array:
 	return ids
 
 
+## 某一级威名的雇佣兵候选 key（升序）：按 shops.json 的 mercenary.pool 过滤 min_level <= level（V4-08）
+func _merc_pool_keys(level: int) -> Array:
+	var keys: Array = []
+	for entry in DataRegistry.get_shop("mercenary").get("pool", []):
+		if entry is Dictionary and int(entry.get("min_level", 0)) <= level:
+			keys.append(String(entry.get("key", "")))
+	keys.sort()
+	return keys
+
+
 ## 英雄商店按等级：1 级只有过渡装备（药水在最前面、书在最后）、买不了功能装备；
 ## 2 级多出功能装备；3 级多出大法师的两件流派装备（雷霆护符不列）、买得动了
 func test_hero_shelf_follows_level() -> void:
@@ -314,8 +324,9 @@ func test_hero_shelf_follows_level() -> void:
 	shops = null
 
 
-## 雇佣兵和实验室按等级：1 级只有轻档的一套 / 轻档科技（买不了中档的）；
-## 2 级多“两名火枪手”和中档科技；3 级多“一队混编”、五类 18 张全有
+## 雇佣兵和实验室按等级：雇佣兵候选 1 级 3 种、2 级 6 种、3 级 8 种（V4-08）；
+## 升级不改当前已经开出的两行（货物、余量、换批时刻都不变），下批才按新池抽；
+## 实验室 1 级轻档、2 级多中档、3 级五类 18 张全有
 func test_merc_and_lab_shelf_follows_level() -> void:
 	var game = await _open_level()
 	shops = game.shops
@@ -324,29 +335,49 @@ func test_merc_and_lab_shelf_follows_level() -> void:
 	game.wallet.gold = 2000
 	_set_level(1)
 	eq(shops.neutral_level(), 1, "调数值拨到 1 级（前置）")
-	eq(_shelf_ids(shops.mercenary_request()), ["mercenaries_light"], "1 级雇佣兵只有“两名步兵”")
-	ok(not shops.buy_mercenaries("mercenaries_medium"), "1 级买不了中档的两名火枪手")
+	# 候选池：1 级 3 种、2 级 6 种、3 级 8 种
+	eq(_merc_pool_keys(1), ["footman", "kobold", "rifleman"], "1 级候选 3 种")
+	eq(_merc_pool_keys(2), ["footman", "gnoll_warden", "knight", "kobold", "priest", "rifleman"], "2 级候选 6 种")
+	eq(_merc_pool_keys(3).size(), 8, "3 级候选 8 种")
+	eq(shops._merc_candidates(1).size(), 3, "抽取用的候选 1 级是 3 种")
+	eq(shops._merc_candidates(2).size(), 6, "抽取用的候选 2 级是 6 种")
+	eq(shops._merc_candidates(3).size(), 8, "抽取用的候选 3 级是 8 种")
 	var lab_ids := _shelf_ids(shops.lab_request())
 	for key in ["kobold_barracks", "recruiting_post", "extra_workers_2"]:
 		ok(lab_ids.has(key), "1 级实验室有轻档科技 %s" % key)
 	for key in ["field_infirmary", "armory", "gather_10"]:
 		ok(not lab_ids.has(key), "1 级实验室没有中档科技 %s" % key)
 	ok(not shops.buy_tech("armory"), "1 级买不了中档的科技")
-	# 2 级：多“两名火枪手”、中档科技
+	# 记下 1 级时开着的那两行（清营时已经开出首批）
+	var request: Dictionary = shops.mercenary_request()
+	eq(int(request["batch"]), 1, "首批是第 1 批")
+	var stock_before: Array = request["rows"]["buy"].duplicate(true)
+	var footer_before := String(request["footer_text"])
+	# 2 级：候选多出牧师、豺狼人卫兵、骑士；实验室多中档科技；当前两行不变
 	_set_level(2)
-	var ids := _shelf_ids(shops.mercenary_request())
-	ok(ids.has("mercenaries_light") and ids.has("mercenaries_medium"), "2 级多了两名火枪手")
-	ok(not ids.has("mercenaries_heavy"), "2 级还没有一队混编")
+	eq(shops.neutral_level(), 2, "拨到 2 级（前置）")
+	request = shops.mercenary_request()
+	eq(request["rows"]["buy"], stock_before, "升到 2 级：当前两行（货物、余量、单价）不变")
+	eq(String(request["footer_text"]), footer_before, "升到 2 级：换批截止时刻不变")
+	eq(int(request["batch"]), 1, "升到 2 级：不额外换批")
 	lab_ids = _shelf_ids(shops.lab_request())
 	ok(lab_ids.has("armory"), "2 级有了中档科技")
 	ok(not lab_ids.has("siege_workshop"), "2 级还没有重档科技")
-	# 3 级：多“一队混编”、重档科技，五类 18 张全有
+	# 3 级：候选 8 种；实验室五类 18 张全有；当前两行仍不变；下批才用新池
 	_set_level(3)
-	ids = _shelf_ids(shops.mercenary_request())
-	ok(ids.has("mercenaries_heavy"), "3 级多了一队混编")
+	eq(shops.neutral_level(), 3, "拨到 3 级（前置）")
+	request = shops.mercenary_request()
+	eq(request["rows"]["buy"], stock_before, "升到 3 级：当前两行仍不变")
+	eq(int(request["batch"]), 1, "升到 3 级：仍不额外换批")
 	lab_ids = _shelf_ids(shops.lab_request())
 	ok(lab_ids.has("siege_workshop"), "3 级有了重档科技")
 	eq(lab_ids.size(), 18, "3 级五类的 18 张全在货架上")
+	GameClock.now += 121.0
+	request = shops.mercenary_request()
+	eq(int(request["batch"]), 2, "到期换成第 2 批")
+	eq(request["rows"]["buy"].size(), 2, "新批还是两种现货")
+	for row in request["rows"]["buy"]:
+		ok(_merc_pool_keys(3).has(String(row["key"])), "下一批的 %s 在 3 级候选里" % String(row["key"]))
 	_tuning.reset_all()
 	game_inst.free()
 	game_inst = null
@@ -383,7 +414,7 @@ func test_level_up_announces_once() -> void:
 		if lines.size() == 3:
 			eq(String(lines[0]["label"]), "英雄商店", "第一行是英雄商店")
 			eq(String(lines[0]["text"]), "开门以后卖：功能装备", "没开门的写开门以后卖")
-			eq(String(lines[1]["text"]), "开门以后卖：两名火枪手", "雇佣兵那行")
+			eq(String(lines[1]["text"]), "开门后可能来牧师、豺狼人卫兵、骑士", "雇佣兵那行（V4-08：只说可能来）")
 			eq(String(lines[2]["text"]), "开门以后卖：中档的科技", "实验室那行")
 	eq(alerts.size(), 1, "发了一条提示")
 	if alerts.size() == 1:
@@ -512,7 +543,7 @@ func test_level_up_card_for_open_shops() -> void:
 		var lines: Array = cards[i]["lines"]
 		if lines.size() == 3:
 			eq(String(lines[0]["text"]), "货更全了：%s" % ("功能装备" if i == 0 else "流派装备"), "第 %d 张的英雄商店那行" % (i + 1))
-			eq(String(lines[1]["text"]), "货更全了：%s" % ("两名火枪手" if i == 0 else "一队混编"), "第 %d 张的雇佣兵那行" % (i + 1))
+			eq(String(lines[1]["text"]), "以后可能来%s" % ("牧师、豺狼人卫兵、骑士" if i == 0 else "食人魔、石头人"), "第 %d 张的雇佣兵那行" % (i + 1))
 			eq(String(lines[2]["text"]), "货更全了：%s" % ("中档的科技" if i == 0 else "重档的科技"), "第 %d 张的实验室那行" % (i + 1))
 	_tuning.reset_all()
 	game_inst.free()

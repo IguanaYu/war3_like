@@ -108,13 +108,13 @@ func test_potions_survive_save_and_load() -> void:
 
 ## 版本 3 的老档（物品栏里没有 count）读不了，原因写明两边的版本
 func test_version_3_save_is_rejected() -> void:
-	eq(int(DataRegistry.const_value("save.version", 1)), 4, "存档版本是 4")
+	eq(int(DataRegistry.const_value("save.version", 1)), 5, "存档版本是 5（V4-08 雇佣兵随机库存）")
 	var path := TEST_DIR.path_join("war3_like_level_%s.json" % LEVEL)
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify({"version": 3, "level_key": LEVEL, "state": {"time": 300.0}}))
 	file.close()
 	var data: Dictionary = LevelSaveScript.read(LEVEL)
 	eq(bool(data["ok"]), false, "版本 3 的存档读不了")
-	eq(String(data["reason"]), "存档版本不符（档 3，游戏 4）", "原因写明档 3、游戏 4")
+	eq(String(data["reason"]), "存档版本不符（档 3，游戏 5）", "原因写明档 3、游戏 5")
 	var summary: Dictionary = LevelSaveScript.summary(LEVEL)
 	eq(bool(summary["exists"]), false, "summary 说不能继续")

@@ -347,7 +347,11 @@ func _on_rail_action(tab: String, id: String) -> void:
 	match _rail_shop:
 		"mercenary":
 			if not main.shops.buy_mercenaries(id):
-				EventBus.alert.emit("没买成：金币不够，或者这张已经拿过了", _hero_pos_or_zero())
+				# V4-08：三种失败分开说（已经换批 / 本批售罄 / 金币不够）
+				var why: String = main.shops.mercenary_failure_reason(id)
+				if why == "":
+					why = "现在买不了"
+				EventBus.alert.emit("没买成：%s" % why, _hero_pos_or_zero())
 		"lab":
 			if not main.shops.buy_tech(id):
 				EventBus.alert.emit("没买成：金币不够，或者这张已经拿过了", _hero_pos_or_zero())
@@ -370,13 +374,45 @@ func _hero_pos_or_zero() -> Vector2:
 
 
 ## 升级通知到达时立即刷新。没有升级的清营、整分钟和临时调参也会改变剩余经验。
+## 雇佣兵营地（V4-08）多查批号、余量、实际价格和灰态；只有倒计时秒数变了就只改页脚文字
 func _sync_shop_progress() -> void:
 	if _rail_kind != "shop" or rail.shop_level() == 0:
+		return
+	if _rail_shop == "mercenary":
+		_sync_mercenary_shop()
 		return
 	if rail.shop_level() != main.shops.neutral_level() or rail.shop_gold() != main.wallet.gold:
 		_refresh_open_shop()
 	else:
 		rail.set_level_tip(main.shops.level_tip())
+
+
+## 雇佣兵抽屉的刷新判断（V4-08）：批号、等级、余额或任一行（id / 余量 / 价格 / 灰态 / 按钮字）变了
+## 才整页重画；只是换批倒计时走了几秒，只更新页脚那一句，不打断点击和滚动
+func _sync_mercenary_shop() -> void:
+	var request: Dictionary = main.shops.mercenary_request()
+	var old: Dictionary = rail.shop_request()
+	var changed: bool = int(request.get("batch", 0)) != int(old.get("batch", 0)) \
+			or int(request.get("wallet", 0)) != int(old.get("wallet", 0)) \
+			or int(request.get("level", 0)) != int(old.get("level", 0)) \
+			or _merc_rows_signature(request) != _merc_rows_signature(old)
+	if changed:
+		rail.show_shop(request)
+		return
+	rail.set_footer_text(String(request.get("footer_text", "")))
+	rail.set_level_tip(main.shops.level_tip())
+
+
+## 雇佣兵每一行里会变的几项拼成一个字符串，比较用
+func _merc_rows_signature(request: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for row in request.get("rows", {}).get("buy", []):
+		if not (row is Dictionary):
+			continue
+		parts.append("%s:%d:%s:%s:%s" % [String(row.get("id", "")), int(row.get("left", 0)),
+			String(row.get("price_text", "")), str(bool(row.get("disabled", false))),
+			String(row.get("action_label", ""))])
+	return "|".join(parts)
 
 
 ## 抽屉开着就按现在开的这家重画（买了以后金币、灰态跟着变）
